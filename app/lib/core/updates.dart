@@ -21,7 +21,8 @@ import 'jellyfin/jellyfin_client.dart' show honuVersion;
 import 'log.dart';
 
 /// The release friends get: GitHub's latest, which is never a test build
-/// (those are pre-releases). Trying the updater, a build can follow a
+/// (those are pre-releases). A test build (0.5.0-test.2) follows the newest
+/// release of any kind instead, so test releases update each other. Trying the updater, a build can follow a
 /// pre-release instead: --dart-define=HONU_RELEASE_URL=
 /// https://api.github.com/repos/NIKK0MAN/honu/releases/tags/v0.5.0-test.1
 const _releases = 'https://api.github.com/repos/NIKK0MAN/honu/releases';
@@ -29,6 +30,8 @@ const _latest = String.fromEnvironment(
   'HONU_RELEASE_URL',
   defaultValue: '$_releases/latest',
 );
+
+const _followsTests = !bool.hasEnvironment('HONU_RELEASE_URL');
 
 /// Honu exits with this to ask the AppImage's launcher to start it again.
 const restartCode = 75;
@@ -53,7 +56,8 @@ final updateStatus = ValueNotifier(UpdateStatus.checking);
 
 /// Whether [latest] (a tag like v0.6.0) is newer than [current] (this build,
 /// e.g. 0.5.0 or 0.5.0-test.1). A test build is older than the release of
-/// the same number. Development builds ("dev") never update.
+/// the same number, and test.3 is newer than test.2. Development builds
+/// ("dev") never update.
 bool isNewer(String latest, String current) {
   List<int>? parts(String v) {
     final m = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)').firstMatch(v);
@@ -65,7 +69,12 @@ bool isNewer(String latest, String current) {
   for (var i = 0; i < 3; i++) {
     if (a[i] != b[i]) return a[i] > b[i];
   }
-  return current.contains('-') && !latest.contains('-');
+  int? test(String v) => v.contains('-')
+      ? int.tryParse(RegExp(r'(\d+)$').firstMatch(v)?[1] ?? '') ?? 0
+      : null;
+  final t = test(latest), c = test(current);
+  if (c == null) return false; // a release: the same number isn't newer
+  return t == null || t > c;
 }
 
 /// The release file for this system, or null when this copy of Honu can't
@@ -110,11 +119,20 @@ Future<void> checkForUpdate({bool again = false}) async {
   }
   final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
-    final req = await http.getUrl(Uri.parse(_latest));
+    final testing = _followsTests && honuVersion.contains('-');
+    final req = await http.getUrl(
+      Uri.parse(testing ? '$_releases?per_page=10' : _latest),
+    );
     req.headers.set('Accept', 'application/vnd.github+json');
     final res = await req.close();
     if (res.statusCode != 200) return;
-    final release = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
+    final body = jsonDecode(await res.transform(utf8.decoder).join());
+    // Testing: the newest vX.Y.Z release of any kind (not the rolling dev).
+    final release = testing
+        ? (body as List).cast<Map>().firstWhere(
+            (r) => '${r['tag_name']}'.startsWith(RegExp(r'v\d')),
+          )
+        : body as Map;
     final tag = release['tag_name'] as String;
     if (!isNewer(tag, honuVersion)) {
       status = UpdateStatus.upToDate;
