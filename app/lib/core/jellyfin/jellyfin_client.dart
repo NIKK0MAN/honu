@@ -7,8 +7,9 @@ import 'dart:io';
 
 import 'package:html/parser.dart' as html;
 
-/// This build's version (Settings › About).
-const honuVersion = '0.1.0';
+/// This build's version (Settings › About), from the release tag: release
+/// builds pass --dart-define=HONU_VERSION=X.Y.Z; any other build says "dev".
+const honuVersion = String.fromEnvironment('HONU_VERSION', defaultValue: 'dev');
 
 /// Honu needs Jellyfin 12 or newer (PRD: compatibility).
 const minimumJellyfinMajor = 12;
