@@ -104,7 +104,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse0 libsecret-1-dev patchelf imagemagick file
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse0 libsecret-1-dev patchelf file
 
       - uses: subosito/flutter-action@v2
         with:
@@ -149,7 +149,7 @@ jobs:
           # - libass: libmdk loads the system one for subtitles (fvp README); bundling Ubuntu's
           #   older copy made libmdk call a missing function and crash.
           printf '[Desktop Entry]\nType=Application\nName=Honu\nExec=honu\nIcon=honu\nCategories=AudioVideo;\n' > honu.desktop
-          convert -size 256x256 xc:'#131512' -fill '#b5c499' -draw 'circle 128,128 128,48' honu.png
+          cp assets/logo.png honu.png
           # Only fvp/libmdk's own folder goes on the library path. Everything else resolves
           # through RUNPATH, so host libraries (e.g. SteamOS's FFmpeg, which libmdk also loads)
           # keep getting the host's own dependencies instead of the bundled Ubuntu copies.
