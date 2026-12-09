@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/updates.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
@@ -128,6 +129,25 @@ void main() {
     await t.pumpAndSettle();
     expect(settings.maxBitrate(jf.baseUrl), 10000000);
     expect(find.text('10 MBPS'), findsOneWidget);
+    // About: version, the update ready to apply, and its notes.
+    updateReady.value = ReadyUpdate('0.6.0', 'Honu updates itself.', File('x'));
+    updateStatus.value = UpdateStatus.ready;
+    addTearDown(() {
+      updateReady.value = null;
+      updateStatus.value = UpdateStatus.checking;
+    });
+    Focus.of(t.element(find.text('About').first)).requestFocus();
+    await t.pumpAndSettle();
+    expect(find.text('DEV'), findsOneWidget, reason: 'this build');
+    expect(find.text('0.6.0 READY · RESTART'), findsOneWidget);
+    await t.tap(find.text("What's new"));
+    await _settle(t);
+    expect(find.text("What's new in 0.6.0"), findsOneWidget);
+    expect(find.text('Honu updates itself.'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('Honu updates itself.'), findsNothing);
+
     Focus.of(t.element(find.text('Profile').first)).requestFocus();
     await t.pumpAndSettle();
 
