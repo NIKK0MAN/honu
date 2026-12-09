@@ -1,0 +1,27 @@
+# Builds the Windows app, only when asked (Actions → Windows build → Run
+# workflow, or `gh workflow run windows.yml --ref <branch>`), to check the
+# Windows runner's own code (fullscreen, the media controls) still compiles.
+# Windows minutes count double against the free allowance, and no one uses
+# the Windows build yet, so it no longer runs on every push. Nothing is
+# published (packaging is M4).
+name: Windows build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build
+        run: |
+          flutter pub get
+          flutter build windows --release

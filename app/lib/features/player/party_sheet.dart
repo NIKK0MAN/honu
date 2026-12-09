@@ -1,0 +1,180 @@
+// The watch party sheet (PRD SO-13, SO-14; Figma 16c, 16d), from the
+// player's settings, like the jam sheet. Before starting: who to invite,
+// Start. Hosting: who's in (pick someone to remove them), invite more, End.
+// A guest: who's in, Leave.
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/playback/devices.dart';
+import '../../core/playback/parties.dart';
+import '../../ui/controls.dart';
+import '../../ui/nav.dart';
+import '../../ui/sheet.dart';
+import '../../ui/theme.dart';
+import '../../ui/tokens.dart';
+import '../../ui/user_face.dart';
+import '../social/social.dart';
+
+class PartySheet extends StatefulWidget {
+  const PartySheet({super.key, required this.onStart});
+
+  /// Starts the party with these invites; why it couldn't, or null.
+  final Future<String?> Function(List<String> invites) onStart;
+
+  @override
+  State<PartySheet> createState() => _PartySheetState();
+}
+
+class _PartySheetState extends State<PartySheet> {
+  final _picked = <String>{}; // invited once it starts
+  bool _starting = false;
+  String? _problem;
+
+  Future<void> _start() async {
+    if (_starting) return;
+    setState(() {
+      _starting = true;
+      _problem = null;
+    });
+    final problem = await widget.onStart(_picked.toList());
+    if (!mounted) return;
+    if (problem == null) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _starting = false;
+        _problem = problem;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([parties, ?Social.current]),
+    builder: (context, _) {
+      final c = context.colors;
+      final party = parties.current;
+      final friends = Social.current?.online ?? const <Friend>[];
+      Widget label(String text) => Padding(
+        padding: const EdgeInsets.only(top: 16, bottom: 4),
+        child: Text(
+          HonuText.label(text),
+          style: HonuText.labelStyle.copyWith(color: c.textSecondary),
+        ),
+      );
+      final jf = devices.jellyfin;
+      Widget? face(String id, String name) => jf == null
+          ? null
+          : UserFace(
+              url: jf.userImageUrl(id, maxWidth: 120),
+              headers: jf.headers,
+              name: name,
+            );
+      String status(Friend f) => switch (f.status) {
+        HonuStatus.away => 'Away',
+        HonuStatus.doNotDisturb => 'Busy',
+        _ => 'Online',
+      };
+      Widget none(String text) =>
+          Text(text, style: HonuText.bodySmall.copyWith(color: c.textTertiary));
+
+      if (party == null) {
+        // Starting (Figma 16c): who to invite.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            const HonuSheetHeader(
+              eyebrow: 'Settings',
+              title: 'Start a watch party',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Friends you invite join right where you are; anyone can pause '
+              'or skip for everyone.',
+              style: HonuText.bodySmall.copyWith(color: c.textSecondary),
+            ),
+            label('Invite'),
+            if (friends.isEmpty) none('No one else is online right now.'),
+            for (final (i, f) in friends.indexed)
+              HonuSheetRow(
+                label: f.name,
+                picture: face(f.id, f.name),
+                value: _picked.contains(f.id) ? 'Will invite' : status(f),
+                autofocus: i == 0,
+                onSelect: () => setState(
+                  () => _picked.contains(f.id)
+                      ? _picked.remove(f.id)
+                      : _picked.add(f.id),
+                ),
+              ),
+            if (_problem case final p?)
+              Text(p, style: HonuText.bodySmall.copyWith(color: c.error)),
+            const SizedBox(height: 16),
+            HonuButton(
+              label: _starting ? 'Starting…' : 'Start',
+              autofocus: friends.isEmpty,
+              onPressed: _start,
+            ),
+          ],
+        );
+      }
+
+      final hosting = party == parties.hosting;
+      final inParty = {for (final m in party.members) m.id};
+      final invited = {for (final m in party.invited) m.id};
+      final me = jf?.userId;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          HonuSheetHeader(
+            eyebrow: party.title,
+            title:
+                'Watch party  ·  ${party.people} '
+                '${party.people == 1 ? 'person' : 'people'}',
+          ),
+          label('Watching'),
+          if (!hosting)
+            HonuSheetRow(
+              label: party.hostName,
+              picture: face(party.hostId, party.hostName),
+              value: 'Host',
+              autofocus: true,
+              onSelect: () {},
+            ),
+          if (hosting && party.members.isEmpty) none('No one yet.'),
+          for (final m in party.members)
+            if (m.id != me)
+              HonuSheetRow(
+                label: m.name,
+                picture: face(m.id, m.name),
+                value: hosting ? 'Remove' : null,
+                onSelect: hosting ? () => parties.remove(m.id) : () {},
+              ),
+          if (hosting) ...[
+            label('Invite'),
+            for (final (i, f) in friends.indexed)
+              if (!inParty.contains(f.id))
+                HonuSheetRow(
+                  label: f.name,
+                  picture: face(f.id, f.name),
+                  value: invited.contains(f.id) ? 'Invited' : status(f),
+                  autofocus: i == 0,
+                  onSelect: () => invited.contains(f.id)
+                      ? parties.remove(f.id) // take the invite back
+                      : parties.invite(f.id),
+                ),
+          ],
+          const SizedBox(height: 16),
+          HonuButton(
+            label: hosting ? 'End watch party' : 'Leave watch party',
+            onPressed: () {
+              hosting ? parties.end() : parties.leave();
+              Navigator.of(context).pop();
+            },
+          ),
+        ],
+      );
+    },
+  );
+}

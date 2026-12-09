@@ -1,0 +1,804 @@
+// Music: an album page plays, becomes Now Playing, and the queue moves on.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/core/playback/music.dart';
+import 'package:honu/core/session/profiles.dart';
+import 'package:honu/core/session/settings.dart';
+import 'package:honu/features/music/album_page.dart';
+import 'package:honu/features/music/mini_player.dart';
+import 'package:honu/features/music/music_view.dart';
+import 'package:honu/features/onboarding/services.dart';
+import 'package:honu/ui/focusable.dart';
+import 'package:honu/ui/pod_lane.dart';
+import 'package:honu/ui/theme.dart';
+import 'package:honu/ui/tokens.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+class _FakeAudio extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
+  final opened = <String>[];
+  var _id = 0;
+  final _events = <int, StreamController<VideoEvent>>{};
+
+  @override
+  Future<void> init() async {}
+  @override
+  Future<int?> create(DataSource d) async {
+    opened.add(d.uri!);
+    final id = ++_id;
+    _events[id] = StreamController<VideoEvent>();
+    return id;
+  }
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions o) =>
+      create(o.dataSource);
+  @override
+  Stream<VideoEvent> videoEventsFor(int id) {
+    scheduleMicrotask(
+      () => _events[id]!.add(
+        VideoEvent(
+          eventType: VideoEventType.initialized,
+          duration: const Duration(minutes: 4),
+          size: Size.zero,
+        ),
+      ),
+    );
+    return _events[id]!.stream;
+  }
+
+  @override
+  Future<void> play(int id) async {}
+  @override
+  Future<void> pause(int id) async {}
+  final seeks = <Duration>[];
+  @override
+  Future<void> seekTo(int id, Duration to) async => seeks.add(to);
+  @override
+  Future<Duration> getPosition(int id) async => Duration.zero;
+  @override
+  Future<void> setLooping(int id, bool l) async {}
+  @override
+  Future<void> setVolume(int id, double v) async {}
+  @override
+  Future<void> setPlaybackSpeed(int id, double s) async {}
+  @override
+  Future<void> dispose(int id) async {}
+  @override
+  Widget buildView(int id) => const SizedBox();
+  @override
+  Widget buildViewWithOptions(VideoViewOptions o) => const SizedBox();
+}
+
+class _NoVault implements TokenVault {
+  @override
+  Future<String?> read(String key) async => null;
+  @override
+  Future<void> write(String key, String token) async {}
+  @override
+  Future<void> delete(String key) async {}
+}
+
+Future<HttpServer> _fakeServer() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((req) async {
+    final q = req.uri.queryParameters;
+    final reply = switch (req.uri.path) {
+      '/Items/al1' => {
+        'Id': 'al1',
+        'Type': 'MusicAlbum',
+        'Name': 'Still Water',
+        'AlbumArtist': 'Lowland Choir',
+        'ProductionYear': 2024,
+      },
+      '/Items' when q['parentId'] == 'al1' => {
+        'Items': [
+          for (final (i, n) in [
+            'Morning Fog',
+            'Still Water',
+            'Lily Pads',
+          ].indexed)
+            {
+              'Id': 't$i',
+              'Type': 'Audio',
+              'Name': n,
+              'IndexNumber': i + 1,
+              'RunTimeTicks': 1920000000,
+            },
+        ],
+      },
+      _ => <String, Object?>{},
+    };
+    req.response.write(jsonEncode(reply));
+    await req.response.close();
+  });
+  return server;
+}
+
+void main() {
+  test('a song shows its album cover over the art inside its file', () {
+    MediaItem song(Map<String, Object> extra) => MediaItem({
+      'Id': 's1',
+      'Type': 'Audio',
+      'AlbumId': 'a1',
+      'AlbumPrimaryImageTag': 'new',
+      'ImageBlurHashes': {
+        'Primary': {'old': 'oldBlur', 'new': 'newBlur'},
+      },
+      ...extra,
+    });
+    // A cover changed in Honu is the album's; the file's art is the old one.
+    final s = song({
+      'ImageTags': {'Primary': 'old'},
+    });
+    expect(s.cover, ('a1', 'Primary', 'new'));
+    expect(s.artBlurHash, 'newBlur');
+    // No album cover: the song's own art still shows.
+    expect(
+      MediaItem({
+        'Id': 's2',
+        'Type': 'Audio',
+        'ImageTags': {'Primary': 'old'},
+      }).cover,
+      ('s2', 'Primary', 'old'),
+    );
+    // An album keeps its own.
+    expect(
+      MediaItem({
+        'Id': 'a1',
+        'Type': 'MusicAlbum',
+        'ImageTags': {'Primary': 'new'},
+      }).cover,
+      ('a1', 'Primary', 'new'),
+    );
+  });
+
+  setUpAll(() => HttpOverrides.global = null);
+
+  testWidgets('album: play, Now Playing, next song', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final audio = _FakeAudio();
+    VideoPlayerPlatform.instance = audio;
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final dir = Directory.systemTemp.createTempSync('honu');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final music = MusicPlayer();
+    await t.pumpWidget(
+      HonuServices(
+        store: ProfileStore(dir, _NoVault()),
+        settings: HonuSettings(dir),
+        music: music,
+        homeBuilder: (_) => const SizedBox(),
+        child: MaterialApp(
+          theme: honuTheme(),
+          home: AlbumPage(
+            jellyfin: jf,
+            album: MediaItem({
+              'Id': 'al1',
+              'Type': 'MusicAlbum',
+              'Name': 'Still Water',
+            }),
+          ),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        // Time moves on too: pod menus grow and shrink over 220 ms.
+        await t.pump(const Duration(milliseconds: 30));
+      }
+    }
+
+    await settle();
+    expect(find.text('Lily Pads'), findsOneWidget);
+    expect(find.text('ALBUM · 3 SONGS · 9 MIN'), findsOneWidget);
+    expect(find.bySemanticsLabel('Shuffle'), findsOneWidget);
+
+    // On TV the page opens on the first song, not Play.
+    expect(
+      Focus.of(t.element(find.text('Morning Fog'))).hasPrimaryFocus,
+      isTrue,
+    );
+
+    await t.tap(find.text('Still Water').last); // the second song
+    await settle();
+    expect(music.current?.name, 'Still Water');
+    expect(audio.opened.single, endsWith('/Audio/t1/stream?static=true'));
+    expect(
+      find.bySemanticsLabel('Pause'),
+      findsOneWidget,
+      reason: 'Now Playing',
+    );
+
+    // The speaker button's menu: Shuffle, Repeat, Instant mix above the
+    // devices; the D-pad moves in it.
+    await t.tap(find.bySemanticsLabel('Playing on'));
+    await settle();
+    expect(find.text('Shuffle'), findsOneWidget);
+    expect(find.text('PLAYING ON'), findsOneWidget, reason: 'devices below');
+    expect(find.text('This device'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle();
+    expect(music.repeat, MusicRepeat.all, reason: 'Down reached Repeat');
+    music.repeat = MusicRepeat.off;
+    await t.binding.handlePopRoute(); // B closes the menu, not the page
+    await settle();
+    expect(find.text('Shuffle'), findsNothing);
+    expect(find.text('Still Water'), findsWidgets);
+
+    // Queue tab: the playing song first, then what's up next.
+    await t.tap(find.text('Queue'));
+    await settle();
+    expect(find.text('UP NEXT · 1 SONG'), findsOneWidget);
+    expect(find.text('Morning Fog'), findsNothing, reason: 'already played');
+    // Stop lives at the end of the queue, not in the pod.
+    expect(find.text('Stop and clear queue'), findsOneWidget);
+    await t.tap(find.text('Album'));
+    await settle();
+
+    // TV: along the tabs with Left and Right; Left from the first, or Up,
+    // reaches Back (which nothing else passes through); Down returns.
+    String? focusedLabel() => FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<HonuFocusable>()
+        ?.semanticLabel;
+    FocusNode tabOf(String name) => Focus.of(t.element(find.text(name).first));
+    tabOf('Album').requestFocus();
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump();
+    expect(tabOf('Queue').hasPrimaryFocus, isTrue);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.pump();
+    expect(focusedLabel(), 'Back');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump();
+    expect(tabOf('Album').hasPrimaryFocus, isTrue, reason: 'the open tab');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump();
+    expect(focusedLabel(), 'Back');
+
+    // Switching lists with focus on a song leaves exactly one highlighted
+    // row, also after moving down (no ghost from the other list).
+    int lit() => t
+        .widgetList<Container>(
+          find.descendant(
+            of: find.byWidgetPredicate(
+              (w) => w.runtimeType.toString() == '_TrackRow',
+            ),
+            matching: find.byType(Container),
+          ),
+        )
+        .where(
+          (c) =>
+              (c.decoration as BoxDecoration?)?.color ==
+              HonuColors.dark.focusFill,
+        )
+        .length;
+    Focus.of(t.element(find.text('Lily Pads'))).requestFocus();
+    await settle();
+    expect(lit(), 1);
+    // A song lit: the seek bar stays hidden, and Left never lands on it.
+    double seekShown() => t
+        .widget<AnimatedOpacity>(
+          find
+              .ancestor(
+                of: find.bySemanticsLabel('Seek'),
+                matching: find.byType(AnimatedOpacity),
+              )
+              .first,
+        )
+        .opacity;
+    expect(seekShown(), 0);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump();
+    expect(focusedLabel(), isNot('Seek'));
+    Focus.of(t.element(find.text('Lily Pads'))).requestFocus();
+    await settle();
+    for (final step in [1, -1, 1]) {
+      Actions.invoke(
+        FocusManager.instance.primaryFocus!.context!,
+        TabIntent(step),
+      );
+      await settle();
+      expect(lit(), 1, reason: 'after switching list ($step)');
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await settle();
+      expect(lit(), 1, reason: 'after moving down ($step)');
+    }
+    // Triangle / Y (P): from deep in the list straight to the pod's Play,
+    // and again back to the song.
+    final song = FocusManager.instance.primaryFocus;
+    Actions.invoke(song!.context!, const PodIntent());
+    await t.pump();
+    expect(focusedLabel(), anyOf('Pause', 'Play'));
+    // Down from Play stays on Play (it used to drop to the first song).
+    Actions.invoke(
+      FocusManager.instance.primaryFocus!.context!,
+      const DirectionalFocusIntent(TraversalDirection.down),
+    );
+    await t.pump();
+    expect(focusedLabel(), anyOf('Pause', 'Play'));
+    // Along the pod from Play: previous, next, volume (on TV too), Playing
+    // on (no Settings for someone who isn't an admin: Library is all it has).
+    for (final want in ['Previous', 'Next', 'Volume', 'Playing on']) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await t.pump();
+      expect(focusedLabel(), want);
+    }
+    for (var i = 0; i < 4; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await t.pump();
+    }
+    expect(focusedLabel(), anyOf('Pause', 'Play'));
+    // Left of Play: the song's timeline over the art lights up; Right goes
+    // back to Play. (The gamepad sends the move itself, not a key.)
+    Actions.invoke(
+      FocusManager.instance.primaryFocus!.context!,
+      const DirectionalFocusIntent(TraversalDirection.left),
+    );
+    await t.pump();
+    expect(focusedLabel(), 'Seek');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump();
+    expect(focusedLabel(), anyOf('Pause', 'Play'));
+    expect(audio.seeks, isEmpty, reason: 'only lit: no seeking');
+    // Anything in the pod lit: the seek bar shows.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle();
+    expect(focusedLabel(), 'Previous');
+    expect(seekShown(), 1);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump();
+    // Select starts moving along it; Back stops, still on it.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle();
+    expect(audio.seeks.last, const Duration(seconds: 10));
+    expect(focusedLabel(), 'Seek');
+    await t.binding.handlePopRoute();
+    await settle();
+    expect(focusedLabel(), 'Seek', reason: 'Back stopped moving, page stays');
+    expect(find.bySemanticsLabel('Previous'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump();
+    expect(focusedLabel(), anyOf('Pause', 'Play'));
+    Actions.invoke(
+      FocusManager.instance.primaryFocus!.context!,
+      const PodIntent(),
+    );
+    await t.pump();
+    expect(FocusManager.instance.primaryFocus, song);
+
+    await t.tap(find.text('Album'));
+    await settle();
+
+    // X on a song: Play next puts it after the current one.
+    final fog = music.queue.first;
+    music.playNext(jf, [fog]);
+    expect(music.queue.map((s) => s.name), [
+      'Morning Fog',
+      'Still Water',
+      'Morning Fog',
+      'Lily Pads',
+    ]);
+    music.removeAt(0); // before the current song: the current one stays
+    expect(music.current?.name, 'Still Water');
+    music.addToQueue(jf, [fog]);
+    expect(music.queue.last.name, 'Morning Fog');
+    // Moving songs: the current one keeps playing wherever it lands.
+    music.move(0, 1); // Still Water (playing) down a place
+    expect(music.queue.map((s) => s.name).take(2), [
+      'Morning Fog',
+      'Still Water',
+    ]);
+    expect(music.current?.name, 'Still Water');
+    music.move(1, -1); // and back up
+    expect(music.queue.first.name, 'Still Water');
+    expect(music.current?.name, 'Still Water');
+    music.move(0, -1); // off the top: nothing happens
+    expect(music.queue.first.name, 'Still Water');
+
+    music.next();
+    await settle();
+    expect(music.current?.name, 'Morning Fog');
+    expect(music.playingFrom, isNull, reason: 'added on its own, no album');
+
+    // A song added from another album: Now Playing opens that album.
+    music.addToQueue(jf, [
+      MediaItem({'Id': 'x', 'Name': 'Elsewhere', 'AlbumId': 'al9'}),
+    ]);
+    music.jumpTo(music.queue.length - 1);
+    await settle();
+    expect(music.playingFrom?.id, 'al9');
+    music.jumpTo(0);
+    await settle();
+    expect(music.playingFrom?.id, 'al1', reason: 'started from the album');
+
+    // Shuffle keeps the playing song first and puts the order back when off.
+    final before = [for (final t in music.queue) t.id];
+    music.shuffle = true;
+    expect(music.current?.id, before[music.index == 0 ? 0 : 0]);
+    expect(music.index, 0);
+    expect({for (final t in music.queue) t.id}, before.toSet());
+    music.shuffle = false;
+    expect([for (final t in music.queue) t.id], before);
+
+    // Repeat all: next from the last song goes back to the first.
+    music.repeat = MusicRepeat.all;
+    music.jumpTo(music.queue.length - 1);
+    await settle();
+    music.next();
+    await settle();
+    expect(music.index, 0);
+    music.repeat = MusicRepeat.off;
+    await music.stop();
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('mini player: lane, R3 jump, disc on a pod page', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    VideoPlayerPlatform.instance = _FakeAudio();
+    final jf = Jellyfin(
+      'http://127.0.0.1:9',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final music = MusicPlayer();
+    final lane = PodLane();
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        navigatorObservers: [lane],
+        theme: honuTheme(),
+        builder: (_, child) => Shortcuts(
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.keyP): PodIntent(),
+          },
+          child: MiniPlayerHost(
+            music: music,
+            lane: lane,
+            navigatorKey: nav,
+            child: child!,
+          ),
+        ),
+        home: const Scaffold(body: Focus(autofocus: true, child: SizedBox())),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    double podOpacity() => t
+        .widget<AnimatedOpacity>(
+          find
+              .ancestor(
+                of: find.text('Lily Pads'),
+                matching: find.byType(AnimatedOpacity),
+              )
+              .first,
+        )
+        .opacity;
+
+    await music.play(jf, [
+      MediaItem({'Id': 't2', 'Type': 'Audio', 'Name': 'Lily Pads'}),
+    ]);
+    await settle();
+    expect(find.text('Lily Pads'), findsOneWidget);
+    expect(podOpacity(), 1, reason: 'full mini player on a browse page');
+
+    // P (R3) jumps to play/pause; Esc (B) goes back to the page.
+    final page = FocusManager.instance.primaryFocus;
+    await t.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await t.pump();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'mini play');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump();
+    expect(FocusManager.instance.primaryFocus, page);
+
+    // A page with its own pod: the pill goes, the disc stays (nested).
+    nav.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            PodPage(lane: lane, mode: LaneMode.nested, child: const Scaffold()),
+      ),
+    );
+    await settle();
+    expect(podOpacity(), 0);
+    expect(find.bySemanticsLabel('Now playing: Lily Pads'), findsOneWidget);
+
+    // A on the disc opens the queue page: the playing song, then up next.
+    await t.sendKeyEvent(LogicalKeyboardKey.keyP); // the nested disc
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle();
+    expect(find.text('NOW PLAYING'), findsOneWidget);
+    expect(find.text('Lily Pads'), findsWidgets);
+    expect(find.text('Album'), findsNothing, reason: 'only the queue');
+
+    await music.stop();
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+  });
+
+  testWidgets('music tab: view chips, genre filter in Sort', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final asked = <String>[];
+    final server = (await t.runAsync(() async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        final q = req.uri.queryParameters;
+        asked.add('${req.uri.path}?${req.uri.query}');
+        final reply = switch (req.uri.path) {
+          '/Artists/AlbumArtists' => {
+            'TotalRecordCount': 1,
+            'Items': [
+              {'Id': 'ar1', 'Type': 'MusicArtist', 'Name': 'Lowland Choir'},
+            ],
+          },
+          '/Genres' => {
+            'Items': [
+              {'Name': 'Jazz'},
+            ],
+          },
+          '/Items'
+              when q['includeItemTypes'] == 'MusicAlbum' &&
+                  q['startIndex'] != null =>
+            {
+              'TotalRecordCount': 1,
+              'Items': [
+                {'Id': 'al1', 'Type': 'MusicAlbum', 'Name': 'Still Water'},
+              ],
+            },
+          '/Items'
+              when q['includeItemTypes'] == 'Audio' &&
+                  q['startIndex'] != null =>
+            {
+              'TotalRecordCount': 1,
+              'Items': [
+                {
+                  'Id': 's1',
+                  'Type': 'Audio',
+                  'Name': 'Lily Pads',
+                  'AlbumId': 'al1',
+                  'Album': 'Still Water',
+                  'ArtistItems': [
+                    {'Id': 'ar1', 'Name': 'Lowland Choir'},
+                  ],
+                },
+              ],
+            },
+          _ => {'Items': <Object>[], 'TotalRecordCount': 0},
+        };
+        req.response.write(jsonEncode(reply));
+        await req.response.close();
+      });
+      return server;
+    }))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final dir = Directory.systemTemp.createTempSync('honu');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    await t.pumpWidget(
+      HonuServices(
+        store: ProfileStore(dir, _NoVault()),
+        settings: HonuSettings(dir),
+        music: MusicPlayer(),
+        homeBuilder: (_) => const SizedBox(),
+        child: MaterialApp(
+          theme: honuTheme(),
+          home: Scaffold(
+            body: MusicView(
+              jellyfin: jf,
+              library: (id: 'mu', name: 'Music', collectionType: 'music'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await settle();
+    for (final chip in ['For you', 'Albums', 'Artists', 'Playlists', 'Songs']) {
+      expect(find.text(chip), findsOneWidget);
+    }
+    expect(find.text('Genres'), findsNothing, reason: 'a filter in Sort');
+    expect(find.textContaining('Sort ·'), findsNothing, reason: 'For you');
+
+    await t.tap(find.text('Artists'));
+    await settle();
+    expect(find.text('Lowland Choir'), findsOneWidget);
+    expect(find.text('Sort · Name'), findsOneWidget);
+
+    // Down from the view pill: the list's first item; Up: the chosen view.
+    String? focused() => FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<HonuFocusable>()
+        ?.semanticLabel;
+    Focus.of(t.element(find.text('Artists'))).requestFocus();
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump();
+    expect(focused(), 'Lowland Choir');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.pump();
+    expect(
+      FocusManager.instance.primaryFocus,
+      Focus.of(t.element(find.text('Artists'))),
+      reason: 'back on the chosen view',
+    );
+
+    await t.tap(find.text('Albums'));
+    await settle();
+    expect(find.text('Still Water'), findsOneWidget);
+    await t.tap(find.text('Sort · Name'));
+    await settle();
+    await t.tap(find.text('Jazz'));
+    await settle();
+    expect(asked.last, contains('genres=Jazz'));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle();
+    expect(find.text('Sort · Name · 1 filter'), findsOneWidget);
+
+    // Songs: X on a song opens its menu, with its artist and album.
+    Focus.of(t.element(find.text('Songs'))).requestFocus();
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle();
+    Focus.of(t.element(find.text('Lily Pads'))).requestFocus();
+    await t.pump();
+    Actions.invoke(
+      FocusManager.instance.primaryFocus!.context!,
+      const MenuIntent(),
+    );
+    await settle();
+    expect(find.text('Play next'), findsOneWidget);
+    expect(find.text('Go to artist'), findsOneWidget);
+    expect(find.text('Go to album'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await settle();
+
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('long album: Triangle, then along the pod to Playing on', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    VideoPlayerPlatform.instance = _FakeAudio();
+    final server = (await t.runAsync(() async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        final q = req.uri.queryParameters;
+        final reply = switch (req.uri.path) {
+          '/Items/al1' => {'Id': 'al1', 'Type': 'MusicAlbum', 'Name': 'Long'},
+          '/Items' when q['parentId'] == 'al1' => {
+            'Items': [
+              for (var i = 0; i < 24; i++)
+                {
+                  'Id': 't$i',
+                  'Type': 'Audio',
+                  'Name': 'Song $i',
+                  'IndexNumber': i + 1,
+                  'RunTimeTicks': 1920000000,
+                },
+            ],
+          },
+          _ => <String, Object?>{},
+        };
+        req.response.write(jsonEncode(reply));
+        await req.response.close();
+      });
+      return server;
+    }))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final dir = Directory.systemTemp.createTempSync('honu');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final music = MusicPlayer();
+    await t.pumpWidget(
+      HonuServices(
+        store: ProfileStore(dir, _NoVault()),
+        settings: HonuSettings(dir),
+        music: music,
+        homeBuilder: (_) => const SizedBox(),
+        child: MaterialApp(
+          theme: honuTheme(),
+          home: AlbumPage(
+            jellyfin: jf,
+            album: MediaItem({
+              'Id': 'al1',
+              'Type': 'MusicAlbum',
+              'Name': 'Long',
+            }),
+          ),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump(const Duration(milliseconds: 60));
+      }
+    }
+
+    String? focused() => FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<HonuFocusable>()
+        ?.semanticLabel;
+    await settle();
+    await t.tap(find.text('Song 0'));
+    await settle();
+    Focus.of(t.element(find.text('Song 2'))).requestFocus();
+    await settle();
+    Actions.invoke(
+      FocusManager.instance.primaryFocus!.context!,
+      const PodIntent(),
+    );
+    await t.pump();
+    expect(focused(), anyOf('Pause', 'Play'));
+    for (final want in ['Previous', 'Next', 'Volume', 'Playing on']) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await t.pump();
+      expect(focused(), want, reason: 'songs below the list are skipped');
+    }
+
+    await music.stop();
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+    await t.runAsync(server.close);
+  });
+}

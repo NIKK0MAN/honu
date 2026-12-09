@@ -1,0 +1,34 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/playback/subtitles.dart';
+
+void main() {
+  test('reads WebVTT and SRT cues, italics and tags', () {
+    final vtt = parseCues('''WEBVTT
+
+00:00:40.416 --> 00:00:41.584
+<i>A face...</i>
+
+2
+00:01:06,233 --> 00:01:08,569
+Two &amp; <b>lines</b>
+of text
+
+01:02:03.000 --> 01:02:04.500 line:90%
+Hour cue''');
+    expect(vtt.length, 3);
+    expect(vtt[0].text, 'A face...');
+    expect(vtt[0].italic, isTrue);
+    expect(vtt[1].text, 'Two & lines\nof text');
+    expect(
+      vtt[1].start,
+      const Duration(minutes: 1, seconds: 6, milliseconds: 233),
+    );
+    expect(vtt[2].start, const Duration(hours: 1, minutes: 2, seconds: 3));
+    expect(cuesAt(vtt, const Duration(seconds: 41)).single.text, 'A face...');
+    expect(cuesAt(vtt, const Duration(seconds: 42)), isEmpty);
+    expect(
+      cuesAt(vtt, const Duration(minutes: 1, seconds: 7)).single.italic,
+      isFalse,
+    );
+  });
+}

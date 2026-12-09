@@ -1,0 +1,174 @@
+// A song's menu (X on a song, in an album, the queue or the Songs list):
+// play it now, next or last, take it out of the queue, favourite it, go to
+// its artist or album.
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/playback/jams.dart';
+import '../../core/playback/music.dart';
+import '../../ui/icons.dart';
+import '../../ui/layout.dart';
+import '../../ui/sheet.dart';
+import '../library/edit_item.dart';
+import 'album_page.dart';
+import 'artist_page.dart';
+
+Future<void> showSongMenu(
+  BuildContext context,
+  Jellyfin jf,
+  MusicPlayer music,
+  MediaItem track, {
+  required VoidCallback onPlayNow,
+
+  /// Its place in the queue, when the menu is for a queue row.
+  int? queueIndex,
+
+  /// The album page it's opened from (no "Go to album" for that one).
+  String? hereAlbumId,
+
+  /// After the favourite changed.
+  VoidCallback? onChanged,
+}) async {
+  void go(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  // Admins can edit the song (asked once per server session).
+  final admin = await canEditLibrary(jf);
+  if (!context.mounted) return;
+  return showHonuSheet<void>(
+    context,
+    Builder(
+      builder: (sheet) {
+        void run(VoidCallback action) {
+          Navigator.of(sheet).pop();
+          action();
+        }
+
+        final artist = track.artistRef;
+        final albumId = track.albumId;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            HonuSheetHeader(eyebrow: track.artist ?? 'Song', title: track.name),
+            if (!isCompactSheet(sheet)) const SizedBox(height: 16),
+            // A guest in a jam: songs go to the jam (MU-8).
+            if (jams.joined != null && !music.active) ...[
+              if (queueIndex == null)
+                HonuSheetRow(
+                  label: 'Add to jam',
+                  icon: HonuIcons.plus,
+                  autofocus: true,
+                  onSelect: () => run(() => jams.add([track])),
+                ),
+            ] else ...[
+              HonuSheetRow(
+                label: 'Play now',
+                icon: HonuIcons.play,
+                autofocus: true,
+                onSelect: () => run(onPlayNow),
+              ),
+              if (queueIndex case final i?) ...[
+                // Queue editing (PRD MU-3): up, down, out.
+                if (i > 0)
+                  HonuSheetRow(
+                    label: 'Move up',
+                    icon: HonuIcons.prev,
+                    onSelect: () => run(() => music.move(i, -1)),
+                  ),
+                if (i < music.queue.length - 1)
+                  HonuSheetRow(
+                    label: 'Move down',
+                    icon: HonuIcons.next,
+                    onSelect: () => run(() => music.move(i, 1)),
+                  ),
+                HonuSheetRow(
+                  label: 'Remove from queue',
+                  icon: HonuIcons.minus,
+                  onSelect: () => run(() => music.removeAt(i)),
+                ),
+              ] else ...[
+                HonuSheetRow(
+                  label: 'Play next',
+                  icon: HonuIcons.next,
+                  onSelect: () => run(() => music.playNext(jf, [track])),
+                ),
+                HonuSheetRow(
+                  label: 'Add to queue',
+                  icon: HonuIcons.plus,
+                  onSelect: () => run(() => music.addToQueue(jf, [track])),
+                ),
+              ],
+            ],
+            HonuSheetRow(
+              label: track.isFavorite
+                  ? 'Remove from favourites'
+                  : 'Add to favourites',
+              icon: HonuIcons.heart,
+              onSelect: () => run(() async {
+                final on = !track.isFavorite;
+                try {
+                  await jf.setFavorite(track.id, on);
+                } on JellyfinException {
+                  return;
+                }
+                track.setUserData(favorite: on);
+                onChanged?.call();
+              }),
+            ),
+            // Its details (title, artists, track number…): the sheet opens
+            // over this menu, so Back returns here; saved, the menu closes.
+            if (admin)
+              HonuSheetRow(
+                label: 'Edit details',
+                icon: HonuIcons.type,
+                onSelect: () async {
+                  final saved = await showEditSong(sheet, jf, track);
+                  if (!(saved ?? false)) return;
+                  if (sheet.mounted) Navigator.of(sheet).pop();
+                  // The pages showing it load it again.
+                  refreshPages.value++;
+                  onChanged?.call();
+                },
+              ),
+            if (artist != null)
+              HonuSheetRow(
+                label: 'Go to artist',
+                icon: HonuIcons.user,
+                value: artist.name,
+                onSelect: () => run(
+                  () => go(
+                    ArtistPage(
+                      jellyfin: jf,
+                      artist: MediaItem({
+                        'Id': artist.id,
+                        'Type': 'MusicArtist',
+                        'Name': artist.name,
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+            if (albumId != null && albumId != hereAlbumId)
+              HonuSheetRow(
+                label: 'Go to album',
+                icon: HonuIcons.layers,
+                value: track.album,
+                onSelect: () => run(
+                  () => go(
+                    AlbumPage(
+                      jellyfin: jf,
+                      album: MediaItem({
+                        'Id': albumId,
+                        'Type': 'MusicAlbum',
+                        'Name': track.album ?? '',
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}

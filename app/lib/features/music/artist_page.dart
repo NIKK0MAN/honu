@@ -1,0 +1,357 @@
+// An artist (Figma 10c): their picture fills the left half; on the right,
+// their album and song counts, name, albums and the albums they appear on;
+// the pod plays all their
+// songs, shuffles them, or adds the artist to favourites.
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/jellyfin/jellyfin_client.dart';
+import '../../ui/nav.dart';
+import '../../ui/blurhash.dart';
+import '../../ui/back_to_top.dart';
+import '../../ui/controls.dart';
+import '../../ui/fitted_title.dart';
+import '../../ui/icons.dart';
+import '../../ui/layout.dart';
+import '../../ui/media.dart';
+import '../../ui/pod.dart';
+import '../../ui/pod_lane.dart';
+import '../../ui/theme.dart';
+import '../../ui/tokens.dart';
+import '../library/edit_item.dart';
+import '../onboarding/services.dart';
+import 'album_menu.dart';
+import 'album_page.dart';
+
+class ArtistPage extends StatefulWidget {
+  const ArtistPage({super.key, required this.jellyfin, required this.artist});
+
+  final Jellyfin jellyfin;
+  final MediaItem artist;
+
+  @override
+  State<ArtistPage> createState() => _ArtistPageState();
+}
+
+class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
+  bool _overArt = false; // the back button shows (desktop)
+  Jellyfin get _jf => widget.jellyfin;
+  late MediaItem _artist = widget.artist;
+  List<MediaItem> _albums = const [];
+  List<MediaItem> _songs = const [];
+  List<MediaItem> _appearsOn = const [];
+  final _scroll = ScrollController();
+  final _playNode = FocusNode();
+  final _firstAlbum = FocusNode(); // Up / Down from the pod lands here
+  bool _landed = false;
+
+  @override
+  void dispose() {
+    refreshPages.removeListener(_load);
+    _scroll.dispose();
+    _playNode.dispose();
+    _firstAlbum.dispose();
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    initLibrary(_jf);
+    _load();
+    refreshPages.addListener(_load);
+  }
+
+  Future<void> _load() async {
+    try {
+      final (artist, albums, songs, appearsOn) = await (
+        _jf.item(widget.artist.id),
+        _jf.artistAlbums(widget.artist.id),
+        _jf.artistSongs(widget.artist.id),
+        _jf.appearsOn(widget.artist.id),
+      ).wait;
+      if (mounted) {
+        setState(() {
+          _artist = artist;
+          _albums = albums;
+          _songs = songs;
+          final own = {for (final a in albums) a.id};
+          _appearsOn = [
+            for (final a in appearsOn)
+              if (!own.contains(a.id)) a,
+          ];
+        });
+        // Opening the page lands on the first album once it's there (Play
+        // holds focus until then).
+        if (!_landed && albums.isNotEmpty) {
+          _landed = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _playNode.hasFocus) _firstAlbum.requestFocus();
+          });
+        }
+      }
+    } on Object {
+      // Keep what we have; the page still shows the artist.
+    }
+  }
+
+  void _play({bool shuffle = false}) {
+    if (_songs.isEmpty) return;
+    HonuServices.maybeOf(context)?.music?.play(
+      _jf,
+      shuffle ? (List.of(_songs)..shuffle(math.Random())) : _songs,
+    );
+  }
+
+  // Beside the art, the page takes its colour.
+  @override
+  Widget build(BuildContext context) =>
+      ArtGround(tint: blurHashColour(_artist.artBlurHash), builder: _page);
+
+  Widget _page(BuildContext context) {
+    final c = context.colors;
+    final artist = _artist;
+    final cover = artist.cover;
+    String count(int n, String what) => '$n $what${n == 1 ? '' : 's'}';
+    return libraryHost(
+      _jf,
+      _artist,
+      _load,
+      page: PodPage(
+        lane: HonuServices.maybeOf(context)?.lane,
+        mode: libraryOpen ? LaneMode.hidden : LaneMode.nested,
+        child: BackToTop(
+          controller: _scroll,
+          top: _playNode,
+          child: PodJump(
+            play: _playNode,
+            child: Scaffold(
+              body: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: artSide(context),
+                    child: MouseRegion(
+                      onEnter: (_) => setState(() => _overArt = true),
+                      onExit: (_) => setState(() => _overArt = false),
+                      child: cover == null
+                          ? ProfileTone(name: artist.name)
+                          : Image.network(
+                              _jf.fullImageUrl(cover), // full quality
+                              headers: _jf.headers,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) =>
+                                  ProfileTone(name: artist.name),
+                            ),
+                    ),
+                  ),
+                  Positioned(
+                    left: backLeft,
+                    top: 60,
+                    child: HoverReveal(
+                      shown: _overArt,
+                      child: HonuIconButton(
+                        icon: HonuIcons.back,
+                        // Takes the art's colour, as the pod does.
+                        tint: blurHashColour(_artist.artBlurHash),
+                        semanticLabel: 'Back',
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: besideArt(context),
+                    right: podRight(context),
+                    top: HonuSpace.besideBack,
+                    bottom: podTopFromBottom + 30,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          HonuText.label(
+                            [
+                              'Artist',
+                              if (_albums.isNotEmpty)
+                                count(_albums.length, 'album'),
+                              if (_songs.isNotEmpty)
+                                count(_songs.length, 'song'),
+                            ].join('  ·  '),
+                          ),
+                          style: HonuText.labelStyle.copyWith(
+                            color: c.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        FittedTitle(artist.name, color: c.textPrimary),
+                        const SizedBox(height: 40),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            controller: _scroll,
+                            // Clipped, so albums scroll under the name, not over
+                            // it; the padding leaves room for the focus ring, and
+                            // on the right for the scrollbar's own lane.
+                            padding: const EdgeInsets.fromLTRB(6, 6, 28, 6),
+                            child: Column(
+                              // Full width even with one album, so the scrollbar sits at
+                              // the panel's edge, not against the album.
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final (title, albums) in [
+                                  ('Albums', _albums),
+                                  // Other artists' albums they're on (Play covers
+                                  // these songs too).
+                                  ('Appears on', _appearsOn),
+                                ])
+                                  if (albums.isNotEmpty) ...[
+                                    Text(
+                                      HonuText.label(title),
+                                      style: HonuText.labelStyle.copyWith(
+                                        color: c.textTertiary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Wrap(
+                                      spacing: 16,
+                                      runSpacing: 24,
+                                      children: [
+                                        for (final a in albums)
+                                          _album(
+                                            a,
+                                            c,
+                                            a ==
+                                                    [
+                                                      ..._albums,
+                                                      ..._appearsOn,
+                                                    ].first
+                                                ? _firstAlbum
+                                                : null,
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 40),
+                                  ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    right: podRight(context),
+                    bottom: 50,
+                    // Up or Down from the pod: the first album, not the nearest.
+                    child: Actions(
+                      actions: {
+                        DirectionalFocusIntent:
+                            CallbackAction<DirectionalFocusIntent>(
+                              onInvoke: (i) {
+                                final d = i.direction;
+                                if (d == TraversalDirection.left ||
+                                    d == TraversalDirection.right) {
+                                  // Along the pod only (albums scrolled out of
+                                  // sight sit at its height).
+                                  moveAlongPod(d);
+                                } else if (_firstAlbum.context?.mounted ??
+                                    false) {
+                                  _firstAlbum.requestFocus();
+                                } else {
+                                  FocusManager.instance.primaryFocus
+                                      ?.focusInDirection(d);
+                                }
+                                return null;
+                              },
+                            ),
+                      },
+                      child: HonuPod(
+                        // Admins: Settings opens the Library panel (D12, C01).
+                        tint: blurHashColour(_artist.artBlurHash),
+                        circle: PodCircleButton(
+                          icon: HonuIcons.play,
+                          semanticLabel: 'Play',
+                          autofocus: true,
+                          focusNode: _playNode,
+                          onPressed: _play,
+                        ),
+                        content: Row(
+                          spacing: 8,
+                          children: [
+                            PodButton(
+                              icon: HonuIcons.shuffle,
+                              semanticLabel: 'Shuffle',
+                              onPressed: () => _play(shuffle: true),
+                            ),
+                            PodButton(
+                              icon: HonuIcons.heart,
+                              semanticLabel: artist.isFavorite
+                                  ? 'Remove from favourites'
+                                  : 'Add to favourites',
+                              selected: artist.isFavorite,
+                              onPressed: () async {
+                                try {
+                                  await _jf.setFavorite(
+                                    artist.id,
+                                    !artist.isFavorite,
+                                  );
+                                } on Object {
+                                  return;
+                                }
+                                _load();
+                              },
+                            ),
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  _songs.isEmpty
+                                      ? ''
+                                      : count(_songs.length, 'song'),
+                                  style: HonuText.labelStyle.copyWith(
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            librarySettingsButton(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _album(MediaItem a, HonuColors c, FocusNode? node) => AlbumMenu(
+    jellyfin: _jf,
+    album: a,
+    child: HonuAlbum(
+      focusNode: node,
+      width: 140, // four across, beside the scrollbar's lane
+      slideDisc: false,
+      title: a.name,
+      subtitle: a.year?.toString(),
+      art: a.cover == null
+          ? ColoredBox(color: c.surfaceGlass)
+          : HonuImage(
+              url: _jf.imageUrl(a.cover!, maxWidth: 300),
+              headers: _jf.headers,
+              width: 300,
+              blurHash: a.blurHash(a.cover),
+            ),
+      onSelect: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => AlbumPage(jellyfin: _jf, album: a),
+        ),
+      ),
+    ),
+  );
+}

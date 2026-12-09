@@ -1,0 +1,153 @@
+// Settings against a fake Jellyfin server on localhost.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/core/session/profiles.dart';
+import 'package:honu/core/session/settings.dart';
+import 'package:honu/features/onboarding/services.dart';
+import 'package:honu/features/settings/settings_page.dart';
+import 'package:honu/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _MemoryVault implements TokenVault {
+  final map = <String, String>{};
+  @override
+  Future<String?> read(String key) async => map[key];
+  @override
+  Future<void> write(String key, String token) async => map[key] = token;
+  @override
+  Future<void> delete(String key) async => map.remove(key);
+}
+
+final _posts = <String, Object?>{};
+
+Future<HttpServer> _fakeServer() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((req) async {
+    final body = await utf8.decoder.bind(req).join();
+    if (req.method == 'POST') {
+      _posts[req.uri.path] = body.isEmpty ? null : jsonDecode(body);
+    }
+    final reply = switch (req.uri.path) {
+      '/Users/u' => {
+        'Id': 'u',
+        'Configuration': {
+          'AudioLanguagePreference': 'eng',
+          'HidePlayedInLatest': true,
+        },
+      },
+      '/System/Info/Public' => {
+        'ServerName': 'Living Room',
+        'Version': '12.4.0',
+        'Id': 's',
+      },
+      _ => <String, Object?>{},
+    };
+    req.response.write(jsonEncode(reply));
+    await req.response.close();
+  });
+  return server;
+}
+
+Future<void> _settle(WidgetTester t) async {
+  for (var i = 0; i < 15; i++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await t.pump();
+  }
+}
+
+void main() {
+  setUpAll(() => HttpOverrides.global = null);
+
+  testWidgets('audio language and sign out', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final dir = Directory.systemTemp.createTempSync('honu');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = ProfileStore(dir, _MemoryVault());
+    final settings = HonuSettings(dir);
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    )..userName = 'Mika';
+    await t.runAsync(() => store.save(jf, serverName: 'Living Room'));
+    // A second profile, so signing out goes to Who's watching (Welcome would
+    // start network discovery).
+    await t.runAsync(
+      () => store.save(
+        Jellyfin(jf.baseUrl, deviceId: 'd', token: 't2', userId: 'v')
+          ..userName = 'Jo',
+        serverName: 'Living Room',
+      ),
+    );
+    settings.activeUser = 'u';
+
+    await t.pumpWidget(
+      HonuServices(
+        store: store,
+        settings: settings,
+        homeBuilder: (_) => const SizedBox(),
+        child: MaterialApp(
+          theme: honuTheme(),
+          home: SettingsPage(jellyfin: jf),
+        ),
+      ),
+    );
+    await _settle(t);
+    expect(find.text('ENGLISH'), findsOneWidget, reason: 'from the account');
+
+    // Audio language: the whole configuration goes back, with the change.
+    await t.tap(find.text('Audio language'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Japanese'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Japanese'));
+    await _settle(t);
+    final saved = _posts['/Users/Configuration'] as Map;
+    expect(saved['AudioLanguagePreference'], 'jpn');
+    expect(saved['HidePlayedInLatest'], true, reason: 'nothing else lost');
+    await t.pumpAndSettle();
+    expect(find.text('Japanese'), findsNothing, reason: 'the level closed');
+    expect(find.text('Audio language'), findsOneWidget);
+
+    // Device: the quality limit, the same cap the player's Quality sets.
+    Focus.of(t.element(find.text('Device').first)).requestFocus();
+    await t.pumpAndSettle();
+    expect(find.text('ORIGINAL'), findsOneWidget);
+    await t.tap(find.text('Quality limit'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('10 Mbps'));
+    await t.pumpAndSettle();
+    expect(settings.maxBitrate(jf.baseUrl), 10000000);
+    expect(find.text('10 MBPS'), findsOneWidget);
+    Focus.of(t.element(find.text('Profile').first)).requestFocus();
+    await t.pumpAndSettle();
+
+    // Sign out: session ended on the server; the profile stays on Who's
+    // watching (picking it asks for the password), its token is gone.
+    await t.tap(find.text('Sign out'));
+    await _settle(t);
+    expect(_posts.containsKey('/Sessions/Logout'), isTrue);
+    expect(store.profiles.map((p) => p.userName), ['Mika', 'Jo']);
+    final mika = store.profiles.first;
+    expect(await t.runAsync(() => store.open(mika)), isNull);
+    expect(find.text('Jo'), findsOneWidget, reason: "Who's watching");
+    expect(find.text('Mika'), findsOneWidget);
+    // Removed profiles' servers are still remembered (the server page).
+    await t.runAsync(() => store.remove(mika));
+    expect(store.servers.map((s) => s.name), contains('Living Room'));
+    await t.runAsync(server.close);
+    await t.pumpWidget(const SizedBox());
+    // Who's watching loads profile pictures: their kept-alive connection's
+    // idle timer runs in the test clock.
+    await t.pump(const Duration(seconds: 16));
+  });
+}

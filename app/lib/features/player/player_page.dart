@@ -1,0 +1,1580 @@
+// The video player (Figma 09, PRD PL-0, PL-10): the picture full screen;
+// controls on top that fade while watching: the title top-left, a
+// full-width scrub bar and the video pod (play/pause, −10 s, +10 s, time,
+// settings) at the bottom. Any press brings the controls back; B leaves.
+// Playback is reported to Jellyfin so resume and watched state sync.
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/playback/volume.dart';
+
+import 'package:fvp/fvp.dart';
+import 'package:video_player/video_player.dart';
+
+import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/log.dart';
+import '../../core/playback/keep_awake.dart';
+import '../../core/playback/parties.dart';
+import '../../core/playback/sync_play.dart';
+import '../../core/playback/subtitles.dart';
+import '../../core/session/settings.dart';
+import '../../ui/blurhash.dart';
+import '../../ui/controls.dart';
+import '../../ui/icons.dart';
+import '../../ui/message.dart';
+import '../../ui/nav.dart';
+import '../../ui/pod.dart';
+import '../../ui/layout.dart';
+import '../../ui/pod_menu.dart';
+import '../../ui/pod_lane.dart';
+import '../../ui/theme.dart';
+import '../../ui/tokens.dart';
+import '../../ui/user_face.dart';
+import '../onboarding/services.dart';
+import '../social/friend_page.dart';
+import '../../ui/sheet.dart';
+import 'find_subtitles.dart';
+import 'party_sheet.dart';
+import 'video_parts.dart';
+
+/// Quality choices (PRD PL-2), bits per second; null = original.
+const videoQualities = <int?, String>{
+  null: 'Original',
+  20000000: '20 Mbps',
+  10000000: '10 Mbps',
+  4000000: '4 Mbps',
+  2000000: '2 Mbps',
+};
+
+/// Text subtitles Honu draws itself (so Subtitle size applies). ASS/SSA
+/// keep their own fonts and placement, so the engine draws them.
+bool honuDrawsSubtitle(MediaTrack t) =>
+    t.isText && t.codec != 'ass' && t.codec != 'ssa';
+
+class PlayerPage extends StatelessWidget {
+  const PlayerPage({
+    super.key,
+    required this.jellyfin,
+    required this.item,
+    this.tracks,
+    this.version,
+    this.startAt,
+  });
+
+  final Jellyfin jellyfin;
+
+  /// Where to start (a watch party's place); null: where it was left.
+  final Duration? startAt;
+
+  /// Which of the film's files to play (Figma 07d); null: its own.
+  final String? version;
+
+  /// A movie or episode; it starts where it was left.
+  final MediaItem item;
+
+  /// Tracks picked before playing (the details pod's settings); left out,
+  /// the server picks. Subtitle −1 = off.
+  final ({int? audio, int subtitle})? tracks;
+
+  @override
+  Widget build(BuildContext context) => PodPage(
+    lane: HonuServices.maybeOf(context)?.lane,
+    mode: LaneMode.hidden,
+    child: _Player(
+      jellyfin: jellyfin,
+      item: item,
+      tracks: tracks,
+      version: version,
+      startAt: startAt,
+    ),
+  );
+}
+
+class _Player extends StatefulWidget {
+  const _Player({
+    required this.jellyfin,
+    required this.item,
+    this.tracks,
+    this.version,
+    this.startAt,
+  });
+  final Jellyfin jellyfin;
+  final MediaItem item;
+  final ({int? audio, int subtitle})? tracks;
+  final String? version;
+  final Duration? startAt;
+
+  @override
+  State<_Player> createState() => _PlayerState();
+}
+
+class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
+  Jellyfin get _jf => widget.jellyfin;
+
+  /// Where the picture comes from (the file, or the server's conversion)
+  /// and the player for it; both change when the quality does.
+  PlaybackSource? _source;
+  VideoPlayerController? _video;
+
+  /// The tracks in use (Jellyfin stream indexes; null subtitles = off).
+  int? _audio;
+  int? _subtitle;
+
+  /// Up next (PRD PL-7, Figma 09c): the following episode, where the
+  /// credits start, and the countdown once the card is up (null: not shown).
+  MediaItem? _next;
+  Duration? _credits;
+  int? _countdown;
+  Timer? _tick;
+
+  /// Runs the ring down smoothly over the 10 s (1 → 0 of it left).
+  late final _ring = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 10),
+  );
+  bool _upNextCancelled = false;
+
+  SubtitleStyle get _style =>
+      HonuServices.maybeOf(context)?.settings.subtitleStyle ??
+      defaultSubtitleStyle;
+
+  /// The full item (chapters, scrub previews), fetched once playing.
+  MediaItem? _details;
+
+  Future<void> _loadDetails() async {
+    try {
+      final d = await _jf.item(widget.item.id);
+      if (mounted) setState(() => _details = d);
+    } on Object catch (e) {
+      log('[details] $e');
+    }
+  }
+
+  /// The server's preview thumbnail for [at], cut from its tile image.
+  Widget Function(Duration at)? get _preview {
+    final details = _details;
+    final t = details?.trickplay();
+    if (details == null || t == null) return null;
+    return (at) {
+      final spot = t.at(at);
+      return ClipRect(
+        child: FittedBox(
+          fit: BoxFit.cover,
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: t.width.toDouble(),
+            height: t.height.toDouble(),
+            child: OverflowBox(
+              alignment: Alignment.topLeft,
+              maxWidth: double.infinity,
+              maxHeight: double.infinity,
+              child: Transform.translate(
+                offset: Offset(
+                  -spot.column * t.width.toDouble(),
+                  -spot.row * t.height.toDouble(),
+                ),
+                child: Image.network(
+                  _jf.trickplayTileUrl(details, t, spot.tile),
+                  headers: _jf.headers,
+                  width: t.width * t.columns.toDouble(),
+                  height: t.height * t.rows.toDouble(),
+                  fit: BoxFit.fill,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => const SizedBox(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    };
+  }
+
+  /// The chapter playing now (its index), or null without chapters.
+  int? get _chapterNow {
+    final chapters = _details?.chapters ?? const [];
+    final at = _v.position;
+    final i = chapters.lastIndexWhere((c) => c.start <= at);
+    return i < 0 ? null : i;
+  }
+
+  /// Text subtitles Honu draws itself (so the profile's style applies):
+  /// the track and its cues once loaded.
+  int? _drawn;
+  List<Cue> _cues = const [];
+
+  Future<void> _loadCues(MediaTrack track) async {
+    final source = _source;
+    if (source == null) return;
+    _drawn = track.index;
+    setState(() => _cues = const []);
+    try {
+      final text = await _jf.subtitleText(
+        widget.item.id,
+        source.mediaSourceId,
+        track.index,
+      );
+      if (mounted && _drawn == track.index) {
+        setState(() => _cues = parseCues(text));
+        log('[subtitles] drawing ${_cues.length} cues of ${track.index}');
+      }
+    } on Object catch (e) {
+      log('[subtitles] $e');
+    }
+  }
+
+  /// A subtitle file loaded beside the video; it keeps drawing until it's
+  /// unloaded, whatever the file's own tracks are set to.
+  bool _subtitleFile = false;
+  String? _problem;
+
+  VideoPlayerValue get _v =>
+      _video?.value ?? const VideoPlayerValue.uninitialized();
+
+  /// Takes every press while the controls are hidden: it only wakes them.
+  /// Never reached by moving around (skipTraversal).
+  final _wake = FocusNode(skipTraversal: true);
+  final _play = FocusNode();
+  final _playNow = FocusNode(); // the up-next pod's Play now
+  bool _controls = true;
+  Timer? _hide;
+  Timer? _report;
+  bool _wasPlaying = false;
+
+  static const _skip = Duration(seconds: 10);
+
+  int? get _maxBitrate =>
+      HonuServices.maybeOf(context)?.settings.maxBitrate(_jf.baseUrl);
+
+  bool get _hdrOnServer =>
+      HonuServices.maybeOf(context)?.settings.hdrOnServer ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    appVolume.addListener(_volumeChanged);
+    canFindSubtitles(_jf).then((ok) {
+      if (ok && mounted) setState(() => _canFind = true);
+    });
+    // First open: the server picks tracks from the language settings.
+    // Music playing in the background pauses for the film.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      HonuServices.maybeOf(context)?.music?.pause();
+      final picked = widget.tracks;
+      if (picked != null) {
+        _audio = picked.audio;
+        _subtitle = picked.subtitle < 0 ? null : picked.subtitle;
+      }
+      _open(widget.startAt ?? widget.item.position, keepTracks: picked != null);
+    });
+    // A watch party (SO-13): this player follows the group.
+    parties.watching = widget.item.id;
+    parties.addListener(_partyChanged);
+    _syncCommands = parties.sync?.commands.listen(_syncCommand);
+    _syncQueues = parties.sync?.queues.listen(_syncQueue);
+  }
+
+  // --- Skip intro (PRD PL-6, Figma 09f) -------------------------------------
+
+  /// Intros, recaps and credits from the server (empty without a plugin).
+  List<({String type, Duration start, Duration end})> _segments = const [];
+
+  /// The part the pod offers to skip now, if any.
+  ({String type, Duration start, Duration end})? _skippable;
+
+  /// The part just skipped: not offered again while the seek lands.
+  ({String type, Duration start, Duration end})? _skipped;
+  final _skipNode = FocusNode();
+
+  Future<void> _loadSegments() async {
+    try {
+      final all = await _jf.mediaSegments(widget.item.id);
+      if (mounted) _segments = all;
+    } on Object {
+      // No segment plugin: nothing to skip.
+    }
+  }
+
+  /// Follows the playhead into and out of skippable parts. Credits only
+  /// where Up next doesn't take over (a film, a show's last episode).
+  void _followSegments(Duration at) {
+    final now = _segments
+        .where(
+          (s) =>
+              s != _skipped &&
+              (s.type != 'Outro' || _next == null) &&
+              at >= s.start &&
+              at < s.end - const Duration(seconds: 1),
+        )
+        .firstOrNull;
+    if (now == _skippable) return;
+    final wasFocused = _skipNode.hasFocus;
+    setState(() => _skippable = now);
+    if (now != null) {
+      // The pod comes up with Skip lit and focused, for 10 s.
+      _showControls(focus: _skipNode, stay: const Duration(seconds: 10));
+    } else if (wasFocused) {
+      _play.requestFocus();
+    }
+  }
+
+  /// Skip: to the end of the part (for everyone in a party); the pod goes.
+  void _skipPart() {
+    final part = _skippable;
+    if (part == null) return;
+    setState(() {
+      _skippable = null;
+      _skipped = part;
+    });
+    _lastSeek = DateTime(0);
+    _seekBy(part.end - _v.position, show: false);
+    _hideControls();
+  }
+
+  String _skipLabel(String type) => switch (type) {
+    'Recap' => 'Skip recap',
+    'Outro' => 'Skip credits',
+    _ => 'Skip intro',
+  };
+
+  // --- Watch party (PRD SO-13, SO-14) -------------------------------------
+
+  StreamSubscription<SyncCommand>? _syncCommands;
+  StreamSubscription<SyncQueue>? _syncQueues;
+  bool _buffering = false, _askedNext = false;
+
+  /// Just carried out a group command: the player's own buffering then
+  /// isn't news to the group.
+  DateTime _quietUntil = DateTime(0);
+
+  bool get _inParty => parties.inParty;
+  String? get _pid => parties.sync?.playlistItemId;
+
+  void _partyChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Loaded (or lined up) and waiting for the group to play on.
+  void _ready() {
+    final video = _video, pid = _pid;
+    if (video == null || pid == null) return;
+    _quietUntil = DateTime.now().add(const Duration(seconds: 2));
+    parties.sync?.state(pid, video.value.position, playing: false);
+  }
+
+  /// A group command, carried out at its moment.
+  void _syncCommand(SyncCommand c) {
+    final wait = c.at.difference(DateTime.now());
+    Timer(wait.isNegative ? Duration.zero : wait, () async {
+      final video = _video;
+      if (!mounted || video == null) return;
+      _quietUntil = DateTime.now().add(const Duration(seconds: 2));
+      Duration off(Duration to) => (video.value.position - to).abs();
+      switch (c.kind) {
+        case 'Unpause':
+          // Late (a slow line): on from where the others are by now.
+          final late = DateTime.now().difference(c.at);
+          final to = c.position + (late.isNegative ? Duration.zero : late);
+          if (off(to) > const Duration(milliseconds: 500)) {
+            await video.seekTo(to);
+          }
+          await video.play();
+        case 'Pause':
+          await video.pause();
+          if (off(c.position) > const Duration(milliseconds: 300)) {
+            await video.seekTo(c.position);
+          }
+        case 'Seek':
+          await video.pause();
+          await video.seekTo(c.position);
+          _ready();
+        case 'Stop':
+          await video.pause();
+      }
+      _showControls();
+    });
+  }
+
+  /// The group's queue: another item (the next episode) opens in its own
+  /// player; this one (just started, or rejoined) lines up and says ready.
+  Future<void> _syncQueue(SyncQueue q) async {
+    if (q.items.isEmpty) return;
+    final id = q.items[q.index.clamp(0, q.items.length - 1)].itemId;
+    if (!sameId(id, widget.item.id)) {
+      final item = await _jf.item(id);
+      if (!mounted) return;
+      _tick?.cancel();
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) =>
+              PlayerPage(jellyfin: _jf, item: item, startAt: q.start),
+        ),
+      );
+      return;
+    }
+    final video = _video;
+    if (video == null) return; // still opening: it says ready itself
+    await video.pause();
+    if ((video.value.position - q.start).abs() > const Duration(seconds: 1)) {
+      await video.seekTo(q.start);
+    }
+    _ready();
+  }
+
+  /// The player's settings: start a party, or its people (Figma 16c, 16d).
+  void _partySheet() {
+    _openMenu(null);
+    showHonuSheet<void>(context, PartySheet(onStart: _startParty));
+  }
+
+  /// The group plays this and (an episode) the rest of its season.
+  Future<String?> _startParty(List<String> invites) async {
+    final item = widget.item;
+    var queue = [item.id];
+    final series = item.seriesId, season = item.raw['SeasonId'] as String?;
+    if (item.isEpisode && series != null && season != null) {
+      try {
+        final all = await _jf.episodes(series, season);
+        final at = all.indexWhere((e) => e.id == item.id);
+        if (at >= 0) queue = [for (final e in all.skip(at)) e.id];
+      } on JellyfinException {
+        // Just this episode.
+      }
+    }
+    return parties.start(
+      item,
+      queue: queue,
+      index: 0,
+      at: _v.position,
+      invites: invites,
+    );
+  }
+
+  /// Asks the server how to play, then starts at [at]. Also used to switch
+  /// quality mid-film (the old stream is stopped first).
+  Future<void> _open(Duration at, {bool keepTracks = true}) async {
+    final old = _video;
+    if (old != null) {
+      _sendReport(PlaybackPhase.stopped);
+      old.removeListener(_changed);
+      _report?.cancel();
+      setState(() => _video = null);
+      await old.dispose();
+    }
+    try {
+      final source = await _jf.playbackSource(
+        widget.item,
+        maxBitrate: _maxBitrate,
+        audioIndex: keepTracks ? _audio : null,
+        subtitleIndex: keepTracks ? (_subtitle ?? -1) : null,
+        version: widget.version,
+        convertHdr: _hdrOnServer,
+      );
+      _audio = source.audioIndex;
+      _subtitle = source.subtitleIndex;
+      _subtitleFile = false; // a new player starts with none
+      log(
+        '[play] ${source.direct ? 'direct' : 'converted'} session='
+        '${source.playSessionId} ${Uri.parse(source.url).replace(queryParameters: {for (final e in Uri.parse(source.url).queryParameters.entries)
+          if (!e.key.toLowerCase().contains('key')) e.key: e.value}).toString().replaceFirst(_jf.baseUrl, '')}',
+      );
+      final video = VideoPlayerController.networkUrl(
+        Uri.parse(source.url),
+        httpHeaders: _jf.headers,
+      );
+      _source = source;
+      _video = video;
+      await video.initialize();
+      await video.setVolume(appVolume.value);
+      _applyTracks();
+      if (at > Duration.zero) await video.seekTo(at);
+      // In a party the group says when to play.
+      if (_inParty) {
+        _ready();
+      } else {
+        await video.play();
+      }
+      if (!mounted) return await video.dispose();
+      _wasPlaying = video.value.isPlaying; // so the first pause is noticed
+      keepAwake(this, _wasPlaying);
+      video.addListener(_changed);
+    } on Object catch (e) {
+      if (mounted) {
+        setState(
+          () => _problem = e is JellyfinException
+              ? 'The server didn’t say how to play this.'
+              : _v.errorDescription ?? 'The file wouldn’t start.',
+        );
+      }
+      return;
+    }
+    _sendReport(PlaybackPhase.started);
+    if (widget.item.isEpisode && _next == null) _findNext();
+    if (_segments.isEmpty) _loadSegments();
+    if (_details == null) _loadDetails();
+    _report = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _sendReport(PlaybackPhase.progress),
+    );
+    setState(() {});
+    _showControls();
+  }
+
+  /// Points the player at the chosen tracks. Track numbers in the player
+  /// count each kind in file order; a subtitle file is loaded on its own.
+  /// [nudge]: seek to where we are, which makes the player apply a change
+  /// mid-film (it otherwise keeps decoding the old track).
+  void _applyTracks({bool nudge = false}) {
+    final video = _video, source = _source;
+    if (video == null || source == null) return;
+    // Subtitles Honu draws don't depend on the engine calls below.
+    final chosen = source.subtitles
+        .where((t) => t.index == _subtitle)
+        .firstOrNull;
+    if (chosen != null &&
+        chosen.deliveryMethod != 'Encode' &&
+        honuDrawsSubtitle(chosen)) {
+      if (_drawn != chosen.index) _loadCues(chosen);
+    } else {
+      _drawn = null;
+      _cues = const [];
+    }
+    try {
+      final info = video.getMediaInfo();
+      log(
+        '[tracks] want audio=$_audio subtitle=$_subtitle direct=${source.direct} '
+        'file has audio=${info?.audio?.length} subtitles=${info?.subtitle?.length}; '
+        'server audio=${[for (final t in source.audio) '${t.index}${t.external ? 'x' : ''}']} '
+        'subs=${[for (final t in source.subtitles) '${t.index}${t.external ? 'x' : ''}${t.isText ? '' : 'img'}:${t.deliveryMethod}']}',
+      );
+      if (source.direct) {
+        final inFile = [
+          for (final t in source.audio)
+            if (!t.external) t,
+        ];
+        final a = inFile.indexWhere((t) => t.index == _audio);
+        if (a >= 0) video.setAudioTracks([a]);
+      }
+      final sub = source.subtitles
+          .where((t) => t.index == _subtitle)
+          .firstOrNull;
+      final file =
+          sub != null &&
+          !honuDrawsSubtitle(sub) &&
+          sub.deliveryUrl != null &&
+          (sub.external || sub.deliveryMethod == 'External');
+      if (_subtitleFile && !file) {
+        video.setExternalSubtitle(''); // unload the subtitle file
+        _subtitleFile = false;
+      }
+      if (sub == null ||
+          sub.deliveryMethod == 'Encode' ||
+          honuDrawsSubtitle(sub)) {
+        // Off, burned into the picture by the server, or drawn by Honu:
+        // the engine shows none.
+        video.setSubtitleTracks([]);
+      } else if (file) {
+        video.setExternalSubtitle('${_jf.baseUrl}${sub.deliveryUrl}');
+        video.setSubtitleTracks([0]);
+        _subtitleFile = true;
+      } else if (source.direct) {
+        final inFile = [
+          for (final t in source.subtitles)
+            if (!t.external) t,
+        ];
+        video.setSubtitleTracks([inFile.indexOf(sub)]);
+      }
+      log(
+        '[tracks] now audio=${video.getActiveAudioTracks()} '
+        'subtitles=${video.getActiveSubtitleTracks()}',
+      );
+      if (nudge) video.seekTo(video.value.position);
+    } on Object catch (e) {
+      log('[tracks] $e'); // the film still plays
+    }
+  }
+
+  /// This user may download subtitles (PRD PL-4b).
+  bool _canFind = false;
+
+  /// Find subtitles: once one is downloaded, the server lists it a moment
+  /// later; then it plays as the subtitle track.
+  Future<void> _findSubtitles() async {
+    _openMenu(null);
+    String key(MediaTrack t) => '${t.external}|${t.title}|${t.codec}';
+    final before = [
+      for (final t in _source?.subtitles ?? <MediaTrack>[]) key(t),
+    ];
+    if (!await findSubtitles(context, _jf, widget.item)) return;
+    for (var i = 0; i < 10 && mounted; i++) {
+      try {
+        final now = await _jf.playbackSource(
+          widget.item,
+          maxBitrate: _maxBitrate,
+          audioIndex: _audio,
+          subtitleIndex: _subtitle ?? -1,
+          version: widget.version,
+        );
+        final left = [...before];
+        final added = now.subtitles
+            .where((t) => !left.remove(key(t)))
+            .firstOrNull;
+        if (added != null) {
+          _subtitle = added.index;
+          await _open(_v.position);
+          return;
+        }
+      } on JellyfinException {
+        // Try again in a moment.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    }
+  }
+
+  /// Switches audio or subtitles: in the player when it can, otherwise by
+  /// asking the server again (image subtitles, or a converted stream).
+  void _chooseTracks({int? audio, int? subtitle, bool subtitleOff = false}) {
+    final source = _source;
+    if (source == null) return;
+    MediaTrack? track(int? i) =>
+        source.subtitles.where((t) => t.index == i).firstOrNull;
+    final newSubtitle = subtitleOff ? null : (subtitle ?? _subtitle);
+    final viaServer =
+        !source.direct ||
+        track(newSubtitle)?.isText == false ||
+        track(_subtitle)?.isText == false;
+    _audio = audio ?? _audio;
+    _subtitle = newSubtitle;
+    if (viaServer) {
+      _open(_v.position);
+    } else {
+      _applyTracks(nudge: true);
+      setState(() {});
+    }
+  }
+
+  void _sendReport(PlaybackPhase phase) {
+    final v = _v;
+    // Fire and forget: a missed report must never interrupt playback.
+    _jf
+        .reportPlayback(
+          phase,
+          widget.item,
+          v.position,
+          paused: !v.isPlaying,
+          source: _source,
+        )
+        .catchError((Object _) {});
+  }
+
+  void _changed() {
+    final v = _v;
+    if (v.isPlaying != _wasPlaying) {
+      _wasPlaying = v.isPlaying;
+      keepAwake(this, v.isPlaying);
+      _sendReport(PlaybackPhase.progress); // paused / resumed
+      _showControls();
+    }
+    if (_inParty &&
+        v.isBuffering != _buffering &&
+        DateTime.now().isAfter(_quietUntil)) {
+      _buffering = v.isBuffering;
+      if (_pid case final pid?) {
+        parties.sync?.state(
+          pid,
+          v.position,
+          playing: v.isPlaying,
+          buffering: v.isBuffering,
+        );
+      }
+    }
+    if (v.isCompleted && mounted && _inParty) {
+      // The group moves on together (the next episode, Figma 09c).
+      if (!_askedNext && _pid != null) parties.sync?.next(_pid!);
+      _askedNext = true;
+      return;
+    }
+    if (v.isCompleted && mounted) {
+      // The end: straight on to the next episode unless it was cancelled.
+      if (_next != null && !_upNextCancelled) return _playNext();
+      Navigator.of(context).maybePop();
+      return;
+    }
+    _maybeUpNext(v);
+    _followSegments(v.position);
+    setState(() {});
+  }
+
+  Future<void> _findNext() async {
+    try {
+      final (next, credits) = await (
+        _jf.episodeAfter(widget.item),
+        _jf
+            .creditsStart(widget.item.id)
+            .then<Duration?>(
+              (d) => d,
+              onError: (Object _) => null, // no segment plugin: fall back
+            ),
+      ).wait;
+      _next = next;
+      _credits = credits;
+    } on Object catch (e) {
+      log('[up next] $e');
+    }
+  }
+
+  /// Puts the up-next card up at the credits (or 30 s before the end
+  /// when the server doesn't know where they start), counting down 10 s.
+  void _maybeUpNext(VideoPlayerValue v) {
+    if (_next == null || _upNextCancelled || _countdown != null) return;
+    if (v.duration < const Duration(minutes: 2)) return;
+    final at = _credits ?? v.duration - const Duration(seconds: 30);
+    if (v.position < at) return;
+    _countdown = 10;
+    _ring.forward(from: 0);
+    _showControls();
+    // Focus moves into the pod (the play button it replaces is gone).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _playNow.requestFocus();
+    });
+    _tick = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      if (_countdown! <= 1) {
+        t.cancel();
+        _playNext();
+      } else {
+        setState(() => _countdown = _countdown! - 1);
+      }
+    });
+  }
+
+  void _cancelUpNext() {
+    _tick?.cancel();
+    _ring.stop();
+    setState(() {
+      _countdown = null;
+      _upNextCancelled = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _play.requestFocus();
+    });
+  }
+
+  /// Swaps this player for the next episode's (this one reports Stopped
+  /// as it closes, so the episode counts as watched).
+  void _playNext() {
+    final next = _next;
+    if (next == null || !mounted) return;
+    if (_inParty) {
+      // For everyone: the group's queue moves on, and this player follows.
+      _tick?.cancel();
+      if (!_askedNext && _pid != null) parties.sync?.next(_pid!);
+      _askedNext = true;
+      return;
+    }
+    _tick?.cancel();
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => PlayerPage(jellyfin: _jf, item: next),
+      ),
+    );
+  }
+
+  /// Fades the controls away now (Back); any press brings them back.
+  void _hideControls() {
+    _hide?.cancel();
+    setState(() => _controls = false);
+    _wake.requestFocus();
+  }
+
+  /// Shows the controls and hides them again after a few quiet seconds
+  /// (only while playing; paused keeps them up).
+  /// [focus]: where focus goes (play/pause unless said); [stay]: how long
+  /// they stay up while playing.
+  void _showControls({
+    FocusNode? focus,
+    Duration stay = const Duration(seconds: 4),
+  }) {
+    _hide?.cancel();
+    if (!_controls || focus != null) {
+      setState(() => _controls = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) (focus ?? _play).requestFocus();
+      });
+    }
+    _hide = Timer(stay, () {
+      // Not while paused, the up-next card or the menu is up, or a sheet.
+      if (!mounted || !_v.isPlaying || _countdown != null || _menu != null) {
+        return;
+      }
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return _showControls();
+      setState(() => _controls = false);
+      _wake.requestFocus();
+    });
+  }
+
+  DateTime _lastSeek = DateTime(0);
+  Duration? _seekTarget; // where a seek is heading, until playback is there
+
+  /// Which skip button is lit after an arrow key (see [HonuVideoPod.lit]).
+  int _lit = 0;
+  Timer? _unlight;
+
+  /// An arrow key: 10 s back or on. Hidden controls stay hidden; showing,
+  /// the button lights up.
+  void _arrowSkip(int way) {
+    final shown = _controls;
+    _seekBy(_skip * way, show: shown);
+    if (!shown) return;
+    _unlight?.cancel();
+    setState(() => _lit = way);
+    _unlight = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _lit = 0);
+    });
+  }
+
+  void _seekBy(Duration by, {bool show = true}) {
+    final v = _v;
+    // Quick presses add up from where the last one was heading (the player
+    // reports the new position only once it gets there).
+    final from =
+        _seekTarget != null &&
+            DateTime.now().difference(_lastSeek) < const Duration(seconds: 1)
+        ? _seekTarget!
+        : v.position;
+    _lastSeek = DateTime.now();
+    var to = from + by;
+    if (to < Duration.zero) to = Duration.zero;
+    if (to > v.duration) to = v.duration;
+    _seekTarget = to;
+    if (_inParty) {
+      // Everyone seeks together.
+      parties.sync?.seek(to);
+      if (show) _showControls();
+      return;
+    }
+    _video?.seekTo(to);
+    _sendReport(PlaybackPhase.progress);
+    if (show) _showControls();
+  }
+
+  /// A moment picked with the pointer (not added to quick presses).
+  void _seekTo(Duration to) {
+    _lastSeek = DateTime(0);
+    _seekBy(to - _v.position);
+  }
+
+  void _playPause() {
+    if (_inParty) {
+      // Everyone pauses and plays together (SO-14).
+      _v.isPlaying ? parties.sync?.pause() : parties.sync?.unpause();
+    } else {
+      _v.isPlaying ? _video?.pause() : _video?.play();
+    }
+    _showControls();
+  }
+
+  /// The pod's settings menu (Figma 09b, 09e): grows out of the pill.
+  /// null: closed.
+  _Menu? _menu;
+
+  /// The level we came back from, so Back lands on its row (Subtitles,
+  /// Quality, …) rather than nowhere.
+  _Menu? _menuFrom;
+
+  /// The pod's settings button: down from the last menu row goes here, so
+  /// A closes the menu again.
+  final _settingsButton = FocusNode();
+
+  /// The pod's volume button: Volume closes back to it.
+  final _volumeButton = FocusNode();
+
+  void _volumeChanged() => _video?.setVolume(appVolume.value);
+
+  void _openMenu(_Menu? menu) {
+    final from = _menu;
+    setState(() {
+      _menuFrom = menu == _Menu.root && _menu != _Menu.root ? _menu : null;
+      _menu = menu;
+    });
+    if (menu == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        (from == _Menu.volume ? _volumeButton : _settingsButton).requestFocus();
+      });
+    }
+    _showControls();
+  }
+
+  List<PodMenuRow> _menuRows() {
+    final source = _source;
+    MediaTrack? current(List<MediaTrack> list, int? index) =>
+        list.where((t) => t.index == index).firstOrNull;
+    switch (_menu) {
+      case null || _Menu.volume:
+        return const [];
+      case _Menu.root:
+        return [
+          if (source != null && source.subtitles.isNotEmpty)
+            PodMenuRow(
+              label: 'Subtitles',
+              value: current(source.subtitles, _subtitle)?.name ?? 'Off',
+              more: true,
+              start: (_menuFrom ?? _Menu.subtitles) == _Menu.subtitles,
+              onSelect: () => _openMenu(_Menu.subtitles),
+            ),
+          if (source != null && source.audio.length > 1)
+            PodMenuRow(
+              label: 'Audio',
+              value: current(source.audio, _audio)?.name ?? '',
+              more: true,
+              start:
+                  _menuFrom == _Menu.audio ||
+                  (_menuFrom == null && source.subtitles.isEmpty),
+              onSelect: () => _openMenu(_Menu.audio),
+            ),
+          if (source != null && source.subtitles.any(honuDrawsSubtitle))
+            PodMenuRow(
+              label: 'Subtitle style',
+              value: _style.size.label,
+              more: true,
+              start: _menuFrom == _Menu.subtitleStyle,
+              onSelect: () => _openMenu(_Menu.subtitleStyle),
+            ),
+          if (_details?.chapters.isNotEmpty ?? false)
+            PodMenuRow(
+              label: 'Chapters',
+              value: '${_details!.chapters.length}',
+              more: true,
+              start: _menuFrom == _Menu.chapters,
+              onSelect: () => _openMenu(_Menu.chapters),
+            ),
+          PodMenuRow(
+            label: 'Quality',
+            value: videoQualities[_maxBitrate] ?? '',
+            more: true,
+            start:
+                _menuFrom == _Menu.quality ||
+                (_menuFrom == null &&
+                    (source == null ||
+                        (source.subtitles.isEmpty && source.audio.length < 2))),
+            onSelect: () => _openMenu(_Menu.quality),
+          ),
+          // Watch party (Figma 16c, 16d): start one, or its people and end.
+          if (parties.current case final party?) ...[
+            PodMenuRow(
+              label: 'Watch party',
+              value:
+                  '${party.people} ${party.people == 1 ? 'person' : 'people'}',
+              more: true,
+              onSelect: _partySheet,
+            ),
+            PodMenuRow(
+              label: party == parties.hosting
+                  ? 'End watch party'
+                  : 'Leave watch party',
+              onSelect: () {
+                _openMenu(null);
+                party == parties.hosting ? parties.end() : parties.leave();
+              },
+            ),
+          ] else if (parties.available)
+            PodMenuRow(
+              label: 'Start a watch party',
+              more: true,
+              onSelect: _partySheet,
+            ),
+        ];
+      case _Menu.subtitles:
+        return [
+          if (_canFind)
+            PodMenuRow(
+              label: 'Find subtitles',
+              more: true,
+              onSelect: _findSubtitles,
+            ),
+          PodMenuRow(
+            label: 'Off',
+            checked: _subtitle == null,
+            start: _subtitle == null,
+            onSelect: () {
+              _openMenu(null);
+              if (_subtitle != null) _chooseTracks(subtitleOff: true);
+            },
+          ),
+          for (final t in source?.subtitles ?? const <MediaTrack>[])
+            PodMenuRow(
+              label: t.name,
+              value: t.detail,
+              checked: t.index == _subtitle,
+              start: t.index == _subtitle,
+              onSelect: () {
+                _openMenu(null);
+                if (t.index != _subtitle) _chooseTracks(subtitle: t.index);
+              },
+            ),
+        ];
+      case _Menu.audio:
+        return [
+          for (final t in source?.audio ?? const <MediaTrack>[])
+            PodMenuRow(
+              label: t.name,
+              value: t.detail,
+              checked: t.index == _audio,
+              start: t.index == _audio,
+              onSelect: () {
+                _openMenu(null);
+                if (t.index != _audio) _chooseTracks(audio: t.index);
+              },
+            ),
+        ];
+      case _Menu.chapters:
+        final now = _chapterNow;
+        return [
+          for (final (i, c) in (_details?.chapters ?? const []).indexed)
+            PodMenuRow(
+              label: c.name,
+              value: formatTime(c.start),
+              checked: i == now,
+              start: i == (now ?? 0),
+              onSelect: () {
+                _openMenu(null);
+                _video?.seekTo(c.start);
+                _sendReport(PlaybackPhase.progress);
+              },
+            ),
+        ];
+      case _Menu.subtitleStyle:
+        // Size here; colour, background and position are in Settings.
+        return [
+          for (final size in SubtitleSize.values)
+            PodMenuRow(
+              label: size.label,
+              checked: size == _style.size,
+              start: size == _style.size,
+              onSelect: () {
+                HonuServices.maybeOf(context)?.settings.subtitleSize = size;
+                _openMenu(_Menu.root);
+              },
+            ),
+        ];
+      case _Menu.quality:
+        final now = _maxBitrate;
+        return [
+          for (final e in videoQualities.entries)
+            PodMenuRow(
+              label: e.value,
+              checked: e.key == now,
+              start: e.key == now,
+              onSelect: () {
+                _openMenu(null);
+                if (e.key == now) return;
+                HonuServices.maybeOf(context)?.settings
+                    .setMaxBitrate(_jf.baseUrl, e.key);
+                _open(_v.position);
+              },
+            ),
+        ];
+    }
+  }
+
+  /// "Settings" or "Settings · Subtitles" above the rows.
+  String get _menuTitle => switch (_menu) {
+    _Menu.subtitles => 'Settings  ›  Subtitles',
+    _Menu.audio => 'Settings  ›  Audio',
+    _Menu.quality => 'Settings  ›  Quality',
+    _Menu.subtitleStyle => 'Settings  ›  Subtitle size',
+    _Menu.chapters => 'Settings  ›  Chapters',
+    _ => 'Settings',
+  };
+
+  @override
+  void dispose() {
+    _syncCommands?.cancel();
+    _syncQueues?.cancel();
+    parties.removeListener(_partyChanged);
+    if (parties.watching == widget.item.id) parties.watching = null;
+    appVolume.removeListener(_volumeChanged);
+    keepAwake(this, false);
+    _hide?.cancel();
+    _report?.cancel();
+    _tick?.cancel();
+    _ring.dispose();
+    _settingsButton.dispose();
+    _unlight?.cancel();
+    _volumeButton.dispose();
+    final video = _video;
+    if (video != null) {
+      video.removeListener(_changed);
+      _sendReport(PlaybackPhase.stopped);
+      video.dispose();
+    }
+    _wake.dispose();
+    _skipNode.dispose();
+    _play.dispose();
+    _playNow.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final v = _v;
+    final item = widget.item;
+    if (_problem != null || v.hasError) {
+      return Scaffold(
+        backgroundColor: const Color(0xFF000000),
+        body: HonuMessage(
+          icon: HonuIcons.alert,
+          iconColor: c.error,
+          title: 'Couldn’t play this',
+          body: _problem ?? v.errorDescription ?? 'The file wouldn’t start.',
+          actions: [
+            HonuButton(
+              label: 'Back',
+              autofocus: true,
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+          ],
+        ),
+      );
+    }
+    // B with the menu open goes back a level, then closes it; with the
+    // controls up, it fades them away; then it leaves the video.
+    return PopScope(
+      // (Still opening: Back just leaves.)
+      canPop: _video == null || (_menu == null && !_controls),
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_menu != null) {
+          _openMenu(
+            _menu == _Menu.root || _menu == _Menu.volume ? null : _Menu.root,
+          );
+        } else {
+          _hideControls();
+        }
+      },
+      // Esc is Back on a keyboard, like B on the controller.
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(context).maybePop(),
+          // Space plays and pauses, wherever focus is (PRD IN-5).
+          const SingleActivator(LogicalKeyboardKey.space): _playPause,
+          // Desktop: the arrow keys skip 10 s (menus keep them).
+          if (desktopLayout && _menu == null && _countdown == null) ...{
+            const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                _arrowSkip(-1),
+            const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                _arrowSkip(1),
+          },
+        },
+        child: Scaffold(
+          backgroundColor: const Color(0xFF000000),
+          body: MouseRegion(
+            // The pointer moving brings the controls back (desktop); it
+            // hides with them.
+            onHover: (_) => _showControls(),
+            cursor: _controls ? MouseCursor.defer : SystemMouseCursors.none,
+            child: GestureDetector(
+              onTap: _showControls,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Center(
+                    child: _video != null && v.isInitialized
+                        ? AspectRatio(
+                            aspectRatio: v.aspectRatio,
+                            child: VideoPlayer(_video!),
+                          )
+                        : const SizedBox(),
+                  ),
+                  if (_drawn != null)
+                    VideoSubtitles(
+                      cues: cuesAt(_cues, v.position),
+                      style:
+                          HonuServices.maybeOf(context)
+                              ?.settings
+                              .subtitleStyle ??
+                          defaultSubtitleStyle,
+                      // Clear of the pod and scrub bar while they're up.
+                      lift: _controls ? 300 : 0,
+                    ),
+                  // While hidden, this holds focus: any press just wakes controls.
+                  // (Actions above the focused node, so its presses reach them.)
+                  Actions(
+                    actions: {
+                      DirectionalFocusIntent:
+                          CallbackAction<DirectionalFocusIntent>(
+                            onInvoke: (_) => _showControls(),
+                          ),
+                      ActivateIntent: CallbackAction<ActivateIntent>(
+                        onInvoke: (_) => _showControls(),
+                      ),
+                    },
+                    child: Focus(
+                      focusNode: _wake,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  IgnorePointer(
+                    ignoring: !_controls,
+                    child: AnimatedOpacity(
+                      opacity: _controls ? 1 : 0,
+                      duration: const Duration(milliseconds: 250),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          // Desktop: a back button, where every page has one.
+                          if (desktopLayout)
+                            Positioned(
+                              left: backLeft,
+                              top: 60,
+                              child: ExcludeFocus(
+                                child: HonuIconButton(
+                                  icon: HonuIcons.back,
+                                  // Takes the art's colour, as the pod does.
+                                  tint: blurHashColour(widget.item.artBlurHash),
+                                  semanticLabel: 'Back',
+                                  // Leaves at once (a Back key hides the controls first).
+                                  onPressed: () => Navigator.of(context).pop(),
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            left: desktopLayout ? backLeft + 64 + 24 : 96,
+                            top: 60,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 6,
+                              children: [
+                                Text(
+                                  item.title,
+                                  style: HonuText.button.copyWith(
+                                    color: c.textPrimary,
+                                    shadows: legibleShadows,
+                                  ),
+                                ),
+                                if (item.episodeLine ?? item.years
+                                    case final sub?)
+                                  Text(
+                                    HonuText.label(sub),
+                                    style: HonuText.labelStyle.copyWith(
+                                      color: c.textPrimary,
+                                      shadows: legibleShadows,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          // Who's watching along (Figma 09b).
+                          if (parties.current case final party?)
+                            Positioned(
+                              right: 96,
+                              top: 68,
+                              child: Row(
+                                spacing: 14,
+                                children: [
+                                  Text(
+                                    HonuText.label('${party.people} watching'),
+                                    style: HonuText.labelStyle.copyWith(
+                                      color: c.textPrimary,
+                                      shadows: legibleShadows,
+                                    ),
+                                  ),
+                                  HonuAvatarStack(
+                                    diameter: 48,
+                                    overlap: -18,
+                                    beads: true,
+                                    onOpen: (k) => openProfile(
+                                      context,
+                                      _jf,
+                                      [
+                                        party.hostId,
+                                        for (final m in party.members) m.id,
+                                      ][k],
+                                    ),
+                                    avatars: [
+                                      for (final p in [
+                                        (
+                                          id: party.hostId,
+                                          name: party.hostName,
+                                        ),
+                                        ...party.members,
+                                      ].take(5))
+                                        HonuAvatar(
+                                          name: p.name,
+                                          diameter: 48,
+                                          image: UserFace(
+                                            url: _jf.userImageUrl(
+                                              p.id,
+                                              maxWidth: 120,
+                                            ),
+                                            headers: _jf.headers,
+                                            name: p.name,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (_countdown == null)
+                            Positioned(
+                              left: 96,
+                              right: 96,
+                              // 268 above the bottom: on a 1080 screen, 812.
+                              top: MediaQuery.sizeOf(context).height - 268,
+                              // Out of reach while the pod menu is open, so
+                              // moving down a menu stays in the pod.
+                              child: ExcludeFocus(
+                                excluding: _menu != null,
+                                child: ScrubBar(
+                                  position: v.position,
+                                  duration: v.duration,
+                                  onSeek: _seekBy,
+                                  onSeekTo: _seekTo,
+                                  preview: _preview,
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 50,
+                            child: Center(
+                              child: Actions(
+                                // Any move on the pod keeps the controls up.
+                                actions: {
+                                  DirectionalFocusIntent:
+                                      CallbackAction<DirectionalFocusIntent>(
+                                        onInvoke: (i) {
+                                          _showControls();
+                                          // The up-next pod keeps focus: only
+                                          // left and right, between its buttons.
+                                          if (_countdown != null &&
+                                              (i.direction ==
+                                                      TraversalDirection.up ||
+                                                  i.direction ==
+                                                      TraversalDirection
+                                                          .down)) {
+                                            return null;
+                                          }
+                                          FocusManager.instance.primaryFocus
+                                              ?.focusInDirection(i.direction);
+                                          return null;
+                                        },
+                                      ),
+                                },
+                                child: _countdown != null && _next != null
+                                    ? _UpNextPod(
+                                        jellyfin: _jf,
+                                        next: _next!,
+                                        ring: _ring,
+                                        playNow: _playNow,
+                                        onPlay: _playNext,
+                                        onCancel: _cancelUpNext,
+                                      )
+                                    : HonuVideoPod(
+                                        tint: blurHashColour(
+                                          widget.item.artBlurHash,
+                                        ),
+                                        playFocusNode: _play,
+                                        settingsFocusNode: _settingsButton,
+                                        skip: switch (_skippable) {
+                                          final s? => (
+                                            label: _skipLabel(s.type),
+                                            onSkip: _skipPart,
+                                            node: _skipNode,
+                                          ),
+                                          null => null,
+                                        },
+                                        playing: v.isPlaying,
+                                        position: v.position,
+                                        duration: v.duration,
+                                        onPlayPause: _playPause,
+                                        onRewind: () => _seekBy(-_skip),
+                                        onForward: () => _seekBy(_skip),
+                                        onSettings: () => _openMenu(
+                                          _menu == null || _menu == _Menu.volume
+                                              ? _Menu.root
+                                              : null,
+                                        ),
+                                        onVolume: () => _openMenu(
+                                          _menu == _Menu.volume
+                                              ? null
+                                              : _Menu.volume,
+                                        ),
+                                        volumeFocusNode: _volumeButton,
+                                        volumeOpen: _menu == _Menu.volume,
+                                        onDismiss: () => _openMenu(null),
+                                        lit: _lit,
+                                        menu: _menu == null
+                                            ? null
+                                            : _menu == _Menu.volume
+                                            ? PodVolumePanel(
+                                                onDown:
+                                                    _volumeButton.requestFocus,
+                                              )
+                                            : PodMenuPanel(
+                                                // One panel per level: fresh rows
+                                                // and focus each time.
+                                                key: ValueKey(_menu),
+                                                title: _menuTitle,
+                                                rows: _menuRows(),
+                                                onDownFromLast: _settingsButton
+                                                    .requestFocus,
+                                              ),
+                                        menuHeight: _menu == _Menu.volume
+                                            ? PodVolumePanel.height
+                                            : PodMenuPanel.heightFor(
+                                                _menuRows().length,
+                                              ),
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _Menu { root, subtitles, audio, quality, subtitleStyle, chapters, volume }
+
+/// Figma 09c: the next episode's still in the circle with a ring that
+/// runs down with the countdown; Play now (focused) and Cancel in the pill.
+class _UpNextPod extends StatelessWidget {
+  const _UpNextPod({
+    required this.jellyfin,
+    required this.next,
+    required this.ring,
+    required this.playNow,
+    required this.onPlay,
+    required this.onCancel,
+  });
+
+  final Jellyfin jellyfin;
+  final MediaItem next;
+  final FocusNode playNow;
+
+  /// 0 → 1 over the countdown; the ring shows what's left, smoothly.
+  final Animation<double> ring;
+  final VoidCallback onPlay;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final still = next.wideImage;
+    return HonuPod(
+      tint: blurHashColour(next.artBlurHash),
+      circle: SizedBox(
+        width: 126,
+        height: 126,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(6),
+              child: ClipOval(
+                child: still == null
+                    ? ColoredBox(color: c.surfaceGlass)
+                    : Image.network(
+                        jellyfin.imageUrl(still, maxWidth: 240),
+                        headers: jellyfin.headers,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            ColoredBox(color: c.surfaceGlass),
+                      ),
+              ),
+            ),
+            CustomPaint(painter: _Ring(ring, c.accentSage)),
+          ],
+        ),
+      ),
+      content: Row(
+        spacing: 12,
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              // Condensed, as the mini player's lines.
+              spacing: 2,
+              children: [
+                Text(
+                  HonuText.label('Next up'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: HonuText.labelStyle.copyWith(
+                    height: 1.25,
+                    color: c.textTertiary,
+                  ),
+                ),
+                Text(
+                  next.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: HonuText.bodySmall.copyWith(
+                    fontWeight: FontWeight.w500,
+                    height: 1.3,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          HonuButton(
+            label: 'Play now',
+            icon: HonuIcons.play,
+            size: HonuButtonSize.small,
+            autofocus: true,
+            focusNode: playNow,
+            onPressed: onPlay,
+          ),
+          HonuButton(
+            label: 'Cancel',
+            size: HonuButtonSize.small,
+            onPressed: onCancel,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The countdown ring around the circle, shrinking smoothly as [progress]
+/// runs 0 → 1 (redrawn every frame, not once a second).
+class _Ring extends CustomPainter {
+  _Ring(this.progress, this.color) : super(repaint: progress);
+  final Animation<double> progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawArc(
+    (Offset.zero & size).deflate(2),
+    -1.5708, // from the top
+    6.2832 * (1 - progress.value),
+    false,
+    Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round,
+  );
+
+  @override
+  bool shouldRepaint(_Ring old) =>
+      old.progress != progress || old.color != color;
+}

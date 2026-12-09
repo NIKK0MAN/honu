@@ -1,0 +1,85 @@
+// Commands from your other devices (PRD MU-7), applied to the music here:
+// play these songs (now, next or last), pause, carry on, skip, seek, stop.
+// Films aren't controlled from elsewhere yet.
+import '../jellyfin/jellyfin_client.dart';
+import '../jellyfin/live.dart';
+import 'devices.dart';
+import 'music.dart';
+import 'volume.dart';
+
+/// The live messages [applyRemote] is for (watch parties' SyncPlay ones,
+/// which also carry a Command, are not).
+const remoteCommands = {'Play', 'Playstate', 'GeneralCommand'};
+
+Future<void> applyRemote(
+  MusicPlayer music,
+  Jellyfin jf,
+  RemoteCommand command,
+) async {
+  final d = command.data;
+  if (command.type == 'Play') {
+    final ids = (d['ItemIds'] as List? ?? const []).cast<String>();
+    final songs = (await jf.itemsById(ids)).where((i) => i.isTrack).toList();
+    if (songs.isEmpty) return;
+    switch (d['PlayCommand']) {
+      // Sent to this device: they play here (nothing playing: they start).
+      case 'PlayNext' when music.active:
+        music.playNext(jf, songs);
+      case 'PlayLast' when music.active:
+        music.addToQueue(jf, songs);
+      case 'PlayNext' || 'PlayLast':
+        await music.play(jf, songs, here: true);
+      default: // PlayNow: from the song and moment the other device was at
+        await music.play(
+          jf,
+          songs,
+          start: ((d['StartIndex'] as num?) ?? 0).toInt(),
+          here: true,
+        );
+        final at = fromTicks(d['StartPositionTicks']);
+        if (at > Duration.zero) music.seekTo(at);
+    }
+    return;
+  }
+  if (!music.active) return;
+  // Shuffle, repeat and volume, from your other device's Now Playing.
+  if (command.type == 'GeneralCommand') {
+    final args = (d['Arguments'] as Map?) ?? const {};
+    switch (d['Name']) {
+      case 'SetRepeatMode':
+        music.repeat = switch (args['RepeatMode']) {
+          'RepeatAll' => MusicRepeat.all,
+          'RepeatOne' => MusicRepeat.one,
+          _ => MusicRepeat.off,
+        };
+      case 'SetShuffleQueue':
+        music.shuffle = args['ShuffleMode'] == 'Shuffle';
+      case 'SetVolume':
+        if (num.tryParse('${args['Volume']}') case final v?) {
+          appVolume.value = (v / 100).clamp(0.0, 1.0);
+        }
+    }
+    return;
+  }
+  switch (d['Command']) {
+    case 'Pause':
+      music.pause();
+    case 'Unpause':
+      music.resume();
+    case 'PlayPause':
+      music.toggle();
+    case 'NextTrack':
+      music.next();
+    case 'PreviousTrack':
+      music.previous();
+    case 'Seek':
+      music.seekTo(fromTicks(d['SeekPositionTicks']));
+    case 'Stop':
+      // It may have gone to the device that stopped it (Continue here starts
+      // there first): find it before clearing here, so Now Playing passes
+      // straight to it rather than showing nothing.
+      await devices.lookNow();
+      await music.stop();
+      devices.lookSoon();
+  }
+}

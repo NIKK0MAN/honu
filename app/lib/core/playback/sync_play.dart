@@ -1,0 +1,240 @@
+// Jellyfin's SyncPlay, as watch parties use it (PRD SO-13, SO-14). The
+// server keeps a group's videos in step: a pause or seek from anyone becomes
+// a command for everyone, to carry out at the same moment ("When", on the
+// server's clock); it waits for anyone loading or buffering (Ready /
+// Buffering) before playing on.
+import 'dart:async';
+
+import '../jellyfin/jellyfin_client.dart';
+import '../jellyfin/live.dart';
+import '../log.dart';
+
+/// What the group's queue is now: its songs (films, episodes), which one
+/// plays and from where.
+typedef SyncQueue = ({
+  List<({String itemId, String playlistItemId})> items,
+  int index,
+  Duration start,
+  bool playing,
+});
+
+/// A command to carry out at [at] (this device's clock): Unpause, Pause,
+/// Seek or Stop, at [position] of [playlistItemId].
+typedef SyncCommand = ({
+  String kind,
+  DateTime at,
+  Duration position,
+  String playlistItemId,
+});
+
+class SyncPlay {
+  SyncPlay(this.jf, Stream<RemoteCommand> messages) {
+    _sub = messages.listen(_message);
+  }
+
+  final Jellyfin jf;
+  late final StreamSubscription<RemoteCommand> _sub;
+
+  /// The group we're in (null: none).
+  String? groupId;
+  SyncQueue? queue;
+
+  final _queues = StreamController<SyncQueue>.broadcast();
+  final _commands = StreamController<SyncCommand>.broadcast();
+  final _left = StreamController<void>.broadcast();
+
+  /// A new queue or playing item (also on joining).
+  Stream<SyncQueue> get queues => _queues.stream;
+  Stream<SyncCommand> get commands => _commands.stream;
+
+  /// Out of the group (left, or it ended).
+  Stream<void> get left => _left.stream;
+
+  Completer<String>? _joining;
+  Timer? _ping;
+
+  /// The server's clock minus this one's, and the round trip (for Ping).
+  Duration _offset = Duration.zero;
+  Duration _rtt = Duration.zero;
+
+  /// This device's moment for a time on the server's clock.
+  DateTime localOf(DateTime server) => server.subtract(_offset);
+  DateTime get serverNow => DateTime.now().toUtc().add(_offset);
+
+  /// Measures the clocks' difference: the best of a few round trips.
+  Future<void> syncClock() async {
+    Duration? best;
+    for (var i = 0; i < 4; i++) {
+      try {
+        final t0 = DateTime.now().toUtc();
+        final t = await jf.serverTime();
+        final t3 = DateTime.now().toUtc();
+        final rtt = t3.difference(t0) - t.sent.difference(t.received);
+        if (best == null || rtt < best) {
+          best = rtt;
+          _rtt = rtt;
+          _offset = Duration(
+            microseconds:
+                (t.received.difference(t0).inMicroseconds +
+                    t.sent.difference(t3).inMicroseconds) ~/
+                2,
+          );
+        }
+      } on Object catch (e) {
+        log('[syncplay] clock: $e');
+      }
+    }
+  }
+
+  /// Starts a group and waits for the server to put us in it.
+  Future<String> create(String name) async {
+    await syncClock();
+    return _await(() => jf.syncPlay('New', {'GroupName': name}));
+  }
+
+  /// Joins [id] and waits until we're in.
+  Future<String> join(String id) async {
+    await syncClock();
+    return _await(() => jf.syncPlay('Join', {'GroupId': id}));
+  }
+
+  Future<String> _await(Future<void> Function() ask) async {
+    final done = _joining = Completer<String>();
+    final String id;
+    try {
+      await ask();
+      id = await done.future.timeout(const Duration(seconds: 10));
+    } on Object {
+      // The server may have made the group even so: don't leave it behind.
+      _joining = null;
+      await cleanUp();
+      rethrow;
+    }
+    _ping?.cancel();
+    _ping = Timer.periodic(const Duration(seconds: 10), (_) => _pingNow());
+    return id;
+  }
+
+  /// Leaves any group this device is in, known or not: a group left from
+  /// a failed start, or from a run that quit or crashed, would otherwise
+  /// stay open on the server under this device.
+  Future<void> cleanUp() async {
+    try {
+      await jf.syncPlay('Leave');
+    } on Object {
+      // Not in one, or no SyncPlay: nothing to clean.
+    }
+  }
+
+  Future<void> leave() async {
+    if (groupId == null) return;
+    _out();
+    try {
+      await jf.syncPlay('Leave');
+    } on Object catch (e) {
+      log('[syncplay] leave: $e');
+    }
+  }
+
+  void _out() {
+    groupId = null;
+    queue = null;
+    _ping?.cancel();
+    _left.add(null);
+  }
+
+  static int _ticks(Duration d) => d.inMicroseconds * 10;
+
+  /// The group plays [ids] from [index], [start] into it.
+  Future<void> setQueue(List<String> ids, int index, Duration start) =>
+      jf.syncPlay('SetNewQueue', {
+        'PlayingQueue': ids,
+        'PlayingItemPosition': index,
+        'StartPositionTicks': _ticks(start),
+      });
+
+  Future<void> pause() => _ask('Pause');
+  Future<void> unpause() => _ask('Unpause');
+  Future<void> seek(Duration to) => _ask('Seek', {'PositionTicks': _ticks(to)});
+
+  /// The item ended: on to the next (the server takes it once for all).
+  Future<void> next(String playlistItemId) =>
+      _ask('NextItem', {'PlaylistItemId': playlistItemId});
+
+  /// Loaded and waiting ([buffering] false), or buffering, at [position].
+  Future<void> state(
+    String playlistItemId,
+    Duration position, {
+    required bool playing,
+    bool buffering = false,
+  }) => _ask(buffering ? 'Buffering' : 'Ready', {
+    'When': serverNow.toIso8601String(),
+    'PositionTicks': _ticks(position),
+    'IsPlaying': playing,
+    'PlaylistItemId': playlistItemId,
+  });
+
+  Future<void> _ask(String what, [Map<String, Object?>? body]) async {
+    if (groupId == null) return;
+    try {
+      await jf.syncPlay(what, body);
+    } on Object catch (e) {
+      log('[syncplay] $what: $e');
+    }
+  }
+
+  void _pingNow() => _ask('Ping', {'Ping': _rtt.inMilliseconds});
+
+  void _message(RemoteCommand m) {
+    final d = m.data;
+    if (m.type == 'SyncPlayCommand') {
+      if (d['GroupId'] != groupId) return;
+      _commands.add((
+        kind: d['Command'] as String? ?? '',
+        at: localOf(DateTime.parse(d['When'] as String)),
+        position: fromTicks(d['PositionTicks']),
+        playlistItemId: d['PlaylistItemId'] as String? ?? '',
+      ));
+      return;
+    }
+    if (m.type != 'SyncPlayGroupUpdate') return;
+    final data = d['Data'];
+    switch (d['Type']) {
+      case 'GroupJoined' when data is Map:
+        groupId = data['GroupId'] as String? ?? d['GroupId'] as String?;
+        if (groupId != null) _joining?.complete(groupId!);
+        _joining = null;
+      case 'GroupLeft' || 'NotInGroup' || 'GroupDoesNotExist':
+        _joining?.completeError(StateError('${d['Type']}'));
+        _joining = null;
+        if (groupId != null) _out();
+      case 'PlayQueue' when data is Map:
+        final q = (
+          items: [
+            for (final i in (data['Playlist'] as List? ?? const []).cast<Map>())
+              (
+                itemId: i['ItemId'] as String,
+                playlistItemId: i['PlaylistItemId'] as String,
+              ),
+          ],
+          index: data['PlayingItemIndex'] as int? ?? 0,
+          start: fromTicks(data['StartPositionTicks']),
+          playing: data['IsPlaying'] == true,
+        );
+        queue = q;
+        _queues.add(q);
+    }
+  }
+
+  /// The playing item's playlist id, if any.
+  String? get playlistItemId {
+    final q = queue;
+    if (q == null || q.items.isEmpty) return null;
+    return q.items[q.index.clamp(0, q.items.length - 1)].playlistItemId;
+  }
+
+  Future<void> close() async {
+    await leave();
+    await _sub.cancel();
+  }
+}

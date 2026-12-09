@@ -1,0 +1,262 @@
+// Welcome (Figma 01): servers found on the network, or enter an address.
+// Picking one checks it (reachable? Jellyfin 12+?) and goes to sign-in.
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/jellyfin/discovery.dart';
+import '../../core/jellyfin/jellyfin_client.dart';
+import '../../ui/controls.dart';
+import '../../ui/focusable.dart';
+import '../../ui/plastic.dart';
+import '../../ui/theme.dart';
+import '../../ui/tokens.dart';
+import 'server_problem_page.dart';
+import 'services.dart';
+import 'sign_in_page.dart';
+import 'text_entry_page.dart';
+
+class WelcomePage extends StatefulWidget {
+  const WelcomePage({super.key, this.discover = discoverServers});
+
+  /// Injectable for tests.
+  final Stream<DiscoveredServer> Function() discover;
+
+  @override
+  State<WelcomePage> createState() => _WelcomePageState();
+}
+
+class _WelcomePageState extends State<WelcomePage> {
+  final _found = <ServerInfo>[];
+  bool _looking = true;
+  StreamSubscription<DiscoveredServer>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _look();
+  }
+
+  void _look() {
+    setState(() => _looking = true);
+    _sub?.cancel();
+    final store = HonuServices.of(context).store;
+    // Servers used before on this device, at whichever address answers
+    // (network discovery doesn't reach every server, e.g. in Docker).
+    for (final server in store.servers) {
+      // Its addresses in order (home first): the first that answers.
+      () async {
+        for (final url in server.addresses) {
+          try {
+            final info = await Jellyfin(
+              url,
+              deviceId: store.deviceId,
+            ).publicInfo().timeout(const Duration(seconds: 3));
+            if (mounted && !_found.any((f) => f.id == info.id)) {
+              setState(() => _found.add(info));
+            }
+            return;
+          } on Object {
+            // Not this one: the next address.
+          }
+        }
+      }();
+    }
+    _sub = widget.discover().listen(
+      (s) async {
+        // Ask each server for its version so the row can show it.
+        try {
+          final info = await Jellyfin(
+            normalizeServerAddress(s.address).toString(),
+            deviceId: store.deviceId,
+          ).publicInfo();
+          if (mounted && !_found.any((f) => f.id == info.id)) {
+            setState(() => _found.add(info));
+          }
+        } on JellyfinException {
+          // A server that doesn't answer its own info isn't worth listing.
+        }
+      },
+      onDone: () {
+        if (mounted) setState(() => _looking = false);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _enterAddress([String initial = '']) async {
+    final typed = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => TextEntryPage(
+          title: 'Add a server',
+          label: 'Address',
+          action: 'Connect',
+          initial: initial,
+          symbols: true,
+        ),
+      ),
+    );
+    if (typed != null && mounted) {
+      await _connect(normalizeServerAddress(typed).toString());
+    }
+  }
+
+  Future<void> _connect(String address) async {
+    final services = HonuServices.of(context);
+    final jf = Jellyfin(address, deviceId: services.store.deviceId);
+    ServerInfo info;
+    try {
+      info = await jf.publicInfo();
+    } on JellyfinException {
+      if (!mounted) return;
+      final choice = await Navigator.of(context).push<ServerProblemChoice>(
+        MaterialPageRoute(
+          builder: (_) => ServerProblemPage.unreachable(address: address),
+        ),
+      );
+      if (choice == ServerProblemChoice.retry) return _connect(address);
+      if (choice == ServerProblemChoice.edit) {
+        return _enterAddress(Uri.parse(address).authority);
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (!info.supported) {
+      await Navigator.of(context).push<ServerProblemChoice>(
+        MaterialPageRoute(builder: (_) => ServerProblemPage.tooOld(info: info)),
+      );
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => SignInPage(jellyfin: jf, server: info),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return PlasticScope(
+      child: Scaffold(
+        body: Center(
+          child: SingleChildScrollView(
+            padding: HonuSpace.safe,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Pick a server',
+                  style: HonuText.title.copyWith(color: c.textPrimary),
+                ),
+                const SizedBox(height: 48),
+                for (final (i, s) in _found.indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: _ServerRow(
+                      server: s,
+                      autofocus: i == 0,
+                      onSelect: () => _connect(s.address),
+                    ),
+                  ),
+                const SizedBox(height: 28),
+                HonuButton(
+                  label: 'Add address',
+                  size: HonuButtonSize.small,
+                  autofocus: _found.isEmpty,
+                  onPressed: _enterAddress,
+                ),
+                const SizedBox(height: 28),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 10,
+                  children: [
+                    if (_looking)
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: c.accentSage,
+                        ),
+                      ),
+                    Text(
+                      HonuText.label(
+                        _looking
+                            ? 'Searching'
+                            : _found.isEmpty
+                            ? 'None found'
+                            : '${_found.length} found',
+                      ),
+                      style: HonuText.labelStyle.copyWith(
+                        color: c.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A found server: a plastic pill with its name and "address · Jellyfin
+/// version"; focused, a cream face.
+class _ServerRow extends StatelessWidget {
+  const _ServerRow({
+    required this.server,
+    required this.onSelect,
+    this.autofocus = false,
+  });
+
+  final ServerInfo server;
+  final VoidCallback onSelect;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return HonuFocusable(
+      onSelect: onSelect,
+      autofocus: autofocus,
+      semanticLabel: '${server.name}, ${server.summary}',
+      builder: (context, focused) {
+        final text = Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 44, vertical: 22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 4,
+            children: [
+              Text(
+                server.name,
+                style: HonuText.button.copyWith(
+                  color: focused ? c.focusOn : c.textPrimary,
+                ),
+              ),
+              Text(
+                HonuText.label(server.summary),
+                style: HonuText.labelStyle.copyWith(
+                  color: focused ? c.focusOn : c.textTertiary,
+                ),
+              ),
+            ],
+          ),
+        );
+        return SizedBox(
+          width: 760,
+          child: focused
+              ? PlasticFace(focused: true, radius: HonuRadius.pill, child: text)
+              : PlasticPill(base: c.surfaceFloat, blur: false, child: text),
+        );
+      },
+    );
+  }
+}

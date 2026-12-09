@@ -1,0 +1,182 @@
+// The desktop's own bits of the system (PRD MU-6, IN-5): the system's Now
+// Playing with the media keys, and fullscreen. The Mac's are in
+// macos/Runner/MainFlutterWindow.swift, Windows' (its media controls,
+// SMTC) in windows/runner/flutter_window.cpp; Linux's media keys are MPRIS
+// (mpris.dart) and its fullscreen is in linux/runner/my_application.cc.
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+
+import 'mpris.dart';
+import 'playback/devices.dart';
+import 'playback/music.dart';
+import 'playback/remote_music.dart';
+
+const _channel = MethodChannel('honu/desktop');
+
+/// Switched on at launch (off in tests, which have no native side).
+bool desktopBridge = false;
+
+/// Whether this system has the bridge.
+bool get _here =>
+    desktopBridge &&
+    (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+
+/// Fullscreen on or off (F, PRD IN-5).
+Future<void> toggleFullScreen() async {
+  if (_here) await _channel.invokeMethod<void>('toggleFullScreen');
+}
+
+/// Shows the music in the Mac's Now Playing and takes the media keys:
+/// this device's, or (nothing playing here) another device's, which the
+/// keys then control.
+class NowPlayingBridge {
+  NowPlayingBridge(this.local) {
+    if (!_here) return;
+    if (Platform.isLinux) {
+      _mpris = Mpris((name, {position}) => _apply(name, position))..start();
+    } else {
+      _channel.setMethodCallHandler(_command);
+    }
+    local.addListener(_update);
+    devices.addListener(_update);
+  }
+
+  Mpris? _mpris;
+
+  final MusicPlayer local;
+  RemoteMusic? _remote;
+
+  MusicPlayer? get _music => local.active
+      ? local
+      : devices.elsewhere != null
+      ? (_remote ??= RemoteMusic())
+      : null;
+
+  // What was sent last: the song and play/pause, and where it was then (the
+  // Mac counts on by itself while playing; a seek is sent again).
+  String _sent = '';
+  Duration _at = Duration.zero;
+  DateTime _when = DateTime(0);
+  final _art = <String, Uint8List?>{};
+
+  void _update() {
+    final music = _music, song = music?.current;
+    if (music == null || song == null) {
+      if (_sent.isNotEmpty) {
+        _sent = '';
+        _mpris?.update(null);
+        if (_mpris == null) _channel.invokeMethod<void>('nowPlaying');
+      }
+      return;
+    }
+    final v = music.value;
+    final key = '${song.id} ${v.isPlaying} ${_art[song.id] != null}';
+    final expected = v.isPlaying ? _at + DateTime.now().difference(_when) : _at;
+    final jumped = (v.position - expected).abs() > const Duration(seconds: 2);
+    if (key == _sent && !jumped) return;
+    _sent = key;
+    _at = v.position;
+    _when = DateTime.now();
+    final art = _art[song.id];
+    // The Mac takes the cover as bytes; Linux as a file; Windows by its
+    // address on the server.
+    final artPath = art == null || !Platform.isLinux ? null : _artFile(song.id);
+    final cover = song.cover, jf = music.jellyfin;
+    final artUrl = !Platform.isWindows || cover == null || jf == null
+        ? null
+        : jf.imageUrl(cover, maxWidth: 600);
+    if (_mpris case final mpris?) {
+      mpris.update((
+        id: song.id,
+        title: song.name,
+        artist: song.artist ?? '',
+        album: song.album ?? '',
+        duration: v.duration,
+        position: v.position,
+        playing: v.isPlaying,
+        artPath: artPath,
+      ));
+    } else {
+      _channel.invokeMethod<void>('nowPlaying', {
+        'title': song.name,
+        'artist': song.artist ?? '',
+        'album': song.album ?? '',
+        'duration': v.duration.inMilliseconds.toDouble(),
+        'position': v.position.inMilliseconds.toDouble(),
+        'playing': v.isPlaying,
+        if (Platform.isMacOS) 'art': ?art,
+        'artUrl': ?artUrl,
+      });
+    }
+    // Windows fetches the cover itself (artUrl).
+    if (!Platform.isWindows && !_art.containsKey(song.id)) {
+      _fetchArt(music, song.id);
+    }
+  }
+
+  /// The cover, once per song (Now Playing shows it when it arrives).
+  Future<void> _fetchArt(MusicPlayer music, String id) async {
+    _art[id] = null;
+    final jf = music.jellyfin, cover = music.current?.cover;
+    if (jf == null || cover == null) return;
+    final client = HttpClient();
+    try {
+      final req = await client.getUrl(
+        Uri.parse(jf.imageUrl(cover, maxWidth: 600)),
+      );
+      jf.headers.forEach(req.headers.set);
+      final res = await req.close();
+      if (res.statusCode != 200) return;
+      final bytes = BytesBuilder();
+      await res.forEach(bytes.add);
+      _art[id] = bytes.takeBytes();
+      if (Platform.isLinux) {
+        final file = File(_artFile(id));
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(_art[id]!);
+      }
+      _update();
+    } on Object {
+      // No cover in Now Playing: the song still shows.
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Where a song's cover is kept for Linux.
+  static String _artFile(String id) =>
+      '${Directory.systemTemp.path}/honu-art/$id.jpg';
+
+  Future<Object?> _command(MethodCall call) async {
+    if (call.method != 'command') return null;
+    final args = (call.arguments as Map).cast<String, Object?>();
+    final at = args['position'] as num?;
+    _apply(
+      args['name'] as String? ?? '',
+      at == null ? null : Duration(milliseconds: at.toInt()),
+    );
+    return null;
+  }
+
+  /// A media key, or the system's media controls.
+  void _apply(String name, Duration? position) {
+    final music = _music;
+    if (music == null) return;
+    switch (name) {
+      case 'play':
+        music.resume();
+      case 'pause':
+        music.pause();
+      case 'toggle':
+        music.toggle();
+      case 'next':
+        music.next();
+      case 'previous':
+        music.previous();
+      case 'seek':
+        if (position != null) music.seekTo(position);
+    }
+  }
+}

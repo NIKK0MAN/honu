@@ -1,0 +1,591 @@
+using System;
+using System.Collections.Concurrent;
+using System.Linq;
+using System.Net.Mime;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Session;
+using Jellyfin.Data;
+using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Enums;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Honu.Social;
+
+/// <summary>
+/// Honu Social's endpoints, for any signed-in user of this server. Each
+/// answer is cut down here to what the asking user may see.
+/// </summary>
+[ApiController]
+[Authorize]
+[Route("HonuSocial")]
+[Produces(MediaTypeNames.Application.Json)]
+public class SocialController : ControllerBase
+{
+    private readonly SocialStore _store;
+    private readonly ISessionManager _sessions;
+    private readonly IUserManager _users;
+    private readonly ILibraryManager _library;
+    private readonly JamStore _jams;
+    private readonly PartyStore _parties;
+
+    /// <summary>Initializes a new instance of the <see cref="SocialController"/> class.</summary>
+    /// <param name="store">Honu Social's store.</param>
+    /// <param name="sessions">The server's sessions.</param>
+    /// <param name="users">The server's users.</param>
+    /// <param name="library">The server's library.</param>
+    /// <param name="jams">The music jams.</param>
+    /// <param name="parties">The watch parties.</param>
+    public SocialController(SocialStore store, ISessionManager sessions, IUserManager users, ILibraryManager library, JamStore jams, PartyStore parties)
+    {
+        _jams = jams;
+        _parties = parties;
+        _store = store;
+        _sessions = sessions;
+        _users = users;
+        _library = library;
+    }
+
+    private Guid Me => Guid.Parse(User.Claims.First(c => c.Type == "Jellyfin-UserId").Value);
+
+    /// <summary>
+    /// Checks the asking user in (the app calls this every few seconds) and
+    /// returns their status and everyone else's, with what they're playing.
+    /// </summary>
+    /// <param name="idle">No input on this device for 10 minutes.</param>
+    /// <returns>Your status and your friends.</returns>
+    [HttpGet("Friends")]
+    public ActionResult<object> Friends([FromQuery] bool idle = false, [FromQuery] Guid? reading = null)
+    {
+        var me = Me;
+        _store.CheckIn(me, idle, reading);
+        var sessions = _sessions.Sessions.ToList();
+        var friends = _users.GetUsers()
+            // Disabled accounts aren't friends. (IsHidden only keeps a user
+            // off the login screen, so it doesn't count here.)
+            .Where(u => u.Id != me && !u.HasPermission(PermissionKind.IsDisabled))
+            .Select(u =>
+            {
+                var theirs = sessions.Where(s => s.UserId == u.Id).ToList();
+                // Something playing beats something paused (music left
+                // paused on one device while reading on another).
+                var playing = theirs
+                    .Where(s => s.NowPlayingItem != null)
+                    .OrderBy(s => s.PlayState?.IsPaused == true)
+                    .ThenByDescending(s => s.LastPlaybackCheckIn)
+                    .FirstOrDefault();
+                // Honu checks in by itself (exactly); its Jellyfin session
+                // lingers for minutes, and on a shared device can stay under
+                // the last profile used. Other apps count by their session.
+                var others = theirs.Where(s => s.Client != "Honu").ToList();
+                var last = others.Count == 0 ? (DateTime?)null : others.Max(s => s.LastActivityDate);
+                var shown = _store.Shown(u.Id, last, playing != null);
+                // What shows: anything actually playing; else a book open
+                // in Honu; else whatever is left paused.
+                var book = shown == "offline" || (playing != null && playing.PlayState?.IsPaused != true)
+                    ? null
+                    : _store.ReadingOf(u.Id) is Guid id ? _library.GetItemById(id) : null;
+                var item = shown == "offline" || book != null ? null : playing?.NowPlayingItem;
+                return new
+                {
+                    u.Id,
+                    Name = u.Username,
+                    Status = shown,
+                    Activity = book != null
+                        ? new { book.Id, book.Name, Type = BaseItemKind.Book, ArtId = book.Id }
+                        : item == null ? (object?)null : new
+                    {
+                        item.Id,
+                        item.Name,
+                        item.Type,
+                        item.SeriesId,
+                        item.SeriesName,
+                        item.ParentIndexNumber,
+                        item.IndexNumber,
+                        item.RunTimeTicks,
+                        item.Album,
+                        item.AlbumId,
+                        item.AlbumArtist,
+                        item.Artists,
+                        // Whose picture to show: the show's poster, the
+                        // album's cover, else the item's own.
+                        ArtId = item.Type == BaseItemKind.Episode && item.SeriesId != null
+                            ? item.SeriesId
+                            : item.Type == BaseItemKind.Audio && item.AlbumId != null
+                            ? item.AlbumId
+                            : item.Id,
+                        playing!.PlayState?.PositionTicks,
+                        playing.PlayState?.IsPaused,
+                    },
+                };
+            })
+            .OrderBy(f => f.Status == "offline")
+            .ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return new { Status = _store.StatusOf(me), Friends = friends };
+    }
+
+    /// <summary>The asking user's Honu closed or switched profile: offline now.</summary>
+    /// <returns>No content.</returns>
+    [HttpPost("Bye")]
+    public ActionResult Bye()
+    {
+        _store.CheckOut(Me);
+        return NoContent();
+    }
+
+    /// <summary>Sets the asking user's status (SO-3, SO-4).</summary>
+    /// <param name="status">Online, Away, Dnd or Invisible.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("Status")]
+    public ActionResult SetStatus([FromQuery] Status status)
+    {
+        _store.SetStatus(Me, status);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// A friend's profile (SO-8): what they watched, listened to and read
+    /// lately and their favourite films and shows, only those the asking
+    /// user may see.
+    /// </summary>
+    /// <param name="id">The friend's user id.</param>
+    /// <returns>Item ids: Recent (watched), Listened (albums), Read (books) and Favourites.</returns>
+    [HttpGet("Friend/{id}")]
+    public ActionResult<object> Friend([FromRoute] Guid id)
+    {
+        var viewer = _users.GetUserById(Me);
+        var friend = _users.GetUserById(id);
+        if (viewer == null || friend == null || friend.HasPermission(PermissionKind.IsDisabled))
+        {
+            return NotFound();
+        }
+
+        bool CanSee(Guid item) => _library.GetItemById(item)?.IsVisible(viewer) ?? false;
+        var favourites = _library.GetItemList(new InternalItemsQuery(friend)
+        {
+            IsFavorite = true,
+            IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Series },
+            Recursive = true,
+            Limit = 40,
+        })
+            .Select(i => i.Id)
+            .Where(CanSee)
+            .Take(24)
+            .ToList();
+        return new
+        {
+            Recent = _store.RecentOf(id, CanSee, Kind.Watch),
+            Listened = _store.RecentOf(id, CanSee, Kind.Listen),
+            Read = _store.RecentOf(id, CanSee, Kind.Read),
+            Favourites = favourites,
+            // Keyed as the app writes ids everywhere else (no dashes):
+            // a dictionary's keys skip Jellyfin's id format.
+            Stars = _store.StarsBy(id).ToDictionary(e => e.Key.ToString("N"), e => e.Value),
+        };
+    }
+
+    /// <summary>
+    /// Everyone's reviews of a film or show (SO-9, SO-10): yours first, the
+    /// average of all stars, and who wrote each.
+    /// </summary>
+    /// <param name="itemId">The film or show.</param>
+    /// <returns>Average, Count and Reviews.</returns>
+    [HttpGet("Reviews/{itemId}")]
+    public ActionResult<object> Reviews([FromRoute] Guid itemId)
+    {
+        var me = Me;
+        var viewer = _users.GetUserById(me);
+        if (viewer == null || !(_library.GetItemById(itemId)?.IsVisible(viewer) ?? false))
+        {
+            return NotFound();
+        }
+
+        var reviews = _store.ReviewsOf(itemId, me)
+            .Select(r => (Review: r, User: _users.GetUserById(r.UserId)))
+            .Where(x => x.User != null && !x.User.HasPermission(PermissionKind.IsDisabled))
+            .Select(x => new
+            {
+                x.Review.UserId,
+                Name = x.User!.Username,
+                x.Review.Stars,
+                x.Review.Text,
+                x.Review.At,
+                Mine = x.Review.UserId == me,
+            })
+            .ToList();
+        return new
+        {
+            Average = reviews.Count == 0 ? (double?)null : Math.Round(reviews.Average(r => r.Stars), 1),
+            Count = reviews.Count,
+            Reviews = reviews,
+        };
+    }
+
+    /// <summary>Saves your review, replacing your old one (SO-9b).</summary>
+    /// <param name="itemId">The film or show.</param>
+    /// <param name="review">Stars (1–10) and optional text (up to 280).</param>
+    /// <returns>No content.</returns>
+    [HttpPost("Reviews/{itemId}")]
+    public ActionResult SaveReview([FromRoute] Guid itemId, [FromBody] ReviewBody review)
+    {
+        var me = Me;
+        var viewer = _users.GetUserById(me);
+        if (viewer == null || !(_library.GetItemById(itemId)?.IsVisible(viewer) ?? false))
+        {
+            return NotFound();
+        }
+
+        _store.SetReview(me, itemId, review.Stars, review.Text);
+        return NoContent();
+    }
+
+    /// <summary>Deletes your review.</summary>
+    /// <param name="itemId">The film or show.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("Reviews/{itemId}")]
+    public ActionResult DeleteReview([FromRoute] Guid itemId)
+    {
+        _store.DeleteReview(Me, itemId);
+        return NoContent();
+    }
+
+    /// <summary>Films and series friends started lately (SO-7).</summary>
+    /// <returns>Item ids with who watched them, newest first.</returns>
+    [HttpGet("Recent")]
+    public ActionResult<object> Recent()
+    {
+        var me = Me;
+        var user = _users.GetUserById(me);
+        if (user == null)
+        {
+            return Unauthorized();
+        }
+
+        return _store
+            .Recent(me, id => _library.GetItemById(id)?.IsVisible(user) ?? false)
+            .Select(r => new { r.ItemId, r.UserIds, r.At })
+            .ToList();
+    }
+
+    /// <summary>
+    /// Each of your devices' music queues, as Honu keeps them (PRD MU-7).
+    /// The server itself records a queue only when a song stops, so moving
+    /// music between devices read stale ones. Kept in memory: a restart
+    /// forgets them, and the devices share theirs again on the next change.
+    /// </summary>
+    private static readonly ConcurrentDictionary<(Guid User, string Device), QueueBody> Queues = new();
+
+    /// <summary>This device's queue changed: what it holds and which song plays.</summary>
+    /// <param name="queue">The device id, its song ids and the playing one's place.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("Queue")]
+    public ActionResult SetQueue([FromBody] QueueBody queue)
+    {
+        if (string.IsNullOrEmpty(queue.DeviceId))
+        {
+            return BadRequest();
+        }
+
+        queue.ItemIds ??= Array.Empty<string>();
+        // Stamped here: other devices work out the moment from its age, so
+        // the devices' clocks never matter.
+        queue.At = DateTime.UtcNow;
+        Queues[(Me, queue.DeviceId)] = queue;
+        return NoContent();
+    }
+
+    /// <summary>Your devices' queues (only yours).</summary>
+    /// <returns>Each device's id, song ids and the playing one's place.</returns>
+    [HttpGet("Queues")]
+    public ActionResult<object> GetQueues()
+    {
+        var me = Me;
+        return Queues
+            .Where(q => q.Key.User == me)
+            .Select(q => new
+            {
+                q.Value.DeviceId,
+                q.Value.ItemIds,
+                q.Value.Index,
+                q.Value.PositionMs,
+                q.Value.Playing,
+                AgeMs = (long)(DateTime.UtcNow - q.Value.At).TotalMilliseconds,
+            })
+            .ToList();
+    }
+
+    // --- Jams (PRD MU-8) --------------------------------------------------
+
+    private string NameOf(Guid id) => _users.GetUserById(id)?.Username ?? string.Empty;
+
+    private object View(Jam jam, Guid me) => new
+    {
+        jam.Id,
+        Host = new { Id = jam.Host, Name = NameOf(jam.Host) },
+        jam.DeviceId,
+        jam.GuestsControl,
+        Members = jam.Members.Select(m => new { Id = m, Name = NameOf(m) }).ToList(),
+        Invited = jam.Invited.Select(m => new { Id = m, Name = NameOf(m) }).ToList(),
+        jam.State.Items,
+        jam.State.Index,
+        jam.State.PositionMs,
+        jam.State.Playing,
+        jam.State.Volume,
+        AgeMs = (long)(DateTime.UtcNow - jam.At).TotalMilliseconds,
+        Role = jam.Host == me ? "host"
+            : jam.Members.Contains(me) ? "member"
+            : jam.Invited.Contains(me) ? "invited"
+            : "none",
+    };
+
+    /// <summary>Starts a jam on the asking user's device.</summary>
+    /// <param name="body">The device, the queue, and what guests may do.</param>
+    /// <returns>The jam.</returns>
+    [HttpPost("Jam")]
+    public ActionResult<object> StartJam([FromBody] StartJamBody body)
+    {
+        if (string.IsNullOrEmpty(body.DeviceId))
+        {
+            return BadRequest();
+        }
+
+        return View(_jams.Start(Me, body.DeviceId, body.GuestsControl, body.State), Me);
+    }
+
+    /// <summary>The jams you host, are in, or are invited to.</summary>
+    /// <returns>Those jams.</returns>
+    [HttpGet("Jams")]
+    public ActionResult<object> Jams()
+    {
+        var me = Me;
+        return _jams.Of(me).Select(j => View(j, me)).ToList();
+    }
+
+    /// <summary>A jam by its id (a Honu nearby announced it on the Wi-Fi).</summary>
+    /// <param name="id">The jam's id.</param>
+    /// <returns>The jam, or not found once it's over.</returns>
+    [HttpGet("Jam/{id}")]
+    public ActionResult<object> GetJam(Guid id) =>
+        _jams.Get(id) is { } jam ? View(jam, Me) : NotFound();
+
+    /// <summary>The host's check-in (every few seconds).</summary>
+    /// <param name="id">The jam's id.</param>
+    /// <param name="body">Its queue and place, and the last command done.</param>
+    /// <returns>Commands still to do.</returns>
+    [HttpPost("Jam/{id}/State")]
+    public ActionResult<object> HostState(Guid id, [FromBody] HostStateBody body) =>
+        _jams.HostState(id, Me, body.State, body.Ack) is { } commands ? commands : NotFound();
+
+    /// <summary>Joins a jam.</summary>
+    /// <param name="id">The jam's id.</param>
+    /// <returns>The jam.</returns>
+    [HttpPost("Jam/{id}/Join")]
+    public ActionResult<object> JoinJam(Guid id) =>
+        _jams.Join(id, Me) && _jams.Get(id) is { } jam ? View(jam, Me) : NotFound();
+
+    /// <summary>Leaves a jam, or turns down its invite.</summary>
+    /// <param name="id">The jam's id.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("Jam/{id}/Leave")]
+    public ActionResult LeaveJam(Guid id)
+    {
+        _jams.Leave(id, Me);
+        return NoContent();
+    }
+
+    /// <summary>The host invites someone.</summary>
+    /// <param name="id">The jam's id.</param>
+    /// <param name="userId">Who.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("Jam/{id}/Invite/{userId}")]
+    public ActionResult Invite(Guid id, Guid userId) =>
+        _users.GetUserById(userId) != null && _jams.Invite(id, Me, userId) ? NoContent() : NotFound();
+
+    /// <summary>The host removes someone.</summary>
+    /// <param name="id">The jam's id.</param>
+    /// <param name="userId">Who.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("Jam/{id}/People/{userId}")]
+    public ActionResult RemoveFromJam(Guid id, Guid userId) =>
+        _jams.Remove(id, Me, userId) ? NoContent() : NotFound();
+
+    /// <summary>A guest adds songs or (when allowed) controls the music.</summary>
+    /// <param name="id">The jam's id.</param>
+    /// <param name="command">What to do.</param>
+    /// <returns>No content, or forbidden.</returns>
+    [HttpPost("Jam/{id}/Command")]
+    public ActionResult JamCommand(Guid id, [FromBody] JamCommand command) =>
+        _jams.Command(id, Me, command) ? NoContent() : StatusCode(403);
+
+    // --- Watch parties (PRD SO-13, SO-14) ---------------------------------
+
+    private object PartyView(Party party, Guid me)
+    {
+        var item = Guid.TryParse(party.ItemId, out var itemId) ? _library.GetItemById(itemId) : null;
+        return new
+        {
+            party.Id,
+            Host = new { Id = party.Host, Name = NameOf(party.Host) },
+            party.GroupId,
+            Item = item == null ? null : new
+            {
+                item.Id,
+                item.Name,
+                Type = item.GetBaseItemKind(),
+                SeriesName = (item as MediaBrowser.Controller.Entities.TV.Episode)?.SeriesName,
+                item.ParentIndexNumber,
+                item.IndexNumber,
+            },
+            Members = party.Members.Select(m => new { Id = m, Name = NameOf(m) }).ToList(),
+            Invited = party.Invited.Select(m => new { Id = m, Name = NameOf(m) }).ToList(),
+            Role = party.Host == me ? "host"
+                : party.Members.Contains(me) ? "member"
+                : party.Invited.Contains(me) ? "invited"
+                : "none",
+        };
+    }
+
+    /// <summary>Starts a watch party around the asking user's SyncPlay group.</summary>
+    /// <param name="body">The group and what's playing.</param>
+    /// <returns>The party.</returns>
+    [HttpPost("Party")]
+    public ActionResult<object> StartParty([FromBody] StartPartyBody body)
+    {
+        if (string.IsNullOrEmpty(body.GroupId))
+        {
+            return BadRequest();
+        }
+
+        return PartyView(_parties.Start(Me, body.GroupId, body.ItemId), Me);
+    }
+
+    /// <summary>The parties you host, are in, or are invited to (a host's check-in).</summary>
+    /// <param name="itemId">The host: what's playing now.</param>
+    /// <returns>Those parties.</returns>
+    [HttpGet("Parties")]
+    public ActionResult<object> Parties([FromQuery] string? itemId = null)
+    {
+        var me = Me;
+        return _parties.Of(me, itemId).Select(p => PartyView(p, me)).ToList();
+    }
+
+    /// <summary>The host invites someone.</summary>
+    /// <param name="id">The party's id.</param>
+    /// <param name="userId">Who.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("Party/{id}/Invite/{userId}")]
+    public ActionResult InviteToParty(Guid id, Guid userId) =>
+        _users.GetUserById(userId) != null && _parties.Invite(id, Me, userId) ? NoContent() : NotFound();
+
+    /// <summary>An invited person joins.</summary>
+    /// <param name="id">The party's id.</param>
+    /// <returns>The party (with its SyncPlay group).</returns>
+    [HttpPost("Party/{id}/Join")]
+    public ActionResult<object> JoinParty(Guid id) =>
+        _parties.Join(id, Me) is { } party ? PartyView(party, Me) : NotFound();
+
+    /// <summary>Leaves a party, or turns down its invite.</summary>
+    /// <param name="id">The party's id.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("Party/{id}/Leave")]
+    public ActionResult LeaveParty(Guid id)
+    {
+        _parties.Leave(id, Me);
+        return NoContent();
+    }
+
+    /// <summary>The host removes someone.</summary>
+    /// <param name="id">The party's id.</param>
+    /// <param name="userId">Who.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("Party/{id}/People/{userId}")]
+    public ActionResult RemoveFromParty(Guid id, Guid userId) =>
+        _parties.Remove(id, Me, userId) ? NoContent() : NotFound();
+
+    /// <summary>The host ends the party.</summary>
+    /// <param name="id">The party's id.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("Party/{id}")]
+    public ActionResult EndParty(Guid id)
+    {
+        _parties.End(id, Me);
+        return NoContent();
+    }
+
+    /// <summary>The host ends the jam.</summary>
+    /// <param name="id">The jam's id.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("Jam/{id}")]
+    public ActionResult EndJam(Guid id)
+    {
+        _jams.End(id, Me);
+        return NoContent();
+    }
+}
+
+/// <summary>Starting a watch party: its SyncPlay group and what's playing.</summary>
+public sealed class StartPartyBody
+{
+    /// <summary>Gets or sets the SyncPlay group guests join.</summary>
+    public string GroupId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what's playing.</summary>
+    public string ItemId { get; set; } = string.Empty;
+}
+
+/// <summary>Starting a jam: the host's device and queue, and what guests may do.</summary>
+public sealed class StartJamBody
+{
+    /// <summary>Gets or sets the host's device id.</summary>
+    public string DeviceId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether guests may skip, pause and reorder.</summary>
+    public bool GuestsControl { get; set; }
+
+    /// <summary>Gets or sets the queue as it starts.</summary>
+    public JamState State { get; set; } = new();
+}
+
+/// <summary>The host's check-in: its state, and the last command it did.</summary>
+public sealed class HostStateBody
+{
+    /// <summary>Gets or sets the host's queue and place.</summary>
+    public JamState State { get; set; } = new();
+
+    /// <summary>Gets or sets the last command number done.</summary>
+    public long Ack { get; set; }
+}
+
+/// <summary>A device's music queue as the app shares it.</summary>
+public sealed class QueueBody
+{
+    /// <summary>Gets or sets the device's id.</summary>
+    public string DeviceId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the queued songs' ids, in order.</summary>
+    public string[] ItemIds { get; set; } = Array.Empty<string>();
+
+    /// <summary>Gets or sets the playing song's place in <see cref="ItemIds"/>.</summary>
+    public int Index { get; set; }
+
+    /// <summary>Gets or sets where in that song it was, in milliseconds, when shared.</summary>
+    public long PositionMs { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether it was playing (not paused).</summary>
+    public bool Playing { get; set; }
+
+    /// <summary>Gets or sets when the server got it (set by the server).</summary>
+    public DateTime At { get; set; }
+}
+
+/// <summary>A review as the app sends it.</summary>
+public sealed class ReviewBody
+{
+    /// <summary>Gets or sets the stars, 1 to 10.</summary>
+    public double Stars { get; set; }
+
+    /// <summary>Gets or sets the optional words.</summary>
+    public string? Text { get; set; }
+}

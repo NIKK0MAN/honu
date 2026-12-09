@@ -1,0 +1,1569 @@
+// Home (Figma 04 and 04e): a full-bleed hero of suggestions, then rows of
+// Continue Watching, Next Up and the newest in each library. Moving down
+// into the rows scrolls the hero away; the nav bar stays on top.
+import 'dart:async';
+
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/jellyfin/live.dart';
+import '../../core/playback/devices.dart';
+import '../../core/playback/jams.dart';
+import '../../core/playback/parties.dart';
+import '../../core/playback/remote.dart';
+import '../../ui/blurhash.dart';
+import '../../ui/focus_section.dart';
+import '../details/details_page.dart';
+import '../library/library_view.dart';
+import '../books/book_page.dart';
+import '../books/books_view.dart';
+import '../music/album_page.dart';
+import '../music/artist_page.dart';
+import '../music/music_view.dart';
+import '../search/search_view.dart';
+import '../playback/play.dart';
+import '../player/player_page.dart';
+import '../../ui/back_to_top.dart';
+import '../../ui/controls.dart';
+import '../../ui/focusable.dart';
+import '../../ui/icons.dart';
+import '../../ui/layout.dart';
+import '../../ui/logo.dart';
+import '../../ui/media.dart';
+import '../../ui/nav.dart';
+import '../../ui/pod_lane.dart';
+import '../../ui/theme.dart';
+import '../../ui/tokens.dart';
+import '../../ui/user_face.dart';
+import '../../ui/message.dart';
+import '../onboarding/services.dart';
+import '../onboarding/server_address.dart';
+import '../playback/item_menu.dart';
+import '../onboarding/whos_watching_page.dart';
+import '../settings/settings_page.dart';
+import '../social/friend_page.dart';
+import '../social/presence.dart';
+import '../social/social.dart';
+
+/// Nav tab names for the library types Honu shows (PRD: films and series
+/// first; Music and Books tabs follow their libraries).
+/// Nav tabs after Home, by library type. Books joins when its screens
+/// exist.
+const _tabNames = {
+  'movies': 'Movies',
+  'tvshows': 'TV',
+  'music': 'Music',
+  'books': 'Books',
+};
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key, required this.jellyfin});
+  final Jellyfin jellyfin;
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  Jellyfin get _jf => widget.jellyfin;
+  final _scroll = ScrollController();
+
+  /// Honu Social: friends' presence and your status (top right).
+  late final _social = Social(widget.jellyfin);
+  late final _live = JellyfinLive(widget.jellyfin);
+  final _presence = GlobalKey<PresenceState>();
+  final _dots = FocusNode();
+
+  List<MediaItem> _hero = [];
+  int _heroIndex = 0;
+  Timer? _rotate;
+  List<Library> _libraries = [];
+  List<(String, List<MediaItem>, bool wide)> _rows = [];
+
+  /// Friends are watching (PRD SO-7): shows and films friends started
+  /// lately, and who (user ids) watched each.
+  List<MediaItem> _friendsWatching = const [];
+  Map<String, List<String>> _watchers = const {};
+  bool _socialSeen = false;
+  bool _loaded = false;
+
+  /// Why Home couldn't load (null when it did).
+  JellyfinError? _problem;
+
+  /// Seconds until the next automatic try while the server is unreachable.
+  int _retryIn = 0;
+  Timer? _retry;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_toOwnTab);
+    // Watched or favourite changed from a menu anywhere (a library tab):
+    // Continue watching and Next up follow.
+    userDataChanged.addListener(_refreshRows);
+    refreshPages.addListener(_load); // Cmd+R: everything, the hero too
+    // Not in single-screen tests (no app around): it polls the server.
+    if (HonuServices.maybeOf(context) != null) {
+      _social
+        ..addListener(_socialArrived)
+        ..start();
+      // Your other devices can hand music to this one, or control it,
+      // and this one sees theirs (Playing on).
+      _live.start();
+      devices.attach(widget.jellyfin);
+      // Songs started here go to the device with the music, if another.
+      HonuServices.maybeOf(context)?.music?.elsewhere = devices.sendSongs;
+      final music = HonuServices.maybeOf(context)?.music;
+      if (music != null) {
+        _live.commands
+            .where((c) => remoteCommands.contains(c.type))
+            .listen((c) => applyRemote(music, widget.jellyfin, c));
+        jams.attach(widget.jellyfin, music); // MU-8
+        // Watch parties (SO-13): joining opens the player in step.
+        parties
+          ..attach(widget.jellyfin, _live.commands)
+          ..openPlayer = (item, at) => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => PlayerPage(
+                jellyfin: widget.jellyfin,
+                item: item,
+                startAt: at,
+              ),
+            ),
+          );
+      }
+    }
+    _load();
+    _startRotating();
+  }
+
+  // Up from anywhere on a tab's page into the nav bar lands on that tab's
+  // pill, not whichever pill happened to be above.
+  FocusNode? _lastFocus;
+  void _toOwnTab() {
+    final now = FocusManager.instance.primaryFocus;
+    final from = _lastFocus;
+    _lastFocus = now;
+    if (now == null || from == null || !mounted) return;
+    if (!_tabNodes.contains(now) || _tabNodes.contains(from)) return;
+    // Clicking into the desktop search field is meant: it stays there.
+    if (desktopLayout && _tabNodes.indexOf(now) == _searchTab) return;
+    if (_tab < _tabNodes.length && now != _tabNodes[_tab]) {
+      // After this focus change has settled (a request made while it's
+      // being announced would be dropped).
+      scheduleMicrotask(() {
+        if (mounted && _tabNodes[_tab] != FocusManager.instance.primaryFocus) {
+          _tabNodes[_tab].requestFocus();
+        }
+      });
+    }
+  }
+
+  static const _friendsTitle = 'Friends are watching';
+
+  /// Home's rows, with Friends are watching after Next up (or
+  /// Continue watching, or first).
+  List<(String, List<MediaItem>, bool)> get _shownRows {
+    if (_friendsWatching.isEmpty) return _rows;
+    final after = _rows.lastIndexWhere(
+      (r) => r.$1 == 'Next up' || r.$1 == 'Continue watching',
+    );
+    return [..._rows]
+      ..insert(after + 1, (_friendsTitle, _friendsWatching, false));
+  }
+
+  /// The first answer from Honu Social brings Friends are watching.
+  void _socialArrived() {
+    if (_socialSeen || !_social.available) return;
+    _socialSeen = true;
+    _loadFriendsWatching();
+  }
+
+  Future<void> _loadFriendsWatching() async {
+    if (!_social.available) return;
+    try {
+      final recent = await _jf.socialRecent();
+      final items = await _jf.itemsById([for (final r in recent) r.itemId]);
+      if (!mounted) return;
+      setState(() {
+        _friendsWatching = items;
+        _watchers = {for (final r in recent) r.itemId: r.userIds};
+      });
+    } on JellyfinException {
+      // Keep what's there.
+    }
+  }
+
+  void _startRotating() {
+    _rotate?.cancel();
+    _rotate = Timer.periodic(const Duration(seconds: 10), (_) => _step(1));
+  }
+
+  /// The suggestion asked for last (browsing can run ahead of loading).
+  int _wanted = 0;
+
+  /// Moves the hero on once the next picture and logo are loaded, so the
+  /// art, logo and text all fade in together.
+  Future<void> _step(int by) async {
+    if (_hero.length < 2) return;
+    final next = (_wanted + by) % _hero.length;
+    _wanted = next;
+    final item = _hero[next];
+    await Future.wait([
+      for (final art in [item.backdrop, item.logo])
+        if (art != null)
+          precacheImage(
+            NetworkImage(
+              art == item.logo
+                  ? _jf.imageUrl(art, maxWidth: 1100)
+                  : _jf.fullImageUrl(art), // the hero: full quality
+              headers: _jf.headers,
+            ),
+            context,
+            onError: (_, _) {},
+          ),
+    ]).timeout(const Duration(seconds: 4), onTimeout: () => []);
+    if (mounted && _wanted == next) setState(() => _heroIndex = next);
+  }
+
+  /// Browsing by hand restarts the 10 s clock.
+  void _browse(int by) {
+    _step(by);
+    _startRotating();
+  }
+
+  @override
+  void dispose() {
+    _social.dispose();
+    _live.close();
+    devices.detach();
+    jams.detach();
+    parties.detach();
+    FocusManager.instance.removeListener(_toOwnTab);
+    refreshPages.removeListener(_load);
+    userDataChanged.removeListener(_refreshRows);
+    _rotate?.cancel();
+    _retry?.cancel();
+    _scroll.dispose();
+    _dots.dispose();
+    _searchText.dispose();
+    _libraryEntry.dispose();
+    _tabScroll.dispose();
+    _heroNode.dispose();
+    for (final n in _tabNodes) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Just the rows (the hero stays as it is): after a title was marked
+  /// watched or favourite from a menu, here or on a library tab.
+  /// Next up without what's already in Continue watching: Jellyfin lists a
+  /// show's started episode in both.
+  static List<MediaItem> _notResumed(
+    List<MediaItem> next,
+    List<MediaItem> resume,
+  ) {
+    final ids = {for (final i in resume) i.id};
+    final shows = {for (final i in resume) ?i.seriesId};
+    return [
+      for (final i in next)
+        if (!ids.contains(i.id) && !shows.contains(i.seriesId)) i,
+    ];
+  }
+
+  Future<void> _refreshRows() async {
+    final shown = [
+      for (final l in _libraries)
+        if (l.collectionType == 'movies' || l.collectionType == 'tvshows') l,
+    ];
+    try {
+      final results = await Future.wait([
+        _jf.continueWatching(),
+        _jf.nextUp(),
+        for (final l in shown) _jf.latest(l.id),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _rows = [
+          ('Continue watching', results[0], true),
+          ('Next up', _notResumed(results[1], results[0]), true),
+          for (final (i, l) in shown.indexed)
+            ('Recently added · ${l.name}', results[2 + i], false),
+        ].where((r) => r.$2.isNotEmpty).toList();
+      });
+    } on JellyfinException {
+      // Keep the rows as they are; the next full load catches up.
+    }
+  }
+
+  Future<void> _load() async {
+    try {
+      final libraries = await _jf.libraries();
+      final shown = libraries
+          .where(
+            (l) =>
+                l.collectionType == 'movies' || l.collectionType == 'tvshows',
+          )
+          .toList();
+      final results = await Future.wait([
+        _jf.suggestions(),
+        _jf.continueWatching(),
+        _jf.nextUp(),
+        for (final l in shown) _jf.latest(l.id),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _libraries = libraries;
+        _hero = results[0];
+        _heroIndex = 0;
+        _wanted = 0;
+        _rows = [
+          ('Continue watching', results[1], true),
+          ('Next up', _notResumed(results[2], results[1]), true),
+          for (final (i, l) in shown.indexed)
+            ('Recently added · ${l.name}', results[3 + i], false),
+        ].where((r) => r.$2.isNotEmpty).toList();
+        _loaded = true;
+        _problem = null;
+      });
+      _loadFriendsWatching();
+      _retry?.cancel();
+    } on JellyfinException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loaded = true;
+        _problem = e.error;
+      });
+      if (e.error == JellyfinError.unreachable) _countDown();
+    }
+  }
+
+  /// Figma 18a: the server can't be reached (or Home failed to load).
+  Widget _problemScreen(HonuColors c) {
+    // The sign-in ended (replaced by signing in again elsewhere on this
+    // device, or signed out): sign in again, not a dead end.
+    if (_problem == JellyfinError.unauthorized) {
+      return Scaffold(
+        body: HonuMessage(
+          icon: HonuIcons.user,
+          iconColor: c.error,
+          title: 'Sign in again',
+          body: 'Your sign-in to $_serverName has ended.',
+          actions: [
+            HonuButton(
+              label: 'Sign in',
+              autofocus: true,
+              onPressed: () {
+                final p = profileOf(context, widget.jellyfin);
+                if (p != null) signInAgain(context, p);
+              },
+            ),
+            HonuButton(
+              label: 'Switch profile',
+              onPressed: () => Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => const WhosWatchingPage()),
+                (_) => false,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final offline = _problem == JellyfinError.unreachable;
+    return Scaffold(
+      body: HonuMessage(
+        icon: offline ? HonuIcons.wifiOff : HonuIcons.alert,
+        iconColor: c.error,
+        title: offline ? 'Can’t reach $_serverName' : 'Home didn’t load',
+        body: offline
+            ? 'It might be off or restarting. Honu will keep trying.'
+            : 'Something went wrong talking to $_serverName.',
+        actions: [
+          HonuButton(label: 'Retry', autofocus: true, onPressed: _load),
+          HonuButton(
+            label: 'Switch profile',
+            onPressed: () => Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute(builder: (_) => const WhosWatchingPage()),
+              (_) => false,
+            ),
+          ),
+        ],
+        footnote: offline
+            ? Text(
+                HonuText.label('Trying again in $_retryIn'),
+                style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+              )
+            : null,
+      ),
+    );
+  }
+
+  /// Unreachable server: try again every 10 s, showing the countdown.
+  void _countDown() {
+    _retry?.cancel();
+    setState(() => _retryIn = 10);
+    _retry = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      if (_retryIn <= 1) {
+        t.cancel();
+        _load();
+      } else {
+        setState(() => _retryIn--);
+      }
+    });
+  }
+
+  /// The server's name as saved with this profile ("Living Room").
+  String get _serverName =>
+      HonuServices.maybeOf(context)?.store.profiles
+          .where((p) => p.serverUrl == _jf.baseUrl)
+          .firstOrNull
+          ?.serverName ??
+      Uri.parse(_jf.baseUrl).host;
+
+  Future<void> _open(MediaItem item) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DetailsPage(jellyfin: _jf, item: item),
+      ),
+    );
+    _load(); // something may have been watched
+  }
+
+  /// Any item a friend has: a book or album on its own page, else details.
+  Future<void> _openAny(MediaItem item) async {
+    if (!item.isBook && !item.isAlbum && !item.isArtist) return _open(item);
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => item.isBook
+            ? BookPage(jellyfin: _jf, book: item)
+            : item.isArtist
+            ? ArtistPage(jellyfin: _jf, artist: item)
+            : AlbumPage(jellyfin: _jf, album: item),
+      ),
+    );
+  }
+
+  Future<void> _play(MediaItem item) async {
+    await playItem(context, _jf, item);
+    _load(); // positions changed
+  }
+
+  /// 0 is Home; then one tab per library type in [_tabNames].
+  int _tab = 0;
+  final _tabNodes = <FocusNode>[];
+
+  /// Desktop: what's typed in the nav's search field. Typing opens the
+  /// search tab; leaving the tab clears it.
+  late final TextEditingController _searchText = TextEditingController()
+    ..addListener(() {
+      if (_searchText.text.isNotEmpty) _selectTab(_searchTab);
+      if (_tab == _searchTab) setState(() {});
+    });
+
+  /// A library tab's first control (Movies' Sort chip, Music's view chip),
+  /// for Down from the nav bar, whichever tab is above it.
+  final _libraryEntry = FocusNode();
+
+  /// A library tab's scrolling (Back first goes back to its top).
+  final _tabScroll = ScrollController();
+
+  /// The hero's Play: Up from the first row comes back to it.
+  final _heroNode = FocusNode();
+
+  /// Libraries behind the tabs after Home (the first of each type).
+  List<(String, Library)> get _tabLibraries => [
+    for (final e in _tabNames.entries)
+      if (_libraries.where((l) => l.collectionType == e.key).firstOrNull
+          case final l?)
+        (e.value, l),
+  ];
+
+  /// Search comes after the library tabs.
+  int get _searchTab => _tabLibraries.length + 1;
+
+  /// Shows a tab (nav bar or bumpers) and puts focus on its nav pill, since
+  /// whatever was focused in the old tab is gone.
+  /// On from Search to the avatars: Home shows behind them (as it does
+  /// coming round from Home), not the search page.
+  void _toAvatars() {
+    final first = _presence.currentState?.order.firstOrNull;
+    if (first == null) return;
+    if (_tab == _searchTab) setState(() => _tab = 0);
+    first.requestFocus();
+  }
+
+  void _toHomeTab() => _tab == 0 ? _tabNodes[0].requestFocus() : _selectTab(0);
+
+  /// Bumpers: along the nav bar's tabs, then on past Search to online
+  /// friends and your avatar (and back).
+  void _bump(int step) {
+    final p = _presence.currentState;
+    final stops = p?.order ?? const <FocusNode>[];
+    final at = stops.indexWhere((n) => n.hasPrimaryFocus);
+    if (at >= 0) {
+      final to = at + step;
+      // Past your avatar, round to Home.
+      if (to >= stops.length) return _toHomeTab();
+      if (to >= 0) return stops[to].requestFocus();
+      return _tab == _searchTab
+          ? _tabNodes[_searchTab].requestFocus()
+          : _selectTab(_searchTab);
+    }
+    if (step > 0 && _tab == _searchTab && stops.isNotEmpty) {
+      return _toAvatars();
+    }
+    // Before Home, round to your avatar.
+    if (step < 0 && _tab == 0 && stops.isNotEmpty) {
+      return stops.last.requestFocus();
+    }
+    _selectTab(_tab + step);
+  }
+
+  void _selectTab(int index) {
+    if (index == _tab || index < 0 || index > _searchTab) return;
+    if (index != _searchTab) _searchText.clear();
+    setState(() => _tab = index);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (index < _tabNodes.length) _tabNodes[index].requestFocus();
+    });
+  }
+
+  /// Back to the top when focus returns to the hero from the rows.
+  void _scrollTop() {
+    if (_scroll.hasClients && _scroll.offset != 0) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  /// A full-width layer that moves up with the page as it scrolls.
+  Widget _withScroll(Widget child, {required double height}) => Positioned.fill(
+    child: AnimatedBuilder(
+      animation: _scroll,
+      builder: (context, child) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: _scroll.hasClients ? -_scroll.offset : 0,
+            height: height,
+            child: child!,
+          ),
+        ],
+      ),
+      child: child,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final hero = _hero.isEmpty ? null : _hero[_heroIndex % _hero.length];
+    final libraries = _tabLibraries;
+    final tabs = ['Home', for (final (name, _) in libraries) name];
+    while (_tabNodes.length < tabs.length + 1) {
+      _tabNodes.add(FocusNode());
+    }
+    final library = _tab == 0 || _tab == _searchTab
+        ? null
+        : libraries[_tab - 1].$2;
+    if (_problem != null) return _problemScreen(c);
+    // How much taller than 16:9 the screen is (16:10 windows, the Deck): the
+    // hero grows by it, so the first row stays half under the mini player,
+    // which sits at the bottom.
+    final taller = MediaQuery.sizeOf(context).height - 1080;
+    // Bumpers anywhere on Home switch the nav tabs; Back on a library tab
+    // returns to Home.
+    // "/" on a keyboard: Search.
+    return Actions(
+      actions: {
+        SearchIntent: CallbackAction<SearchIntent>(
+          onInvoke: (_) => _selectTab(_searchTab),
+        ),
+      },
+      child: TabSwitcher(
+        onStep: _bump,
+        child: PopScope(
+          // Home is the app's first page: Back never leaves it. Scrolled
+          // down, Back goes to the top (focus to the nav bar); then from a
+          // library tab back to Home.
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop || (_presence.currentState?.back() ?? false)) return;
+            final top = _tab < _tabNodes.length ? _tabNodes[_tab] : null;
+            if (scrollToTop(_tab == 0 ? _scroll : _tabScroll, top)) return;
+            // On a library tab's own bar (Books, Music): first up to the main
+            // nav bar on this tab; from there, Home.
+            if (_tab != 0 && top != null && !top.hasPrimaryFocus) {
+              return top.requestFocus();
+            }
+            if (_tab != 0) _selectTab(0);
+          },
+          child: Scaffold(
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_tab == _searchTab)
+                  SearchView(
+                    jellyfin: _jf,
+                    onOpen: _openAny,
+                    query: desktopLayout ? _searchText.text : null,
+                  )
+                else if (library != null && library.collectionType == 'books')
+                  BooksView(
+                    key: ValueKey(library.id),
+                    jellyfin: _jf,
+                    library: library,
+                    entry: _libraryEntry,
+                    scroll: _tabScroll,
+                  )
+                else if (library != null && library.collectionType == 'music')
+                  MusicView(
+                    key: ValueKey(library.id),
+                    jellyfin: _jf,
+                    library: library,
+                    entry: _libraryEntry,
+                    scroll: _tabScroll,
+                  )
+                else if (library != null)
+                  LibraryView(
+                    key: ValueKey(library.id),
+                    jellyfin: _jf,
+                    library: library,
+                    onOpen: _open,
+                    onHome: () => _selectTab(0),
+                    serverName: _serverName,
+                    entry: _libraryEntry,
+                    scroll: _tabScroll,
+                  )
+                else ...[
+                  _withScroll(
+                    height: 1080 + taller,
+                    _Backdrop(jellyfin: _jf, item: hero),
+                  ),
+                  if (!_loaded)
+                    const _HomeSkeleton()
+                  else if (hero == null && _rows.isEmpty)
+                    HonuMessage(
+                      icon: HonuIcons.film,
+                      title: 'Nothing to watch yet',
+                      body:
+                          'Films and series added to $_serverName show up '
+                          'here. If you run the server, add a library in the '
+                          'Jellyfin dashboard.',
+                    )
+                  else if (_loaded)
+                    SingleChildScrollView(
+                      controller: _scroll,
+                      // Room for the last row to sit clear of the mini player.
+                      padding: const EdgeInsets.only(bottom: laneRoom),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // The hero sits outside the scroll view (below), so
+                          // moving between its buttons never scrolls the page.
+                          // The first row's pictures start at the mini
+                          // player's middle line (it sits half over them).
+                          SizedBox(height: 951 - 49 + taller),
+                          for (final (i, row) in _shownRows.indexed)
+                            Padding(
+                              padding: EdgeInsets.only(top: i == 0 ? 0 : 44),
+                              // Up from the first row goes back to the hero's
+                              // Play (not the nav bar, which is nearer once the
+                              // hero has scrolled away).
+                              child: Actions(
+                                actions: {
+                                  if (i == 0 && hero != null)
+                                    DirectionalFocusIntent:
+                                        CallbackAction<DirectionalFocusIntent>(
+                                          onInvoke: (d) =>
+                                              d.direction ==
+                                                  TraversalDirection.up
+                                              ? _heroNode.requestFocus()
+                                              : FocusManager
+                                                    .instance
+                                                    .primaryFocus
+                                                    ?.focusInDirection(
+                                                      d.direction,
+                                                    ),
+                                        ),
+                                },
+                                child: FocusSection(
+                                  controller: _scroll,
+                                  child: _Row(
+                                    title: row.$1,
+                                    items: row.$2,
+                                    wide: row.$3,
+                                    watchers: row.$1 == _friendsTitle
+                                        ? _watchers
+                                        : null,
+                                    names: {
+                                      for (final f in _social.friends)
+                                        f.id: f.name,
+                                    },
+                                    jellyfin: _jf,
+                                    autofocus: hero == null && i == 0,
+                                    onSelect: _play,
+                                    onOpen: _open,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (_loaded && hero != null)
+                    _withScroll(
+                      height: 860 + taller,
+                      // Faded out as it scrolls (never under the nav bar); still
+                      // focusable, so up from the first row comes back to it.
+                      AnimatedBuilder(
+                        animation: _scroll,
+                        // It fades as it scrolls up with the page (gone
+                        // before it reaches the nav bar), not at the first
+                        // touch of a trackpad.
+                        builder: (context, child) => Opacity(
+                          opacity: _scroll.hasClients
+                              ? (1 - (_scroll.offset - 80) / 360).clamp(
+                                  0.0,
+                                  1.0,
+                                )
+                              : 1,
+                          child: child,
+                        ),
+                        child: Focus(
+                          canRequestFocus: false,
+                          skipTraversal: true,
+                          onFocusChange: (v) => v ? _scrollTop() : null,
+                          // The hero sits above the page: the wheel or a
+                          // trackpad over its text still scrolls the page.
+                          child: Listener(
+                            onPointerSignal: (e) {
+                              if (e is! PointerScrollEvent ||
+                                  !_scroll.hasClients) {
+                                return;
+                              }
+                              GestureBinding.instance.pointerSignalResolver
+                                  .register(
+                                    e,
+                                    (_) => _scroll.position.pointerScroll(
+                                      e.scrollDelta.dy,
+                                    ),
+                                  );
+                            },
+                            onPointerPanZoomUpdate: (e) {
+                              if (_scroll.hasClients) {
+                                _scroll.position.pointerScroll(
+                                  -e.localPanDelta.dy,
+                                );
+                              }
+                            },
+                            child: _HeroInfo(
+                              item: hero,
+                              count: _hero.length,
+                              index: _heroIndex % _hero.length,
+                              onOpen: () => _open(hero),
+                              onBrowse: _browse,
+                              dotsNode: _dots,
+                              focusNode: _heroNode,
+                              logoUrl: hero.logo == null
+                                  ? null
+                                  : _jf.imageUrl(hero.logo!, maxWidth: 1100),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+                // Fade under the nav bar so rows scrolling up don't clash with
+                // it. Not over Home's hero: the art runs to the top edge.
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: 180,
+                  child: IgnorePointer(
+                    child: AnimatedBuilder(
+                      animation: _scroll,
+                      builder: (context, child) => AnimatedOpacity(
+                        opacity:
+                            _tab != 0 ||
+                                (_scroll.hasClients && _scroll.offset > 120)
+                            ? 1
+                            : 0,
+                        duration: const Duration(milliseconds: 200),
+                        child: child,
+                      ),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [c.ground, c.ground.withValues(alpha: 0)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 96,
+                  top: 54,
+                  child: Actions(
+                    actions: {
+                      DirectionalFocusIntent:
+                          CallbackAction<DirectionalFocusIntent>(
+                            onInvoke: (i) =>
+                                // Right from Search: on to the avatars, Home
+                                // behind them.
+                                i.direction == TraversalDirection.right &&
+                                    _searchTab < _tabNodes.length &&
+                                    _tabNodes[_searchTab].hasPrimaryFocus &&
+                                    (_presence.currentState?.order.isNotEmpty ??
+                                        false)
+                                ? _toAvatars()
+                                // Left from Home goes round to your avatar.
+                                : i.direction == TraversalDirection.left &&
+                                      _tabNodes[0].hasPrimaryFocus &&
+                                      (_presence
+                                              .currentState
+                                              ?.order
+                                              .isNotEmpty ??
+                                          false)
+                                ? _presence.currentState!.order.last
+                                      .requestFocus()
+                                : i.direction == TraversalDirection.down &&
+                                      // Still on screen (a node keeps its old
+                                      // context after its tab is gone).
+                                      (_libraryEntry.context?.mounted ?? false)
+                                ? _libraryEntry.requestFocus()
+                                : FocusManager.instance.primaryFocus
+                                      ?.focusInDirection(i.direction),
+                          ),
+                    },
+                    child: HonuNavBar(
+                      tabs: tabs,
+                      selected: _tab,
+                      onSelect: _selectTab,
+                      tabNodes: _tabNodes,
+                      onSearch: () => _selectTab(_searchTab),
+                      // Its focus node is the search tab's: "/" and the
+                      // bumpers reach it like the TV's search button.
+                      searchField: desktopLayout
+                          ? HonuSearchField(
+                              controller: _searchText,
+                              focusNode: _tabNodes[tabs.length],
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+                // Placed on the whole canvas: its avatars move into the pod.
+                Positioned.fill(
+                  child: Actions(
+                    actions: {
+                      DirectionalFocusIntent:
+                          CallbackAction<DirectionalFocusIntent>(
+                            onInvoke: (i) =>
+                                // Right from your avatar goes round to Home.
+                                i.direction == TraversalDirection.right &&
+                                    (_presence
+                                            .currentState
+                                            ?.order
+                                            .last
+                                            .hasPrimaryFocus ??
+                                        false)
+                                ? _toHomeTab()
+                                : FocusManager.instance.primaryFocus
+                                      ?.focusInDirection(i.direction),
+                          ),
+                    },
+                    child: Presence(
+                      key: _presence,
+                      social: _social,
+                      onSettings: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => SettingsPage(jellyfin: _jf),
+                        ),
+                      ),
+                      onProfile: (id) => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => FriendPage(
+                            social: _social,
+                            friendId: id,
+                            onOpen: _openAny,
+                          ),
+                        ),
+                      ),
+                      onOpen: (id) async {
+                        try {
+                          final item = await _jf.item(id);
+                          if (mounted) await _openAny(item);
+                        } on JellyfinException {
+                          // Gone or not yours to see: nothing to open.
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Figma 18d: Home's shape in placeholders while it loads.
+class _HomeSkeleton extends StatelessWidget {
+  const _HomeSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    Widget bar(double w, double h, {double radius = 999}) => Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        color: c.surfaceGlass,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+    );
+    // Placed as in Figma; the tile row runs off the edges like the real one.
+    Widget at(double x, double y, double w, double h, {double radius = 999}) =>
+        Positioned(
+          left: x,
+          top: y,
+          child: bar(w, h, radius: radius),
+        );
+    return Stack(
+      children: [
+        at(96, 450, 260, 16),
+        at(96, 488, 620, 90, radius: 20),
+        at(96, 600, 420, 16),
+        at(96, 638, 760, 22),
+        at(96, 680, 560, 22),
+        at(96, 756, 190, 64),
+        at(302, 756, 200, 64),
+        at(96, 880, 240, 14),
+        for (var i = 0; i < 5; i++)
+          at(96 + i * 388.0, 915, 368, 207, radius: 0),
+      ],
+    );
+  }
+}
+
+/// "2024 · 1h 48m · Documentary · ★ 8.2"
+List<String> _meta(MediaItem item) {
+  final runtime = item.runtime;
+  return [
+    if (item.year != null) '${item.year}',
+    if (runtime > Duration.zero)
+      runtime.inHours > 0
+          ? '${runtime.inHours}h ${runtime.inMinutes % 60}m'
+          : '${runtime.inMinutes}m',
+    if (item.genres.isNotEmpty) item.genres.first,
+    if (item.rating != null) '★ ${item.rating!.toStringAsFixed(1)}',
+  ];
+}
+
+/// Full-bleed art fading into the ground at the left and bottom.
+/// Full-bleed art fading into the ground at the left and bottom.
+class _Backdrop extends StatefulWidget {
+  const _Backdrop({required this.jellyfin, required this.item});
+  final Jellyfin jellyfin;
+  final MediaItem? item;
+
+  @override
+  State<_Backdrop> createState() => _BackdropState();
+}
+
+class _BackdropState extends State<_Backdrop>
+    with SingleTickerProviderStateMixin {
+  late final _fade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  );
+  ImageInfo? _current;
+  ImageInfo? _previous;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_Backdrop old) {
+    super.didUpdateWidget(old);
+    if (old.item?.backdrop != widget.item?.backdrop) _load();
+  }
+
+  void _load() {
+    if (_listener != null) _stream?.removeListener(_listener!);
+    final art = widget.item?.backdrop;
+    if (art == null) return;
+    _stream = NetworkImage(
+      widget.jellyfin.fullImageUrl(art), // full quality
+      headers: widget.jellyfin.headers,
+    ).resolve(ImageConfiguration.empty);
+    // An already-loaded (preloaded) picture reports straight away, while
+    // this widget is updating: apply it just after.
+    _listener = ImageStreamListener(
+      (info, _) => scheduleMicrotask(() {
+        if (!mounted) return info.dispose();
+        setState(() {
+          _previous?.dispose();
+          _previous = _current;
+          _current = info;
+        });
+        _fade.forward(from: 0);
+      }),
+      onError: (_, _) {},
+    );
+    _stream!.addListener(_listener!);
+  }
+
+  @override
+  void dispose() {
+    if (_listener != null) _stream?.removeListener(_listener!);
+    _current?.dispose();
+    _previous?.dispose();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CustomPaint(
+          painter: _ArtPainter(
+            _current?.image,
+            _previous?.image,
+            _fade,
+            c.ground,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Paints [image] cover-fitted (fading in) over [previous], then the
+/// scrims in the [ground] colour: a
+/// left side behind the text and a fade at the bottom into the rows.
+class _ArtPainter extends CustomPainter {
+  _ArtPainter(this.image, this.previous, this.fade, this.ground)
+    : super(repaint: fade);
+  final ui.Image? image;
+  final ui.Image? previous;
+  final Animation<double> fade;
+  final Color ground;
+
+  /// A multi-stop fade drawn as bands of two-colour gradients: on the box's
+  /// GPU (Skia GL, Mesa) gradients with more than two stops came out
+  /// squashed into a strip at their start, so the art showed through.
+  void _scrim(
+    Canvas canvas,
+    Size size,
+    Offset from,
+    Offset to,
+    List<double> alphas,
+    List<double> stops,
+  ) {
+    for (var i = 0; i + 1 < stops.length; i++) {
+      final a = Offset.lerp(from, to, stops[i])!;
+      final b = Offset.lerp(from, to, stops[i + 1])!;
+      canvas.drawRect(
+        Rect.fromPoints(
+          from.dx == to.dx ? Offset(0, a.dy) : Offset(a.dx, 0),
+          from.dx == to.dx
+              ? Offset(size.width, b.dy)
+              : Offset(b.dx, size.height),
+        ),
+        Paint()
+          // Bands meet exactly; no edge blending, so no seams between them.
+          ..isAntiAlias = false
+          ..shader = ui.Gradient.linear(a, b, [
+            ground.withValues(alpha: alphas[i]),
+            ground.withValues(alpha: alphas[i + 1]),
+          ]),
+      );
+    }
+  }
+
+  void _cover(Canvas canvas, Size size, ui.Image img, double opacity) {
+    final s = math.max(size.width / img.width, size.height / img.height);
+    final matrix = Matrix4.identity()
+      ..translateByDouble(
+        (size.width - img.width * s) / 2,
+        (size.height - img.height * s) / 2,
+        0,
+        1,
+      )
+      ..scaleByDouble(s, s, 1, 1);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..color = Color.fromRGBO(0, 0, 0, opacity)
+        ..shader = ImageShader(
+          img,
+          TileMode.clamp,
+          TileMode.clamp,
+          matrix.storage,
+          filterQuality: FilterQuality.medium,
+        ),
+    );
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (previous != null) _cover(canvas, size, previous!, 1);
+    if (image != null) _cover(canvas, size, image!, fade.value);
+    // Behind the text column. Light: much stronger, since dark text over
+    // bright, busy art (flowers, sky) was hard to read.
+    final light = ground.computeLuminance() > 0.5;
+    _scrim(
+      canvas,
+      size,
+      Offset.zero,
+      Offset(size.width, 0),
+      light ? [0.86, 0.72, 0.38, 0.0] : [0.75, 0.55, 0.25, 0.0],
+      light ? [0, 0.25, 0.45, 0.63] : [0, 0.2, 0.4, 0.6],
+    );
+    // Starts low: the art runs on behind the top of the first row (depth),
+    // turning solid only at the very bottom. The last 28 px are solid and
+    // run 6 px past the edge: on the box a gradient's end left a seam of
+    // art showing there.
+    const solid = 28.0, bleed = 6.0;
+    canvas.drawRect(
+      Rect.fromLTRB(0, size.height - solid, size.width, size.height + bleed),
+      Paint()..color = ground,
+    );
+    _scrim(
+      canvas,
+      size,
+      Offset(0, size.height - solid + 1),
+      Offset.zero,
+      [1.0, .85, .5, .2, 0.0],
+      [0, .06, .14, .24, .36],
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ArtPainter old) =>
+      old.image != image || old.previous != previous || old.ground != ground;
+}
+
+class _HeroInfo extends StatelessWidget {
+  const _HeroInfo({
+    required this.item,
+    required this.count,
+    required this.index,
+    required this.onOpen,
+    required this.onBrowse,
+    required this.dotsNode,
+    required this.focusNode,
+    this.logoUrl,
+  });
+
+  final MediaItem item;
+  final int count;
+  final int index;
+
+  /// Its details page: the logo, the text or the art, clicked or selected.
+  final VoidCallback onOpen;
+  final ValueChanged<int> onBrowse;
+  final FocusNode dotsNode;
+  final FocusNode focusNode;
+
+  /// The title's logo artwork, when the server has one.
+  final String? logoUrl;
+
+  /// The description shows this many lines.
+  static const _lines = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final meta = _meta(item);
+    // Anchored at the bottom: the dots at the foot, as in Figma. The text
+    // column is 760 wide; only the title may run wider.
+    return Align(
+      alignment: Alignment.bottomLeft,
+      child: Container(
+        width: 96 + _HeroTitle.maxWidth,
+        padding: const EdgeInsets.only(left: 96, bottom: 38),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Down goes to the dots (when there are several), not past
+            // them to the rows.
+            Actions(
+              actions: {
+                DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
+                  onInvoke: (i) =>
+                      i.direction == TraversalDirection.down && count > 1
+                      ? dotsNode.requestFocus()
+                      : FocusManager.instance.primaryFocus?.focusInDirection(
+                          i.direction,
+                        ),
+                ),
+              },
+              child: HonuFocusable(
+                autofocus: true,
+                focusNode: focusNode,
+                semanticLabel: '${item.title}, details',
+                onSelect: onOpen,
+                // Lit: its text at full strength.
+                builder: (context, lit) => Stack(
+                  children: [
+                    // Cross-fades with the art (same 600 ms) when the
+                    // hero moves on.
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 600),
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.bottomLeft,
+                        children: [...previous, ?current],
+                      ),
+                      child: Column(
+                        key: ValueKey(item.id),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _HeroTitle(item.title, logo: logoUrl),
+                          const SizedBox(height: 16),
+                          Text(
+                            HonuText.label(meta.join('   ·   ')),
+                            style: HonuText.labelStyle.copyWith(
+                              color: lit ? c.textPrimary : c.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            width: 760,
+                            height: 26 * 1.45 * _lines,
+                            child: Text(
+                              item.overview ?? '',
+                              maxLines: _lines,
+                              overflow: TextOverflow.ellipsis,
+                              style: HonuText.body.copyWith(
+                                color: lit ? c.textPrimary : c.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 32),
+            if (count > 1)
+              // Pulled left by its padding so the dots line up with the
+              // text.
+              Transform.translate(
+                offset: const Offset(-14, 0),
+                child: _Dots(
+                  count: count,
+                  index: index,
+                  onBrowse: onBrowse,
+                  focusNode: dotsNode,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One line, always, so the label above and buttons below never move.
+/// Long titles step down from 104 to 64 px; past that they end in "…".
+/// Allowed wider than the text column (1100 px): the right side is art.
+class _HeroTitle extends StatelessWidget {
+  const _HeroTitle(this.title, {this.logo});
+  final String title;
+
+  /// Logo artwork shown instead of the text, like other TV apps do; long
+  /// titles then never need shrinking or "…". Text is the fallback.
+  final String? logo;
+
+  static const maxWidth = 1100.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    double lineHeight(TextStyle style) {
+      final p = TextPainter(
+        text: TextSpan(text: 'Hg', style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout();
+      final h = p.height;
+      p.dispose();
+      return h;
+    }
+
+    var style = HonuText.display.copyWith(color: context.colors.textPrimary);
+    // A full 104 px line, descenders included, whatever size is used, so
+    // nothing shifts and "g" or "p" are never clipped.
+    final boxHeight = lineHeight(style);
+    for (var size = 104.0; size >= 64; size -= 8) {
+      style = style.copyWith(fontSize: size);
+      final painter = TextPainter(
+        text: TextSpan(text: title, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final fits = painter.width <= maxWidth;
+      painter.dispose();
+      if (fits) break;
+    }
+    final text = Text(
+      title,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    return SizedBox(
+      width: maxWidth,
+      height: boxHeight,
+      child: Align(
+        alignment: Alignment.bottomLeft,
+        child: logo == null
+            ? text
+            : Semantics(
+                label: title,
+                // Logos are wide: at most 760 wide, never taller than a
+                // line of title text, sitting where the text would.
+                child: HonuLogo(
+                  url: logo!,
+                  width: 760,
+                  height: boxHeight,
+                  fallback: text,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// Which suggestion is showing. Focusable: left and right (or select)
+/// browse the suggestions; up and down move focus as usual.
+class _Dots extends StatelessWidget {
+  const _Dots({
+    required this.count,
+    required this.index,
+    required this.onBrowse,
+    required this.focusNode,
+  });
+
+  final int count;
+  final int index;
+  final ValueChanged<int> onBrowse;
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Actions(
+      actions: {
+        DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
+          onInvoke: (i) => switch (i.direction) {
+            TraversalDirection.left => onBrowse(-1),
+            TraversalDirection.right => onBrowse(1),
+            _ => FocusManager.instance.primaryFocus?.focusInDirection(
+              i.direction,
+            ),
+          },
+        ),
+      },
+      child: HonuFocusable(
+        focusNode: focusNode,
+        semanticLabel: 'Suggestion ${index + 1} of $count',
+        onSelect: () => onBrowse(1),
+        builder: (context, focused) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: focused ? c.surfaceGlass : null,
+            borderRadius: BorderRadius.circular(HonuRadius.pill),
+          ),
+          foregroundDecoration: focusRing(context, focused),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              for (var i = 0; i < count; i++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: i == index ? 40 : 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: i == index ? c.textPrimary : c.textTertiary,
+                    borderRadius: BorderRadius.circular(HonuRadius.pill),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.title,
+    required this.items,
+    required this.wide,
+    required this.jellyfin,
+    required this.onSelect,
+    required this.onOpen,
+    this.autofocus = false,
+    this.watchers,
+    this.names = const {},
+  });
+
+  /// Friends are watching: who (user ids) watched each item, shown as
+  /// small avatars on its poster; [names] for their placeholders.
+  final Map<String, List<String>>? watchers;
+  final Map<String, String> names;
+
+  final String title;
+  final List<MediaItem> items;
+  final bool wide;
+  final Jellyfin jellyfin;
+
+  /// Wide tiles (Continue watching, Next up) play; posters open details.
+  final ValueChanged<MediaItem> onSelect;
+  final ValueChanged<MediaItem> onOpen;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    Widget art(MediaItem item, (String, String, String)? image, int width) =>
+        image == null
+        ? ColoredBox(color: c.surfaceGlass)
+        : HonuImage(
+            url: jellyfin.imageUrl(image, maxWidth: width),
+            headers: jellyfin.headers,
+            width: width,
+            blurHash: item.blurHash(image),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 20,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 96),
+          child: Text(
+            HonuText.label(title),
+            style: HonuText.labelStyle.copyWith(color: c.textSecondary),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          // Room for the focus outline and lift shadow.
+          padding: const EdgeInsets.symmetric(horizontal: 96, vertical: 6),
+          clipBehavior: Clip.none,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 20,
+            children: [
+              for (final (i, item) in items.indexed)
+                ItemMenu(
+                  jellyfin: jellyfin,
+                  item: item,
+                  onOpen: onOpen,
+                  people: [
+                    for (final id in watchers?[item.id] ?? const <String>[])
+                      (id: id, name: names[id] ?? 'Friend'),
+                  ],
+                  onProfile: (id) => openProfile(context, jellyfin, id),
+                  child: wide
+                      ? HonuWideTile(
+                          width: 368,
+                          title: item.title,
+                          subtitle:
+                              item.episodeLine ??
+                              (item.year == null ? null : '${item.year}'),
+                          progress: item.progress,
+                          art: art(item, item.wideImage, 736),
+                          autofocus: autofocus && i == 0,
+                          onSelect: () => onSelect(item),
+                        )
+                      : HonuPoster(
+                          width: 200,
+                          title: item.title,
+                          subtitle: item.year == null ? null : '${item.year}',
+                          art: switch (watchers?[item.id]) {
+                            final ids? when ids.isNotEmpty => Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                art(item, item.poster, 400),
+                                // Top right, as the social avatars sit
+                                // top right of the screen.
+                                Positioned(
+                                  right: 10,
+                                  top: 10,
+                                  child: HonuAvatarStack(
+                                    diameter: 36,
+                                    overlap: 10,
+                                    onOpen: (k) => openProfile(
+                                      context,
+                                      jellyfin,
+                                      ids.elementAt(k),
+                                    ),
+                                    avatars: [
+                                      for (final id in ids.take(4))
+                                        HonuAvatar(
+                                          name: names[id] ?? '',
+                                          diameter: 36,
+                                          image: UserFace(
+                                            url: jellyfin.userImageUrl(
+                                              id,
+                                              maxWidth: 240,
+                                            ),
+                                            headers: jellyfin.headers,
+                                            name: names[id] ?? id,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            _ => art(item, item.poster, 400),
+                          },
+                          autofocus: autofocus && i == 0,
+                          onSelect: () => onOpen(item),
+                        ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

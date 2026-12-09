@@ -1,0 +1,230 @@
+// Who's watching? (Figma 03): the profiles signed in on this device as
+// 220 px circles, plus Add profile. Picking a profile opens it; if its token
+// is gone, it goes back through sign-in for that server.
+import 'package:material_ui/material_ui.dart';
+
+import 'server_address.dart';
+import '../../core/session/profiles.dart';
+import '../../ui/focusable.dart';
+import '../../ui/icons.dart';
+import '../../ui/nav.dart';
+import '../../ui/plastic.dart';
+import '../../ui/theme.dart';
+import '../../ui/tokens.dart';
+import '../../ui/user_face.dart';
+import 'services.dart';
+import 'welcome_page.dart';
+
+class WhosWatchingPage extends StatefulWidget {
+  const WhosWatchingPage({super.key});
+
+  @override
+  State<WhosWatchingPage> createState() => _WhosWatchingPageState();
+}
+
+class _WhosWatchingPageState extends State<WhosWatchingPage> {
+  // The first circle takes focus as the page opens (asking only by
+  // autofocus, it could be left with nothing focused: no highlight).
+  final _first = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _first.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _first.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(BuildContext context, Profile p) async {
+    final services = HonuServices.of(context);
+    final jf = await services.store.open(p);
+    if (!context.mounted) return;
+    if (jf != null) return services.goHome(context, jf);
+    // Token missing (e.g. a new keyring): sign in again on that server.
+    await signInAgain(context, p);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final services = HonuServices.of(context);
+    // The profile used last comes first (and is focused).
+    final recent = services.settings.recentUsers;
+    int rank(String id) {
+      final i = recent.indexOf(id);
+      return i < 0 ? recent.length : i;
+    }
+
+    final profiles = [...services.store.profiles]
+      ..sort((a, b) => rank(a.userId).compareTo(rank(b.userId)));
+    return PlasticScope(
+      child: Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 90,
+            children: [
+              Text(
+                'Who’s watching?',
+                style: HonuText.title.copyWith(color: c.textPrimary),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 80,
+                children: [
+                  for (final (i, p) in profiles.indexed)
+                    _ProfileCircle(
+                      name: p.userName,
+                      // Profiles on more than one server (ON-8): which is
+                      // whose.
+                      server:
+                          {for (final q in profiles) q.serverId ?? q.serverUrl}
+                                  .length >
+                              1
+                          ? p.serverName
+                          : null,
+                      // Profile pictures are public on Jellyfin: no sign-in.
+                      picture:
+                          '${p.serverUrl}/Users/${p.userId}/Images/Primary'
+                          '?maxWidth=440&quality=90',
+                      autofocus: i == 0,
+                      focusNode: i == 0 ? _first : null,
+                      onSelect: () => _open(context, p),
+                    ),
+                  _ProfileCircle(
+                    name: 'Add',
+                    add: true,
+                    autofocus: profiles.isEmpty,
+                    focusNode: profiles.isEmpty ? _first : null,
+                    onSelect: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(builder: (_) => const WelcomePage()),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileCircle extends StatelessWidget {
+  const _ProfileCircle({
+    required this.name,
+    required this.onSelect,
+    this.picture,
+    this.add = false,
+    this.autofocus = false,
+    this.focusNode,
+    this.server,
+  });
+
+  final String name;
+
+  /// The profile's server, shown under the name when there are several.
+  final String? server;
+  final VoidCallback onSelect;
+  final String? picture;
+  final bool add;
+  final bool autofocus;
+  final FocusNode? focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final tone = ProfileTone.colors(name);
+    return HonuFocusable(
+      onSelect: onSelect,
+      autofocus: autofocus,
+      focusNode: focusNode,
+      semanticLabel: name,
+      builder: (context, focused) => SizedBox(
+        width: 220,
+        child: Column(
+          spacing: 24,
+          children: [
+            // A profile sits in a plastic socket, outlined cream when
+            // focused; Add is a plastic dome, cream when focused.
+            SizedBox.square(
+              dimension: 220,
+              child: add
+                  ? PlasticFace(
+                      focused: focused,
+                      child: Center(
+                        child: HonuIcon(
+                          HonuIcons.plus,
+                          size: 40,
+                          color: focused ? c.focusOn : c.textSecondary,
+                        ),
+                      ),
+                    )
+                  : PlasticPill(
+                      base: c.surfaceFloat,
+                      blur: false,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: DecoratedBox(
+                          position: DecorationPosition.foreground,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: focused
+                                ? Border.all(color: c.focusFill, width: 4)
+                                : null,
+                          ),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: tone,
+                              ),
+                            ),
+                            child: picture == null
+                                ? const SizedBox.expand()
+                                : ClipOval(
+                                    child: SizedBox.expand(
+                                      child: UserFace(
+                                        url: picture!,
+                                        name: name,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+            Column(
+              spacing: 6,
+              children: [
+                Text(
+                  name,
+                  style: (focused ? HonuText.button : HonuText.body).copyWith(
+                    color: focused ? c.textPrimary : c.textSecondary,
+                  ),
+                ),
+                if (server case final s?)
+                  Text(
+                    HonuText.label(s),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
