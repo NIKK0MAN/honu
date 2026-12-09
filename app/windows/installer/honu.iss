@@ -45,3 +45,5 @@ Name: "{autodesktop}\Honu"; Filename: "{app}\honu.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\honu.exe"; Description: "{cm:LaunchProgram,Honu}"; Flags: nowait postinstall skipifsilent
+; An update from inside Honu runs silently: start Honu again afterwards.
+Filename: "{app}\honu.exe"; Flags: nowait; Check: WizardSilent

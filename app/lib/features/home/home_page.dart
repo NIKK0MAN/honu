@@ -24,6 +24,7 @@ import '../books/books_view.dart';
 import '../music/album_page.dart';
 import '../music/artist_page.dart';
 import '../music/music_view.dart';
+import 'update_pod.dart';
 import '../search/search_view.dart';
 import '../playback/play.dart';
 import '../player/player_page.dart';
@@ -784,6 +785,15 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ),
                     ),
+                  // Exactly where the mini player sits (held by its bottom,
+                  // so it stays put on taller screens).
+                  Positioned(
+                    left: (1920 - podSize.width) / 2,
+                    bottom: 54,
+                    child: UpdatePod(
+                      music: HonuServices.maybeOf(context)?.music,
+                    ),
+                  ),
                 ],
                 // Fade under the nav bar so rows scrolling up don't clash with
                 // it. Not over Home's hero: the art runs to the top edge.

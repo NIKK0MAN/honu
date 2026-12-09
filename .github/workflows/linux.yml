@@ -153,7 +153,10 @@ jobs:
           # Only fvp/libmdk's own folder goes on the library path. Everything else resolves
           # through RUNPATH, so host libraries (e.g. SteamOS's FFmpeg, which libmdk also loads)
           # keep getting the host's own dependencies instead of the bundled Ubuntu copies.
-          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexport LD_LIBRARY_PATH="$HERE/usr/bin/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\nexec "$HERE/usr/bin/honu" "$@"\n' > AppRun
+          # Exit code 75 is Honu asking to restart after an update has replaced the
+          # AppImage file: start the new one in this same process (Steam still
+          # sees the same game running).
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexport LD_LIBRARY_PATH="$HERE/usr/bin/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n"$HERE/usr/bin/honu" "$@"\ncode=$?\nif [ "$code" = 75 ] && [ -n "$APPIMAGE" ]; then exec "$APPIMAGE" "$@"; fi\nexit $code\n' > AppRun
           chmod +x AppRun
           # yt-dlp for trailers (PRD DT-4), bundled so they work out of the
           # box; Honu copies it out on first use so it can update itself.

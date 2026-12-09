@@ -7,7 +7,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../jellyfin/jellyfin_client.dart';
@@ -85,8 +84,8 @@ abstract class TokenVault {
   Future<void> delete(String key);
 }
 
-/// OS secure store (Keychain, Credential Manager) with a user-only file on
-/// Linux. SteamOS Gaming Mode has no unlocked keyring, and the Secret Service
+/// OS secure store (Credential Manager) on Windows, a user-only file on
+/// Linux and macOS. SteamOS Gaming Mode has no unlocked keyring, and the Secret Service
 /// plugin crashes the app natively (uncatchable) when KWallet can't prompt,
 /// so Linux never calls it. A slow store elsewhere falls back to the file.
 class SecureTokenVault implements TokenVault {
@@ -95,10 +94,10 @@ class SecureTokenVault implements TokenVault {
   final Directory _fallbackDir;
   final _secure = const FlutterSecureStorage();
   static const _timeout = Duration(seconds: 4);
-  // shortcut: debug Mac builds are signed anew on every build, and the
-  // Keychain hides the last build's items, so they use the file too. Release
-  // builds (signed with a fixed identity, M4) keep the Keychain.
-  bool _useFile = Platform.isLinux || (Platform.isMacOS && kDebugMode);
+  // Mac uses the file too: without a paid Apple signing identity the Keychain
+  // treats every update as a new app, so it signed people out and asked for
+  // their Mac password. The file is readable only by this user (chmod 600).
+  bool _useFile = Platform.isLinux || Platform.isMacOS;
 
   File get _file => File('${_fallbackDir.path}/tokens.json');
 
