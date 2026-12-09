@@ -24,9 +24,10 @@ import 'log.dart';
 /// (those are pre-releases). Trying the updater, a build can follow a
 /// pre-release instead: --dart-define=HONU_RELEASE_URL=
 /// https://api.github.com/repos/NIKK0MAN/honu/releases/tags/v0.5.0-test.1
+const _releases = 'https://api.github.com/repos/NIKK0MAN/honu/releases';
 const _latest = String.fromEnvironment(
   'HONU_RELEASE_URL',
-  defaultValue: 'https://api.github.com/repos/NIKK0MAN/honu/releases/latest',
+  defaultValue: '$_releases/latest',
 );
 
 /// Honu exits with this to ask the AppImage's launcher to start it again.
@@ -44,6 +45,11 @@ class ReadyUpdate {
 
 /// Set once an update is downloaded; Home shows its pod.
 final updateReady = ValueNotifier<ReadyUpdate?>(null);
+
+/// Where the last check got to (Settings › About › Updates).
+enum UpdateStatus { checking, upToDate, ready, failed, notInstalled }
+
+final updateStatus = ValueNotifier(UpdateStatus.checking);
 
 /// Whether [latest] (a tag like v0.6.0) is newer than [current] (this build,
 /// e.g. 0.5.0 or 0.5.0-test.1). A test build is older than the release of
@@ -80,13 +86,16 @@ String? assetFor({
 String get _macApp =>
     File(Platform.resolvedExecutable).parent.parent.parent.path;
 
-bool _checked = false;
+bool _checked = false, _checking = false;
 
-/// Looks for an update once per launch, and downloads it when there is one.
-/// Quiet on any failure (offline, GitHub down): it tries again next launch.
-Future<void> checkForUpdate() async {
-  if (_checked) return;
-  _checked = true;
+/// Looks for an update once per launch ([again]: when asked in Settings),
+/// and downloads it when there is one. Quiet on any failure (offline, GitHub
+/// down): Settings shows it, and it tries again next launch.
+Future<void> checkForUpdate({bool again = false}) async {
+  if ((_checked && !again) || _checking || updateReady.value != null) return;
+  _checked = _checking = true;
+  updateStatus.value = UpdateStatus.checking;
+  var status = UpdateStatus.failed;
   final appImage = Platform.environment['APPIMAGE'];
   final name = assetFor(
     linux: Platform.isLinux,
@@ -94,7 +103,11 @@ Future<void> checkForUpdate() async {
     macos: Platform.isMacOS && _macApp.endsWith('.app'),
     appImage: appImage,
   );
-  if (name == null) return;
+  if (name == null) {
+    _checking = false;
+    updateStatus.value = UpdateStatus.notInstalled;
+    return;
+  }
   final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
     final req = await http.getUrl(Uri.parse(_latest));
@@ -103,7 +116,10 @@ Future<void> checkForUpdate() async {
     if (res.statusCode != 200) return;
     final release = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
     final tag = release['tag_name'] as String;
-    if (!isNewer(tag, honuVersion)) return;
+    if (!isNewer(tag, honuVersion)) {
+      status = UpdateStatus.upToDate;
+      return;
+    }
     final asset = (release['assets'] as List).cast<Map>().where(
       (a) => a['name'] == name,
     );
@@ -124,9 +140,31 @@ Future<void> checkForUpdate() async {
       (release['body'] as String? ?? '').trim(),
       file,
     );
+    status = UpdateStatus.ready;
     log('[update] $tag ready');
   } on Object catch (e) {
     log('[update] check failed: $e');
+  } finally {
+    http.close();
+    _checking = false;
+    updateStatus.value = status;
+  }
+}
+
+/// The release notes of [version] (this build's, for What's new), or null
+/// when GitHub has none (a development build) or can't be reached.
+Future<String?> releaseNotes(String version) async {
+  final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  try {
+    final req = await http.getUrl(Uri.parse('$_releases/tags/v$version'));
+    req.headers.set('Accept', 'application/vnd.github+json');
+    final res = await req.close();
+    if (res.statusCode != 200) return null;
+    final release = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
+    final notes = (release['body'] as String? ?? '').trim();
+    return notes.isEmpty ? null : notes;
+  } on Object {
+    return null;
   } finally {
     http.close();
   }

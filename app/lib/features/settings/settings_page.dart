@@ -1,10 +1,11 @@
 // Settings (PRD ST-1..3, "deliberately small"; Figma "Soft · Settings" A):
 // the side panel's look. Sections on the page on the left, their rows on a
 // panel over it; a choice opens as a level in the panel, as on a detail
-// page. Still to come: Check for updates (packaging, M4).
+// page. About (Figma "Settings · About"): version, updates, what's new.
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/updates.dart';
 import '../../core/session/settings.dart';
 import '../../ui/focusable.dart';
 import '../../ui/layout.dart';
@@ -59,8 +60,9 @@ class _SettingsPageState extends State<SettingsPage> {
   Jellyfin get _jf => widget.jellyfin;
   _Section _section = _Section.profile;
 
-  /// A level open in the panel (a list of choices): its title and rows.
-  ({String title, List<PodMenuRow> Function() rows})? _level;
+  /// A level open in the panel (a list of choices): its title and rows, or
+  /// a [text] to read (release notes).
+  ({String title, List<PodMenuRow> Function() rows, String? text})? _level;
 
   /// The row that opened [_level]: focus returns to it.
   final _opener = FocusNode();
@@ -160,6 +162,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(
       () => _level = (
         title: title,
+        text: null,
         rows: () => [
           for (final e in options.entries)
             PodMenuRow(
@@ -172,6 +175,24 @@ class _SettingsPageState extends State<SettingsPage> {
               },
             ),
         ],
+      ),
+    );
+  }
+
+  /// The notes of the update waiting to apply, else of this version.
+  Future<void> _whatsNew() async {
+    final ready = updateReady.value;
+    final version = ready?.version ?? honuVersion;
+    final notes = ready != null && ready.notes.isNotEmpty
+        ? ready.notes
+        : await releaseNotes(version);
+    if (!mounted) return;
+    _openedBy = "What's new";
+    setState(
+      () => _level = (
+        title: "What's new in $version",
+        text: notes ?? 'No notes for this version.',
+        rows: () => [],
       ),
     );
   }
@@ -296,7 +317,11 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: onSurface(
                     SheetSurface.panel,
                     ListenableBuilder(
-                      listenable: Listenable.merge([settings, ?Social.current]),
+                      listenable: Listenable.merge([
+                        settings,
+                        ?Social.current,
+                        updateStatus,
+                      ]),
                       builder: (context, _) => SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(72, 96, 72, 54),
                         child: AnimatedSwitcher(
@@ -324,13 +349,25 @@ class _SettingsPageState extends State<SettingsPage> {
                                     ..._rows(context, settings),
                                   ],
                                 )
-                              : PodMenuPanel(
+                              : Column(
                                   key: ValueKey(level.title),
-                                  eyebrow: _sectionName,
-                                  title: level.title,
-                                  onBack: _closeLevel,
-                                  onDownFromLast: () {},
-                                  rows: level.rows(),
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    PodMenuPanel(
+                                      eyebrow: _sectionName,
+                                      title: level.title,
+                                      onBack: _closeLevel,
+                                      onDownFromLast: () {},
+                                      rows: level.rows(),
+                                    ),
+                                    if (level.text case final text?)
+                                      Text(
+                                        text,
+                                        style: HonuText.body.copyWith(
+                                          color: c.textPrimary,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                         ),
                       ),
@@ -488,8 +525,39 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
       _Section.about => [
+        // No heading on the first rows, so they sit level with the sections
+        // on the left (Privacy beside About).
+        _row('Version', value: honuVersion, onSelect: () {}),
+        _row(
+          'Updates',
+          value: switch (updateStatus.value) {
+            UpdateStatus.checking => 'Checking…',
+            UpdateStatus.upToDate => 'Up to date',
+            UpdateStatus.ready =>
+              '${updateReady.value!.version} ready · Restart',
+            UpdateStatus.failed => "Couldn't check",
+            UpdateStatus.notInstalled => 'Not installed',
+          },
+          opens: updateStatus.value != UpdateStatus.notInstalled,
+          // Ready: restart into it; otherwise look again.
+          onSelect: () => updateStatus.value == UpdateStatus.ready
+              ? restartToUpdate()
+              : checkForUpdate(again: true),
+        ),
+        _row("What's new", opens: true, onSelect: _whatsNew),
+        _row('Privacy', value: 'No analytics', onSelect: () {}),
+        _row(
+          'Open-source licences',
+          opens: true,
+          onSelect: () => showLicensePage(
+            context: context,
+            applicationName: 'Honu',
+            applicationVersion: honuVersion,
+          ),
+        ),
         _row(
           'Server',
+          heading: 'Server',
           value: _server == null
               ? '—'
               : '${_server!.name} · Jellyfin '
@@ -504,21 +572,6 @@ class _SettingsPageState extends State<SettingsPage> {
               ? 'Installed'
               : 'Not on this server',
           onSelect: () {},
-        ),
-        _row(
-          'Privacy',
-          heading: 'Honu $honuVersion',
-          value: 'No analytics',
-          onSelect: () {},
-        ),
-        _row(
-          'Open-source licences',
-          opens: true,
-          onSelect: () => showLicensePage(
-            context: context,
-            applicationName: 'Honu',
-            applicationVersion: honuVersion,
-          ),
         ),
       ],
     };
