@@ -10,6 +10,7 @@ import '../../core/playback/music.dart';
 import '../../core/updates.dart';
 import '../../ui/controls.dart';
 import '../../ui/icons.dart';
+import '../../ui/marquee.dart';
 import '../../ui/pod.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
@@ -37,12 +38,14 @@ class UpdatePod extends StatelessWidget {
           spacing: 12,
           children: [
             Expanded(
+              // Close to the neck (the line is long for the pill); it slides
+              // along if it still doesn't fit.
               child: Padding(
-                padding: const EdgeInsets.only(left: 28),
-                child: Text(
+                padding: const EdgeInsets.only(left: 8),
+                child: HonuMarquee(
                   'Update ready, restart to apply',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  active: true,
+                  align: TextAlign.start,
                   style: HonuText.bodySmall.copyWith(
                     color: context.colors.textPrimary,
                   ),

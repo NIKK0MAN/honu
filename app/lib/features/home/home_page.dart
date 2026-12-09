@@ -785,9 +785,11 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ),
                     ),
+                  // Exactly where the mini player sits (held by its bottom,
+                  // so it stays put on taller screens).
                   Positioned(
                     left: (1920 - podSize.width) / 2,
-                    top: 1080 - 54 - podSize.height,
+                    bottom: 54,
                     child: UpdatePod(
                       music: HonuServices.maybeOf(context)?.music,
                     ),
