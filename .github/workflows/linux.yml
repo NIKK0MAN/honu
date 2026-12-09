@@ -6,6 +6,13 @@ name: Linux build
 
 on:
   workflow_dispatch:
+  # release.yml calls this for a tagged version: the files go to that
+  # release instead of "dev".
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
   # Changes to the docs alone build nothing.
   pull_request:
     paths-ignore: ['docs/**', '**.md']
@@ -33,6 +40,8 @@ env:
   PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
   COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   BRANCH: ${{ github.head_ref || github.ref_name }}
+  # Set only for a tagged release (e.g. v0.5.0), else empty.
+  RELEASE_TAG: ${{ inputs.release_tag }}
 
 jobs:
   # Honu Social, the Jellyfin plugin: tested, then built against the
@@ -55,7 +64,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BASE" ] \
+          if [ -n "$RELEASE_TAG" ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BASE" ] \
             || ! git cat-file -e "$BASE^{commit}" 2>/dev/null \
             || ! git diff --quiet "$BASE" "$COMMIT" -- plugin .github/workflows/linux.yml; then
             echo build=true >> "$GITHUB_OUTPUT"
@@ -73,9 +82,13 @@ jobs:
       - name: Build
         if: steps.changed.outputs.build == 'true'
         run: dotnet build Honu.Social -c Release -o out
-      - name: Publish to the dev pre-release
+      - name: Publish (the dev pre-release, or the tagged release)
         if: steps.changed.outputs.build == 'true' && env.PUBLISH == 'true'
         run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            gh release upload "$RELEASE_TAG" out/Honu.Social.dll --clobber
+            exit 0
+          fi
           gh release create dev --prerelease --target "$COMMIT" --title "Development build" \
             --notes "Not for sharing: the latest test build." 2>/dev/null || true
           gh release upload dev out/Honu.Social.dll --clobber
@@ -105,7 +118,14 @@ jobs:
           flutter test
 
       - name: Build Linux bundle
-        run: flutter build linux --release
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            V="${RELEASE_TAG#v}"
+            # build-name takes numbers only (0.5.0 from 0.5.0-test.1).
+            flutter build linux --release --build-name="${V%%-*}" --dart-define=HONU_VERSION="$V"
+          else
+            flutter build linux --release
+          fi
 
       - name: Package AppImage
         run: |
@@ -149,9 +169,13 @@ jobs:
             --output appimage
           ls -lh *.AppImage
 
-      - name: Publish to the dev pre-release
+      - name: Publish (the dev pre-release, or the tagged release)
         if: env.PUBLISH == 'true'
         run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            gh release upload "$RELEASE_TAG" Honu-*.AppImage --clobber
+            exit 0
+          fi
           gh release create dev --prerelease --target "$COMMIT" --title "Development build" \
             --notes "Not for sharing: the latest test build." 2>/dev/null || true
           gh release upload dev Honu-*.AppImage --clobber

@@ -1,13 +1,27 @@
-# Builds the Windows app, only when asked (Actions → Windows build → Run
-# workflow, or `gh workflow run windows.yml --ref <branch>`), to check the
-# Windows runner's own code (fullscreen, the media controls) still compiles.
-# Windows minutes count double against the free allowance, and no one uses
-# the Windows build yet, so it no longer runs on every push. Nothing is
-# published (packaging is M4).
+# Builds the Windows app. Two ways in:
+# - By hand (Actions → Windows build → Run workflow, or
+#   `gh workflow run windows.yml --ref <branch>`), to check the Windows
+#   runner's own code (fullscreen, the media controls) still compiles.
+#   Nothing is published.
+# - From release.yml for a tagged version: also builds the installer
+#   (Inno Setup, app/windows/installer/honu.iss) and adds it to the release.
 name: Windows build
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  RELEASE_TAG: ${{ inputs.release_tag }}
 
 jobs:
   build:
@@ -15,6 +29,7 @@ jobs:
     defaults:
       run:
         working-directory: app
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -24,4 +39,17 @@ jobs:
       - name: Build
         run: |
           flutter pub get
-          flutter build windows --release
+          if [ -n "$RELEASE_TAG" ]; then
+            V="${RELEASE_TAG#v}"
+            # build-name takes numbers only (0.5.0 from 0.5.0-test.1).
+            flutter build windows --release --build-name="${V%%-*}" --dart-define=HONU_VERSION="$V"
+          else
+            flutter build windows --release
+          fi
+      - name: Package installer and publish
+        if: env.RELEASE_TAG != ''
+        run: |
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$ISCC" ] || choco install innosetup --no-progress -y
+          "$ISCC" //DAppVersion="${RELEASE_TAG#v}" windows/installer/honu.iss
+          gh release upload "$RELEASE_TAG" windows/installer/Output/Honu-Windows-Setup.exe --clobber

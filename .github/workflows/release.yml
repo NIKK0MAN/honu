@@ -1,0 +1,91 @@
+# A real release, made on purpose by pushing a version tag:
+#
+#   git tag -a v0.5.0 -m "What's new, in plain words for friends"
+#   git push origin v0.5.0
+#
+# The tag's message becomes the release notes. This builds the Linux
+# AppImage, the Windows installer, the macOS DMG and the Honu Social plugin,
+# adds them to a draft release, and publishes it once all of them are there.
+# A plain vX.Y.Z becomes GitHub's "latest release" (what friends download
+# and what the updater follows). A tag with a dash (v0.5.0-test.1) is
+# published as a pre-release, so it never becomes latest: use those to try
+# the workflow. The rolling "dev" pre-release (linux.yml) is not touched.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # actions/checkout turns an annotated tag into a lightweight one; fetch
+      # it again so its message can be the notes.
+      - run: git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+      - name: Create the draft release
+        run: |
+          gh release create "$TAG" --draft --verify-tag --notes-from-tag \
+            --title "Honu ${TAG#v}"
+
+  linux:
+    needs: draft
+    uses: ./.github/workflows/linux.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+
+  windows:
+    needs: draft
+    uses: ./.github/workflows/windows.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+
+  macos:
+    needs: draft
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build (universal, Apple Silicon and Intel)
+        run: |
+          V="${TAG#v}"
+          flutter pub get
+          flutter build macos --release --build-name="${V%%-*}" --dart-define=HONU_VERSION="$V"
+      # Not signed with an Apple Developer ID yet: friends right-click › Open
+      # once (or System Settings › Privacy & Security › Open Anyway).
+      - name: Package DMG and publish
+        run: |
+          mkdir dmg
+          cp -R build/macos/Build/Products/Release/Honu.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Honu -srcfolder dmg -format UDZO Honu.dmg
+          gh release upload "$TAG" Honu.dmg --clobber
+
+  publish:
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Publish the release
+        run: |
+          if [[ "$TAG" == *-* ]]; then
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi
