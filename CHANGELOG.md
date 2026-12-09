@@ -5,6 +5,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- Updates: Honu checks GitHub on launch, downloads a newer version in the background and shows "Update ready" with Restart on Home. Settings › About shows the version, the update state and what's new.
+- Install guide in the README, including adding Honu to Steam as a non-Steam game on a Steam Deck.
 - Tagged releases: pushing a `vX.Y.Z` tag builds the Linux AppImage, Windows installer, macOS DMG (Apple Silicon and Intel) and the Honu Social plugin, and publishes them as the latest GitHub release. The app's version comes from the tag.
 - Project repository, PRD and architecture notes.
 - M0 spike app (`app/`): controller focus grid, Quick Connect sign-in, Continue Watching and direct play through fvp (libmdk), with a frame-rate overlay; GitHub Actions builds it as a Linux AppImage.
