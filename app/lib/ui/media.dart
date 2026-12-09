@@ -273,6 +273,11 @@ class HonuAlbum extends StatefulWidget {
 
 class _HonuAlbumState extends State<HonuAlbum> {
   FocusNode? _own;
+
+  /// The disc is drawn only while out or sliding back: tucked in, the cover
+  /// hides it, and its blurs on every album made the Music page scroll
+  /// choppily.
+  bool _discDrawn = false;
   FocusNode get _node => widget.focusNode ?? (_own ??= FocusNode());
 
   @override
@@ -331,10 +336,17 @@ class _HonuAlbumState extends State<HonuAlbum> {
                         top: 4,
                         width: width - 8,
                         height: width - 8,
+                        onEnd: () {
+                          if (!out && _discDrawn && mounted) {
+                            setState(() => _discDrawn = false);
+                          }
+                        },
                         // Its own layer: sliding only moves it.
-                        child: RepaintBoundary(
-                          child: HonuDisc(tint: widget.discTint),
-                        ),
+                        child: (_discDrawn |= out)
+                            ? RepaintBoundary(
+                                child: HonuDisc(tint: widget.discTint),
+                              )
+                            : const SizedBox.shrink(),
                       ),
                       Positioned.fill(
                         child: DecoratedBox(

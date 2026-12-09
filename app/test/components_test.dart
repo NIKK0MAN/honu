@@ -128,6 +128,34 @@ void main() {
     expect(width(), 140);
   });
 
+  testWidgets('a disc is drawn only while out (cheap scrolling)', (t) async {
+    await t.pumpWidget(
+      _app(
+        Column(
+          children: [
+            const Focus(autofocus: true, child: SizedBox()),
+            HonuAlbum(
+              title: 'Still Water',
+              width: 100,
+              art: const SizedBox(),
+              onSelect: () {},
+            ),
+          ],
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.byType(HonuDisc), findsNothing, reason: 'tucked in');
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.pump();
+    expect(find.byType(HonuDisc), findsOneWidget, reason: 'sliding out');
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.pump();
+    expect(find.byType(HonuDisc), findsOneWidget, reason: 'sliding back');
+    await t.pumpAndSettle();
+    expect(find.byType(HonuDisc), findsNothing, reason: 'back in');
+  });
+
   testWidgets('every icon renders', (t) async {
     await t.pumpWidget(
       _app(Wrap(children: [for (final i in HonuIcons.values) HonuIcon(i)])),
