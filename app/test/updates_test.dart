@@ -21,6 +21,9 @@ void main() {
   test('a test build updates to the release of its number', () {
     expect(isNewer('v0.5.0', '0.5.0-test.1'), isTrue);
     expect(isNewer('v0.4.0', '0.5.0-test.1'), isFalse);
+    expect(isNewer('v0.5.0-test.3', '0.5.0-test.2'), isTrue);
+    expect(isNewer('v0.5.0-test.2', '0.5.0-test.2'), isFalse);
+    expect(isNewer('v0.5.0-test.9', '0.5.0'), isFalse, reason: 'release stays');
   });
 
   test('development builds never update', () {
