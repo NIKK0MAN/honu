@@ -32,11 +32,12 @@ bool decideLayout(LayoutChoice choice) => switch (choice) {
 };
 
 /// The art on split pages (details, album and Now Playing, artist, book):
-/// the full canvas height. Square on desktop (Figma D03, D06); TV keeps the
-/// 1080 column so the text has room on 16:10 screens.
-double artSide(BuildContext context) => desktopLayout
-    ? MediaQuery.sizeOf(context).height.clamp(1080.0, 1264.0)
-    : 1080;
+/// the full canvas height. Square on desktop (Figma D03, D06), never taller
+/// than the window (a laptop window is shorter than 1080 under its title bar
+/// and taskbar, which put the pod below the bottom edge); TV keeps the 1080
+/// column so the text has room on 16:10 screens.
+double artSide(BuildContext context) =>
+    desktopLayout ? MediaQuery.sizeOf(context).height.clamp(0.0, 1264.0) : 1080;
 
 /// Where the text beside that art starts.
 /// On desktop, level with the pod's left edge, as on the TV.

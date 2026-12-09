@@ -3,14 +3,17 @@
 // launch, so it never grows without bound.
 import 'dart:io';
 
-IOSink? _file;
+import 'home_dir.dart';
+
+// Written straight through (not buffered), so the last lines before a
+// crash are kept: a crash on Windows left the log ending early.
+RandomAccessFile? _file;
 
 /// Opens the log file. Call once at start.
 void openLog() {
   try {
-    final dir = Directory('${Platform.environment['HOME']}/.cache/honu')
-      ..createSync(recursive: true);
-    _file = File('${dir.path}/honu.log').openWrite();
+    final dir = Directory('$homeDir/.cache/honu')..createSync(recursive: true);
+    _file = File('${dir.path}/honu.log').openSync(mode: FileMode.write);
   } on Object {
     // No log file; stdout still works.
   }
@@ -19,5 +22,9 @@ void openLog() {
 void log(String line) {
   final stamped = '${DateTime.now().toIso8601String().substring(11, 23)} $line';
   stdout.writeln(stamped);
-  _file?.writeln(stamped);
+  try {
+    _file?.writeStringSync('$stamped\n');
+  } on Object {
+    // A full disk: stdout still works.
+  }
 }

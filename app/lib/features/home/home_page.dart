@@ -6,7 +6,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
+import 'package:flutter/gestures.dart'
+    show Drag, GestureBinding, PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -72,6 +73,9 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   Jellyfin get _jf => widget.jellyfin;
   final _scroll = ScrollController();
+
+  /// A trackpad swipe over the hero, moving the page.
+  Drag? _heroDrag;
 
   /// Honu Social: friends' presence and your status (top right).
   late final _social = Social(widget.jellyfin);
@@ -762,24 +766,30 @@ class _HomePageState extends State<HomePage> {
                                     ),
                                   );
                             },
-                            onPointerPanZoomUpdate: (e) {
-                              if (_scroll.hasClients) {
-                                _scroll.position.pointerScroll(
-                                  -e.localPanDelta.dy,
-                                );
-                              }
-                            },
-                            child: _HeroInfo(
-                              item: hero,
-                              count: _hero.length,
-                              index: _heroIndex % _hero.length,
-                              onOpen: () => _open(hero),
-                              onBrowse: _browse,
-                              dotsNode: _dots,
-                              focusNode: _heroNode,
-                              logoUrl: hero.logo == null
-                                  ? null
-                                  : _jf.imageUrl(hero.logo!, maxWidth: 1100),
+                            // A trackpad swipe drags the page as it does
+                            // over the rows, gliding on after the fingers
+                            // lift (moved by hand, it stopped dead).
+                            child: GestureDetector(
+                              supportedDevices: ScrollConfiguration.of(context)
+                                  .dragDevices,
+                              onVerticalDragStart: (d) => _heroDrag = _scroll
+                                  .position
+                                  .drag(d, () => _heroDrag = null),
+                              onVerticalDragUpdate: (d) => _heroDrag?.update(d),
+                              onVerticalDragEnd: (d) => _heroDrag?.end(d),
+                              onVerticalDragCancel: () => _heroDrag?.cancel(),
+                              child: _HeroInfo(
+                                item: hero,
+                                count: _hero.length,
+                                index: _heroIndex % _hero.length,
+                                onOpen: () => _open(hero),
+                                onBrowse: _browse,
+                                dotsNode: _dots,
+                                focusNode: _heroNode,
+                                logoUrl: hero.logo == null
+                                    ? null
+                                    : _jf.imageUrl(hero.logo!, maxWidth: 1100),
+                              ),
                             ),
                           ),
                         ),
@@ -1266,9 +1276,19 @@ class _HeroInfo extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 16),
-                          SizedBox(
-                            width: 760,
-                            height: 26 * 1.45 * _lines,
+                          // At least four lines tall, so the dots don't move
+                          // with a shorter description; never a fixed height,
+                          // which cut the last line in half when the system
+                          // text size is above 100%.
+                          ConstrainedBox(
+                            constraints: BoxConstraints.tightFor(width: 760)
+                                .copyWith(
+                                  minHeight:
+                                      MediaQuery.textScalerOf(context)
+                                          .scale(26) *
+                                      1.45 *
+                                      _lines,
+                                ),
                             child: Text(
                               item.overview ?? '',
                               maxLines: _lines,

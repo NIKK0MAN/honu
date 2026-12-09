@@ -4,9 +4,10 @@
 import 'dart:io';
 
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/home_dir.dart';
 
 /// Where book files go (tests point it at a temporary folder).
-String bookHome = Platform.environment['HOME'] ?? '.';
+String bookHome = homeDir;
 String get _home => bookHome;
 
 String _ext(MediaItem book) => (book.bookFormat ?? 'epub').toLowerCase();

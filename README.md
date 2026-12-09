@@ -30,6 +30,8 @@ Download the AppImage, make it executable (`chmod +x Honu-x86_64.AppImage`) and 
 
 Run `Honu-Windows-Setup.exe`. If Windows says "Windows protected your PC", click **More info › Run anyway**. Honu installs for your user only, without asking for an administrator.
 
+The first time Honu opens, Windows asks which networks Honu may use. Tick **Private networks** and click **Allow access**: that lets Honus at home see each other's music jams. If you click Cancel, everything else still works, and so do jams you're invited to; only the "Jam nearby" card won't show on that PC.
+
 ### macOS
 
 Open `Honu.dmg` and drag **Honu** to **Applications** (it can't update itself from inside the DMG). The first time you open it, macOS says it can't check Honu for malicious software: click **Done**, then go to **System Settings › Privacy & Security** and click **Open Anyway** next to Honu.

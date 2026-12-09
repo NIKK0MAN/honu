@@ -2,6 +2,8 @@
 // the side panel's look. Sections on the page on the left, their rows on a
 // panel over it; a choice opens as a level in the panel, as on a detail
 // page. About (Figma "Settings · About"): version, updates, what's new.
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -517,12 +519,13 @@ class _SettingsPageState extends State<SettingsPage> {
           value: _onOff(settings.hdrOnServer),
           onSelect: () => settings.hdrOnServer = !settings.hdrOnServer,
         ),
-        _row(
-          'Hardware decoding',
-          value: '${_onOff(settings.hardwareDecoding)} · after restart',
-          onSelect: () =>
-              settings.hardwareDecoding = !settings.hardwareDecoding,
-        ),
+        if (Platform.isLinux) // it only changes anything there
+          _row(
+            'Hardware decoding',
+            value: '${_onOff(settings.hardwareDecoding)} · after restart',
+            onSelect: () =>
+                settings.hardwareDecoding = !settings.hardwareDecoding,
+          ),
       ],
       _Section.about => [
         // No heading on the first rows, so they sit level with the sections

@@ -10,10 +10,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../log.dart';
+import '../home_dir.dart';
 
 /// Where Honu keeps its own updatable copy.
-String get _home =>
-    '${Platform.environment['HOME'] ?? '.'}/.local/share/honu/yt-dlp';
+String get _home => '$homeDir/.local/share/honu/yt-dlp';
 
 /// The yt-dlp to run: Honu's copy (made from the bundled one), else one
 /// on the PATH (development). Null when there's none.

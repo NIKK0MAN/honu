@@ -14,6 +14,7 @@ import 'package:honu/features/music/mini_player.dart';
 import 'package:honu/features/music/music_view.dart';
 import 'package:honu/features/onboarding/services.dart';
 import 'package:honu/ui/focusable.dart';
+import 'package:honu/ui/pod.dart';
 import 'package:honu/ui/pod_lane.dart';
 import 'package:honu/ui/theme.dart';
 import 'package:honu/ui/tokens.dart';
@@ -547,6 +548,64 @@ void main() {
     expect(find.text('NOW PLAYING'), findsOneWidget);
     expect(find.text('Lily Pads'), findsWidgets);
     expect(find.text('Album'), findsNothing, reason: 'only the queue');
+
+    await music.stop();
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+  });
+
+  testWidgets('mini player: the disc sits in its circle on a short window', (
+    t,
+  ) async {
+    // A 16:9 laptop less its title bar and taskbar: under 1080 tall.
+    t.view.physicalSize = const Size(1920, 960);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    VideoPlayerPlatform.instance = _FakeAudio();
+    final jf = Jellyfin(
+      'http://127.0.0.1:9',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final music = MusicPlayer();
+    final lane = PodLane();
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        navigatorObservers: [lane],
+        theme: honuTheme(),
+        builder: (_, child) => MiniPlayerHost(
+          music: music,
+          lane: lane,
+          navigatorKey: nav,
+          child: child!,
+        ),
+        home: const Scaffold(body: SizedBox()),
+      ),
+    );
+    await music.play(jf, [
+      MediaItem({'Id': 't2', 'Type': 'Audio', 'Name': 'Lily Pads'}),
+    ]);
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    final pod = t.getRect(find.byType(HonuPod));
+    final disc = t.getRect(
+      find
+          .byWidgetPredicate(
+            (w) => w is Focus && w.focusNode?.debugLabel == 'mini disc',
+          )
+          .first,
+    );
+    // The circle: 130 wide, 10 in from the pod's top-left corner.
+    final circle = pod.topLeft + const Offset(75, 75);
+    expect((disc.center - circle).distance, lessThan(2));
+    expect(pod.bottom, lessThanOrEqualTo(960), reason: 'on screen');
 
     await music.stop();
     await t.pumpWidget(const SizedBox());
