@@ -525,7 +525,9 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
       _Section.about => [
-        _row('Version', heading: 'Honu', value: honuVersion, onSelect: () {}),
+        // No heading on the first rows, so they sit level with the sections
+        // on the left (Privacy beside About).
+        _row('Version', value: honuVersion, onSelect: () {}),
         _row(
           'Updates',
           value: switch (updateStatus.value) {

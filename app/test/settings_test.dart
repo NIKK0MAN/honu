@@ -140,6 +140,15 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('DEV'), findsOneWidget, reason: 'this build');
     expect(find.text('0.6.0 READY · RESTART'), findsOneWidget);
+    // Privacy sits level with About on the left.
+    final privacy = t.getCenter(find.text('Privacy')).dy;
+    expect(
+      find
+          .text('About')
+          .evaluate()
+          .map((e) => t.getCenter(find.byWidget(e.widget)).dy),
+      contains(moreOrLessEquals(privacy, epsilon: 1)),
+    );
     await t.tap(find.text("What's new"));
     await _settle(t);
     expect(find.text("What's new in 0.6.0"), findsOneWidget);
