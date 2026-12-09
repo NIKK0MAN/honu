@@ -19,6 +19,32 @@ Widget _app(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('split-page art never runs below a short laptop window', (
+    t,
+  ) async {
+    desktopLayout = true;
+    addTearDown(() => desktopLayout = false);
+    for (final (height, want) in [
+      (980.0, 980.0),
+      (1200.0, 1200.0),
+      (1400.0, 1264.0),
+    ]) {
+      late double got;
+      await t.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(size: Size(1920, height)),
+          child: Builder(
+            builder: (context) {
+              got = artSide(context);
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      expect(got, want, reason: 'window $height tall');
+    }
+  });
+
   test('the layout setting overrides auto', () {
     expect(decideLayout(LayoutChoice.tv), isFalse);
     expect(decideLayout(LayoutChoice.desktop), isTrue);

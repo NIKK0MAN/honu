@@ -3,13 +3,14 @@
 // launch, so it never grows without bound.
 import 'dart:io';
 
+import 'home_dir.dart';
+
 IOSink? _file;
 
 /// Opens the log file. Call once at start.
 void openLog() {
   try {
-    final dir = Directory('${Platform.environment['HOME']}/.cache/honu')
-      ..createSync(recursive: true);
+    final dir = Directory('$homeDir/.cache/honu')..createSync(recursive: true);
     _file = File('${dir.path}/honu.log').openWrite();
   } on Object {
     // No log file; stdout still works.

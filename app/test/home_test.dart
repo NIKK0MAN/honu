@@ -16,6 +16,12 @@ import 'package:material_ui/material_ui.dart';
 
 final _queries = <String>[];
 
+// Long enough to fill the hero's four lines and more.
+final _overview = List.filled(
+  12,
+  'A reef keeper finds a lost current.',
+).join(' ');
+
 Future<HttpServer> _fakeServer() async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((req) async {
@@ -73,6 +79,7 @@ Future<HttpServer> _fakeServer() async {
             'Name': 'Reef',
             'ProductionYear': 2024,
             'RunTimeTicks': 64800000000,
+            'Overview': _overview,
           },
           {'Id': 'm4', 'Type': 'Series', 'Name': 'Low Tide'},
         ],
@@ -452,6 +459,47 @@ void main() {
     await t.tap(find.text('Home'));
     await settle();
     expect(field.controller.text, isEmpty, reason: 'leaving clears it');
+    jf.close();
+    await t.runAsync(server.close);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 16));
+  });
+
+  testWidgets('the hero description is never cut mid-line at a larger text '
+      'size', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        // Windows' "Text size" at 125%.
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.25)),
+          child: child!,
+        ),
+        home: HomePage(jellyfin: jf),
+      ),
+    );
+    for (var i = 0; i < 20; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await t.pump();
+    }
+    // Four whole lines of 26 px text (1.45 line height), scaled.
+    expect(
+      t.getSize(find.text(_overview)).height,
+      closeTo(26 * 1.25 * 1.45 * 4, 1),
+    );
     jf.close();
     await t.runAsync(server.close);
     await t.pumpWidget(const SizedBox());

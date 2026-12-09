@@ -9,6 +9,7 @@ import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/features/details/details_page.dart';
 import 'package:honu/features/playback/play.dart';
 import 'package:honu/ui/controls.dart';
+import 'package:honu/ui/pod.dart';
 import 'package:honu/ui/focusable.dart';
 import 'package:honu/ui/icons.dart';
 import 'package:honu/ui/layout.dart';
@@ -262,8 +263,12 @@ Future<void> _settle(WidgetTester t) async {
   }
 }
 
-Future<(HttpServer, Jellyfin)> _open(WidgetTester t, MediaItem item) async {
-  t.view.physicalSize = const Size(1920, 1080);
+Future<(HttpServer, Jellyfin)> _open(
+  WidgetTester t,
+  MediaItem item, {
+  Size size = const Size(1920, 1080),
+}) async {
+  t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   final server = (await t.runAsync(_fakeServer))!;
@@ -453,6 +458,41 @@ void main() {
       await t.pumpAndSettle();
       expect(page.offset, second, reason: 'stops at the second screen');
     }
+    await _close(t, server, jf);
+  });
+
+  testWidgets('desktop: on a short laptop window the pod stays in view', (
+    t,
+  ) async {
+    desktopLayout = true;
+    addTearDown(() => desktopLayout = false);
+    // 1920×1080 screen less the title bar and taskbar.
+    final (server, jf) = await _open(
+      t,
+      MediaItem({'Id': 'm1', 'Type': 'Movie', 'Name': 'Red Horizon'}),
+      size: const Size(1920, 980),
+    );
+    await _settle(t);
+    final pod = find.byType(PodCircleButton);
+    final start = t.getRect(pod);
+    expect(start.bottom, lessThan(980), reason: 'not cut off at the bottom');
+    var clock = const Duration(seconds: 1);
+    Future<void> wheel(double dy) async {
+      clock += const Duration(seconds: 1);
+      await t.sendEventToBinding(
+        PointerScrollEvent(
+          timeStamp: clock,
+          position: const Offset(400, 500),
+          scrollDelta: Offset(0, dy),
+        ),
+      );
+      await t.pumpAndSettle();
+    }
+
+    await wheel(60);
+    expect(t.getRect(pod).bottom, lessThan(0), reason: 'scrolled away');
+    await wheel(-60);
+    expect(t.getRect(pod), start, reason: 'back where it started');
     await _close(t, server, jf);
   });
 

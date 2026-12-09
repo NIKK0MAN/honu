@@ -10,6 +10,7 @@ import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../jellyfin/jellyfin_client.dart';
+import '../home_dir.dart';
 
 class Profile {
   Profile({
@@ -148,7 +149,7 @@ class ProfileStore {
 
   /// Default location: ~/.config/honu with the OS secure store.
   factory ProfileStore.standard() {
-    final dir = Directory('${Platform.environment['HOME']}/.config/honu');
+    final dir = Directory('$homeDir/.config/honu');
     return ProfileStore(dir, SecureTokenVault(dir));
   }
 

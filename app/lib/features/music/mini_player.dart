@@ -324,9 +324,12 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
                   type: MaterialType.transparency,
                   // Laid out on the 1920×1080 canvas, held at the bottom of
                   // taller screens (16:10 desktop windows, the Deck) where
-                  // the other pods sit.
-                  child: Align(
+                  // the other pods sit. On shorter ones (a laptop window
+                  // under its title bar) it runs off the top instead of
+                  // being squashed, which dropped the disc below its pod.
+                  child: OverflowBox(
                     alignment: Alignment.bottomCenter,
+                    maxHeight: 1080,
                     child: SizedBox(
                       width: 1920,
                       height: 1080,
