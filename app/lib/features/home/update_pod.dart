@@ -1,5 +1,5 @@
-// The update pod (Figma 04b, in today's plastic): "Update ready, restart to
-// apply" in Home's bottom-centre lane once a newer Honu has downloaded. It
+// The update pod (Figma 04b, in today's plastic): "Update ready" and
+// Restart, in Home's bottom-centre lane once a newer Honu has downloaded. It
 // waits while music plays (the mini player has the lane), and nothing
 // happens until Restart is pressed, so it never interrupts anything.
 // Placed by Home in the lane (where the mini player sits).
@@ -10,7 +10,6 @@ import '../../core/playback/music.dart';
 import '../../core/updates.dart';
 import '../../ui/controls.dart';
 import '../../ui/icons.dart';
-import '../../ui/marquee.dart';
 import '../../ui/pod.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
@@ -38,14 +37,11 @@ class UpdatePod extends StatelessWidget {
           spacing: 12,
           children: [
             Expanded(
-              // Close to the neck (the line is long for the pill); it slides
-              // along if it still doesn't fit.
               child: Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: HonuMarquee(
-                  'Update ready, restart to apply',
-                  active: true,
-                  align: TextAlign.start,
+                padding: const EdgeInsets.only(left: 28),
+                child: Text(
+                  'Update ready',
+                  maxLines: 1,
                   style: HonuText.bodySmall.copyWith(
                     color: context.colors.textPrimary,
                   ),

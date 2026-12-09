@@ -48,10 +48,10 @@ void main() {
         home: const Scaffold(body: Center(child: UpdatePod(music: null))),
       ),
     );
-    expect(find.text('Update ready, restart to apply'), findsNothing);
+    expect(find.text('Update ready'), findsNothing);
     updateReady.value = ReadyUpdate('0.6.0', 'Notes', File('x'));
     await t.pump();
-    expect(find.text('Update ready, restart to apply'), findsOneWidget);
+    expect(find.text('Update ready'), findsOneWidget);
     expect(find.text('Restart'), findsOneWidget);
     updateReady.value = null;
   });
