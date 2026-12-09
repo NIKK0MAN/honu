@@ -14,6 +14,7 @@ import 'core/playback/music.dart';
 import 'core/playback/volume.dart';
 import 'core/session/profiles.dart';
 import 'core/session/settings.dart';
+import 'core/updates.dart';
 import 'features/home/home_page.dart';
 import 'ui/layout.dart';
 
@@ -50,6 +51,8 @@ void main() {
       ], await rootBundle.loadString('assets/fonts/OFL-$file.txt'));
     }
   });
+  // Quietly, in the background: Home shows a pod when one is ready.
+  checkForUpdate();
   runApp(
     HonuApp(
       store: store,

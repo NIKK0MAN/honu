@@ -705,41 +705,42 @@ void main() {
     await _close(t, server, jf);
   });
 
-  testWidgets('series: Friends first, then down from a short last row to Cast', (
-    t,
-  ) async {
-    // 18 episodes: rows of 5, then 3; E14 has nothing right under it.
-    _seriesReviews = true;
-    addTearDown(() => _seriesReviews = false);
-    final (server, jf) = await _open(
-      t,
-      MediaItem({'Id': 's1', 'Type': 'Series', 'Name': 'Low Tide'}),
-    );
-    String focused() =>
-        FocusManager.instance.primaryFocus!.context!
-            .findAncestorWidgetOfExactType<HonuFocusable>()!
-            .semanticLabel ??
-        'unnamed';
-    Future<void> press(LogicalKeyboardKey k) async {
-      await t.sendKeyEvent(k);
-      await t.pumpAndSettle();
-    }
+  testWidgets(
+    'series: Friends first, then down from a short last row to Cast',
+    (t) async {
+      // 18 episodes: rows of 5, then 3; E14 has nothing right under it.
+      _seriesReviews = true;
+      addTearDown(() => _seriesReviews = false);
+      final (server, jf) = await _open(
+        t,
+        MediaItem({'Id': 's1', 'Type': 'Series', 'Name': 'Low Tide'}),
+      );
+      String focused() =>
+          FocusManager.instance.primaryFocus!.context!
+              .findAncestorWidgetOfExactType<HonuFocusable>()!
+              .semanticLabel ??
+          'unnamed';
+      Future<void> press(LogicalKeyboardKey k) async {
+        await t.sendKeyEvent(k);
+        await t.pumpAndSettle();
+      }
 
-    // Friends holds the top of the second screen, as on a film.
-    await press(LogicalKeyboardKey.arrowDown);
-    expect(focused(), isNot(startsWith('E')), reason: 'Friends first');
-    await press(LogicalKeyboardKey.arrowDown);
-    expect(focused(), startsWith('E4 · The Lighthouse'));
-    for (var i = 0; i < 2; i++) {
+      // Friends holds the top of the second screen, as on a film.
       await press(LogicalKeyboardKey.arrowDown);
-    }
-    expect(focused(), startsWith('E14'));
-    await press(LogicalKeyboardKey.arrowDown);
-    expect(focused(), startsWith('E18'), reason: 'the short last row');
-    await press(LogicalKeyboardKey.arrowDown);
-    expect(focused(), startsWith('Wren Hale'), reason: 'on to Cast');
-    await _close(t, server, jf);
-  });
+      expect(focused(), isNot(startsWith('E')), reason: 'Friends first');
+      await press(LogicalKeyboardKey.arrowDown);
+      expect(focused(), startsWith('E4 · The Lighthouse'));
+      for (var i = 0; i < 2; i++) {
+        await press(LogicalKeyboardKey.arrowDown);
+      }
+      expect(focused(), startsWith('E14'));
+      await press(LogicalKeyboardKey.arrowDown);
+      expect(focused(), startsWith('E18'), reason: 'the short last row');
+      await press(LogicalKeyboardKey.arrowDown);
+      expect(focused(), startsWith('Wren Hale'), reason: 'on to Cast');
+      await _close(t, server, jf);
+    },
+  );
 
   testWidgets('episode: its own page, no reviews', (t) async {
     final (server, jf) = await _open(
