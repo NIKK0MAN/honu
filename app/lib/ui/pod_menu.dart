@@ -68,10 +68,12 @@ class PodMenuPanelState extends State<PodMenuPanel> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // No row marked to start on (Library alone): the first.
+      // No row marked to start on (Library alone): the first; no rows at all
+      // (a text to read): the back heading, so focus stays on this level.
       _start.context != null
           ? _start.requestFocus()
-          : firstItem(_area)?.requestFocus();
+          : (firstItem(_area) ?? _area.traversalDescendants.firstOrNull)
+                ?.requestFocus();
     });
   }
 

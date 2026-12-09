@@ -144,6 +144,7 @@ void main() {
     await _settle(t);
     expect(find.text("What's new in 0.6.0"), findsOneWidget);
     expect(find.text('Honu updates itself.'), findsOneWidget);
+    expect(find.text('ABOUT'), findsOneWidget, reason: 'still in About');
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     expect(find.text('Honu updates itself.'), findsNothing);
