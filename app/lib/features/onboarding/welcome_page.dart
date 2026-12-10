@@ -150,6 +150,13 @@ class _WelcomePageState extends State<WelcomePage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Image.asset(
+                  'assets/logo.png',
+                  width: 132,
+                  height: 132,
+                  semanticLabel: 'Honu',
+                ),
+                const SizedBox(height: 28),
                 Text(
                   'Pick a server',
                   style: HonuText.title.copyWith(color: c.textPrimary),

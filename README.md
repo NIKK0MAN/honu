@@ -1,3 +1,5 @@
+<p align="center"><img src="app/assets/logo.png" width="128" alt="Honu logo"></p>
+
 # Honu
 
 A fast, good-looking, controller-friendly [Jellyfin](https://jellyfin.org) client for desktop (SteamOS/Linux, Windows, macOS), built for a small group of friends who share one server.

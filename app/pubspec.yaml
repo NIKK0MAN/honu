@@ -79,6 +79,7 @@ flutter:
   assets:
     - assets/fonts/OFL-DMSans.txt
     - assets/fonts/OFL-DMMono.txt
+    - assets/logo.png
   fonts:
     - family: DM Sans
       fonts:
