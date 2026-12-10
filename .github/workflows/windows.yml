@@ -32,6 +32,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      # flutter-action unpacks Flutter with unzip, which the Windows image
+      # no longer has (seen on v0.5.0, when the Flutter cache missed).
+      - name: unzip for flutter-action
+        working-directory: .
+        run: command -v unzip || choco install unzip --no-progress -y
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
