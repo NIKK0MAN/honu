@@ -176,6 +176,8 @@ class PhoneField extends StatelessWidget {
     this.autofillHints,
     this.onChanged,
     this.onSubmitted,
+    this.autofocus = false,
+    this.leading,
     this.trailing,
   });
 
@@ -189,6 +191,8 @@ class PhoneField extends StatelessWidget {
   final Iterable<String>? autofillHints;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
+  final bool autofocus;
+  final Widget? leading;
   final Widget? trailing;
 
   @override
@@ -201,11 +205,14 @@ class PhoneField extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Row(
+            spacing: 10,
             children: [
+              ?leading,
               Expanded(
                 child: TextField(
                   controller: controller,
                   focusNode: focusNode,
+                  autofocus: autofocus,
                   obscureText: obscure,
                   autocorrect: false,
                   enableSuggestions: !obscure,
