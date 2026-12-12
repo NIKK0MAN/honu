@@ -49,7 +49,8 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
   }
 
   void _changed() {
-    if (widget.music.playing) {
+    // A film's poster stays still; only a record spins.
+    if (widget.music.playing && widget.music is! RemoteFilm) {
       if (!_spin.isAnimating) _spin.repeat();
     } else {
       _spin.stop();
@@ -85,14 +86,16 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
             tint: tint,
             circle: SizedBox.square(
               dimension: 130,
-              child: MusicDisc(
-                music: music,
-                remote: null,
-                spin: _spin,
-                focusNode: _discFocus,
-                nested: false,
-                onSelect: _open,
-              ),
+              child: film != null
+                  ? _Poster(film: film, onTap: _open)
+                  : MusicDisc(
+                      music: music,
+                      remote: null,
+                      spin: _spin,
+                      focusNode: _discFocus,
+                      nested: false,
+                      onSelect: _open,
+                    ),
             ),
             content: Row(
               spacing: 8,
@@ -170,4 +173,36 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
       );
     },
   );
+}
+
+/// A film's circle: its poster, plain (no record grooves), still.
+class _Poster extends StatelessWidget {
+  const _Poster({required this.film, required this.onTap});
+  final RemoteFilm film;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = film.current!, jf = film.jellyfin, cover = track.cover;
+    return Semantics(
+      button: true,
+      label: 'Open the remote',
+      child: GestureDetector(
+        onTap: onTap,
+        child: ClipOval(
+          child: ColoredBox(
+            color: context.colors.surfaceGlass,
+            child: cover == null || jf == null
+                ? null
+                : HonuImage(
+                    url: jf.imageUrl(cover, maxWidth: 300),
+                    headers: jf.headers,
+                    width: 300,
+                    blurHash: track.blurHash(cover),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
 }

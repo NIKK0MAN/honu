@@ -76,6 +76,9 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
   /// Playing on, risen over the queue (null: down).
   PlayingOnPage? _playingOn;
 
+  /// How far down the finger on the page has gone.
+  double _dragged = 0;
+
   /// When a pull down at a list's top last did something.
   DateTime _pulled = DateTime(0);
 
@@ -150,8 +153,11 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
         // No back button: a swipe down (anywhere but the wheel, which
         // takes a finger going round it) closes the menu, or the page.
         body: GestureDetector(
+          onVerticalDragStart: (_) => _dragged = 0,
+          onVerticalDragUpdate: (e) => _dragged += e.delta.dy,
           onVerticalDragEnd: (e) {
-            if ((e.primaryVelocity ?? 0) <= 300) return;
+            // A flick, or a slow drag far enough down.
+            if ((e.primaryVelocity ?? 0) <= 300 && _dragged < 80) return;
             // Playing on goes down first, then the tray, then the page.
             if (_playingOn != null) return setState(() => _playingOn = null);
             _menu == _Menu.closed
