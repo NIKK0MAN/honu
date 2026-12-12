@@ -86,7 +86,7 @@ List<Chapter> parseEpub(List<int> bytes) {
   for (final href in spine) {
     final body = text(href);
     if (body == null) continue;
-    final blocks = _blocks(html.parse(body).body);
+    final blocks = _blocks(html.parse(_openSelfClosed(body)).body);
     if (blocks.isEmpty) continue; // covers, title pages with only a picture
     final title =
         titles[href] ??
@@ -96,6 +96,21 @@ List<Chapter> parseEpub(List<int> bytes) {
   }
   return chapters;
 }
+
+/// XHTML lets any tag close itself (`<title/>`); an HTML parser takes that
+/// as an opening tag, and an unclosed title swallows the whole chapter.
+/// Writes such tags open and closed, leaving HTML's empty tags (br, img…).
+String _openSelfClosed(String xhtml) => xhtml.replaceAllMapped(
+  RegExp(r'<([a-zA-Z][\w:-]*)(\s[^<>]*?)?\s*/>'),
+  (m) => _empty.contains(m[1]!.toLowerCase())
+      ? m[0]!
+      : '<${m[1]}${m[2] ?? ''}></${m[1]}>',
+);
+
+const _empty = {
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', //
+  'meta', 'source', 'track', 'wbr',
+};
 
 String _resolve(String dir, String href) {
   final parts = <String>[];
