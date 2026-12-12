@@ -247,6 +247,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                     child: PhoneChip(
                       label: sortLabel(_sorts[_choice.sort]!, n),
                       lit: n > 0,
+                      control: true,
                       onPressed: _openSort,
                     ),
                   ),
@@ -275,6 +276,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                     if (filtered)
                       PhoneChip(
                         label: 'Clear filters',
+                        control: true,
                         onPressed: () => _set(_none),
                       ),
                   ],

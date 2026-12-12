@@ -337,11 +337,16 @@ class PhoneChip extends StatelessWidget {
     required this.onPressed,
     this.lit = false,
     this.icon,
+    this.control = false,
   });
   final String label;
   final VoidCallback onPressed;
   final bool lit;
   final HonuIcons? icon;
+
+  /// A page control (Sort, Figma "Soft · Page controls"): as tall as the
+  /// back button, a plastic body with a raised face in it.
+  final bool control;
 
   @override
   Widget build(BuildContext context) {
@@ -370,15 +375,33 @@ class PhoneChip extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
-        child: SizedBox(
-          height: 36,
-          child: lit
-              ? PhoneFace(
-                  lit: true,
-                  child: Center(widthFactor: 1, child: content),
-                )
-              : _PlasticBehind(child: content),
-        ),
+        child: control
+            ? SizedBox(
+                height: phoneControl,
+                child: _PlasticBehind(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: (phoneControl - phoneControlFace) / 2,
+                    ),
+                    child: SizedBox(
+                      height: phoneControlFace,
+                      child: PhoneFace(
+                        lit: lit,
+                        child: Center(widthFactor: 1, child: content),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : SizedBox(
+                height: 36,
+                child: lit
+                    ? PhoneFace(
+                        lit: true,
+                        child: Center(widthFactor: 1, child: content),
+                      )
+                    : _PlasticBehind(child: content),
+              ),
       ),
     );
   }
