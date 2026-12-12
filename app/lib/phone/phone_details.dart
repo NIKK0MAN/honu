@@ -157,8 +157,11 @@ class _PhoneDetailsState extends State<PhoneDetails> {
           ListView(
             padding: EdgeInsets.only(bottom: 140 + bottom),
             children: [
-              SizedBox(
-                height: 420 + top, // as tall as the Home hero, with a hard edge
+              // The page's colour behind the clock and camera, then the art
+              // square below it.
+              SizedBox(height: top),
+              AspectRatio(
+                aspectRatio: 1,
                 child: art == null
                     ? ColoredBox(color: _tint ?? c.surfaceGlass)
                     : HonuImage(

@@ -82,15 +82,20 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying> {
         body: LayoutBuilder(
           builder: (context, box) {
             final w = box.maxWidth;
-            final wheel = math.min(w - 80, box.maxHeight - w - 150 - bottom);
+            final wheel = math.min(
+              w - 80,
+              box.maxHeight - top - w - 150 - bottom,
+            );
             final wheelTop = box.maxHeight - bottom - 24 - wheel;
             final cover = track.cover;
             return Stack(
               fit: StackFit.expand,
               children: [
+                // The page's colour behind the clock and camera, the art
+                // square below it.
                 Positioned(
                   left: 0,
-                  top: 0,
+                  top: top,
                   width: w,
                   height: w,
                   child: cover == null
@@ -105,7 +110,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying> {
                 Positioned(
                   left: 24,
                   right: 24,
-                  top: w + 20,
+                  top: top + w + 20,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -203,7 +208,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying> {
                   right: _menu == _Menu.closed ? (w - wheel) / 2 : 16,
                   top: switch (_menu) {
                     _Menu.closed => wheelTop,
-                    _Menu.list => w + 8,
+                    _Menu.list => top + w + 8,
                     _Menu.queue => top + 8,
                   },
                   bottom: bottom + 24,

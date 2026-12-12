@@ -389,8 +389,8 @@ class PhoneArt extends StatelessWidget {
   final double width;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(4),
+  // Square corners, as the live build's art.
+  Widget build(BuildContext context) => ClipRect(
     child: image == null
         ? ColoredBox(color: context.colors.surfaceGlass)
         : HonuImage(
