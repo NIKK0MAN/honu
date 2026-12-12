@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import '../features/onboarding/services.dart';
+import 'phone_now_playing.dart';
 import 'phone_ui.dart';
 
 class PhoneMusic extends StatefulWidget {
@@ -49,6 +51,20 @@ class _PhoneMusicState extends State<PhoneMusic> {
     }
   }
 
+  /// An album or playlist: plays it from the top and opens Now Playing.
+  Future<void> _play(MediaItem item) async {
+    final music = HonuServices.maybeOf(context)?.music;
+    if (music == null) return;
+    try {
+      final tracks = await widget.jellyfin.tracks(item);
+      if (tracks.isEmpty || !mounted) return;
+      await music.play(widget.jellyfin, tracks, from: item);
+      if (mounted) openPhoneNowPlaying(context, music);
+    } on JellyfinException {
+      // Nothing plays; the shelf stays as it was.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -58,7 +74,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
       child: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.only(top: 16, bottom: 120),
+          padding: const EdgeInsets.only(top: 16, bottom: 200),
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -87,41 +103,45 @@ class _PhoneMusicState extends State<PhoneMusic> {
                   separatorBuilder: (_, _) => const SizedBox(width: 12),
                   itemBuilder: (_, i) {
                     final item = items[i];
-                    return SizedBox(
-                      width: 112,
-                      child: Column(
-                        spacing: 2,
-                        children: [
-                          SizedBox.square(
-                            dimension: 112,
-                            child: PhoneArt(
-                              jellyfin: widget.jellyfin,
-                              item: item,
-                              image: item.poster,
-                              width: 112,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            item.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: HonuPhoneText.body.copyWith(
-                              fontSize: 13,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                          if (item.artist != null)
-                            Text(
-                              item.artist!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: HonuPhoneText.label.copyWith(
-                                letterSpacing: 0,
-                                color: c.textTertiary,
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _play(item),
+                      child: SizedBox(
+                        width: 112,
+                        child: Column(
+                          spacing: 2,
+                          children: [
+                            SizedBox.square(
+                              dimension: 112,
+                              child: PhoneArt(
+                                jellyfin: widget.jellyfin,
+                                item: item,
+                                image: item.poster,
+                                width: 112,
                               ),
                             ),
-                        ],
+                            const SizedBox(height: 6),
+                            Text(
+                              item.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: HonuPhoneText.body.copyWith(
+                                fontSize: 13,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                            if (item.artist != null)
+                              Text(
+                                item.artist!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: HonuPhoneText.label.copyWith(
+                                  letterSpacing: 0,
+                                  color: c.textTertiary,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     );
                   },

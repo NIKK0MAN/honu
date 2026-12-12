@@ -3,10 +3,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
+import '../features/onboarding/services.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_home.dart';
 import 'phone_library.dart';
+import 'phone_mini_player.dart';
 import 'phone_music.dart';
 import 'phone_ui.dart';
 
@@ -91,6 +93,14 @@ class _PhoneShellState extends State<PhoneShell> {
                 _section(t, type, c),
             ],
           ),
+          // Music playing: its pod just above the tab bar (Figma M06).
+          if (HonuServices.maybeOf(context)?.music case final music?)
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: (bottom > 0 ? bottom : 16) + 64,
+              child: PhoneMiniPlayer(music: music),
+            ),
           Positioned(
             left: 24,
             right: 24,

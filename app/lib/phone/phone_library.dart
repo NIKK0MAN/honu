@@ -224,7 +224,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
             ),
           SliverPadding(
             // Room at the bottom for the tab bar.
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 120),
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 200),
             sliver: SliverLayoutBuilder(
               builder: (context, box) {
                 const gap = 12.0;
