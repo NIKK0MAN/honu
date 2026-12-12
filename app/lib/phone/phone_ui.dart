@@ -1,6 +1,8 @@
 // The phone's building blocks (Figma "Visual — Mobile"): the same plastic
 // as the TV and desktop, drawn at half a TV pod's size (phone pods are 342
 // wide where the TV's are 660), with the phone's own type on top.
+import 'dart:ui' show lerpDouble;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
@@ -444,4 +446,221 @@ class PhonePod extends StatelessWidget {
     height: width * 150 / 660,
     child: FittedBox(child: SizedBox(width: 660, height: 150, child: pod)),
   );
+}
+
+/// Search in the desktop's style (Figma D01): a groove with the search
+/// icon and "Search" sunk into a raised plastic bar. Closed, it's the
+/// round search button; [open] grows it into the bar from [growFrom], over
+/// [behind] (a page's title), which fades away.
+class PhoneSearchBar extends StatefulWidget {
+  const PhoneSearchBar({
+    super.key,
+    required this.controller,
+    required this.open,
+    required this.onOpen,
+    required this.onClose,
+    this.onChanged,
+    this.onSubmitted,
+    this.behind,
+    this.growFrom = Alignment.centerRight,
+  });
+
+  final TextEditingController controller;
+  final bool open;
+
+  /// The end the button sits at, closed (the bar grows from there).
+  final Alignment growFrom;
+  final VoidCallback onOpen;
+  final VoidCallback onClose;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final Widget? behind;
+
+  /// The bar's height, open.
+  static const height = 52.0;
+
+  @override
+  State<PhoneSearchBar> createState() => _PhoneSearchBarState();
+}
+
+class _PhoneSearchBarState extends State<PhoneSearchBar>
+    with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+    value: widget.open ? 1 : 0,
+  );
+  late final _t = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.open) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => mounted ? _focus.requestFocus() : null,
+      );
+    }
+  }
+
+  @override
+  void didUpdateWidget(PhoneSearchBar old) {
+    super.didUpdateWidget(old);
+    if (widget.open == old.open) return;
+    if (widget.open) {
+      // The keyboard comes up once the field has grown in.
+      _c.forward().then((_) {
+        if (mounted && widget.open) _focus.requestFocus();
+      });
+    } else {
+      _focus.unfocus();
+      _c.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _t.dispose();
+    _c.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return LayoutBuilder(
+      builder: (context, box) => AnimatedBuilder(
+        animation: _t,
+        builder: (context, _) {
+          final t = _t.value;
+          final w = lerpDouble(40, box.maxWidth, t)!;
+          final h = lerpDouble(40, PhoneSearchBar.height, t)!;
+          final typing = t > 0.6; // room for the field
+          final bar = SizedBox(
+            width: w,
+            height: h,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.open ? null : widget.onOpen,
+              child: Semantics(
+                button: !widget.open,
+                label: widget.open ? null : 'Search',
+                child: PhonePlastic(
+                  size: Size(w, h),
+                  child: Padding(
+                    // The groove sinks in 6 from the bar's edge.
+                    padding: EdgeInsets.all(6 * t),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: Opacity(
+                            opacity: t,
+                            child: CustomPaint(painter: _Groove(null)),
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: ClipRect(
+                            child: Row(
+                              children: [
+                                // Centred in the button; 14 into the groove.
+                                SizedBox(width: lerpDouble(10, 14, t)),
+                                HonuIcon(
+                                  HonuIcons.search,
+                                  size: 20,
+                                  color: Color.lerp(
+                                    c.textPrimary,
+                                    c.textSecondary,
+                                    t,
+                                  ),
+                                ),
+                                if (typing) ...[
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Opacity(
+                                      opacity: (t - 0.6) / 0.4,
+                                      child: TextField(
+                                        controller: widget.controller,
+                                        focusNode: _focus,
+                                        autocorrect: false,
+                                        keyboardAppearance: Brightness.dark,
+                                        textInputAction: TextInputAction.search,
+                                        onChanged: widget.onChanged,
+                                        onSubmitted: widget.onSubmitted,
+                                        cursorColor: c.accentSage,
+                                        style: HonuPhoneText.button.copyWith(
+                                          color: c.textPrimary,
+                                        ),
+                                        decoration: InputDecoration.collapsed(
+                                          hintText: 'Search',
+                                          hintStyle: HonuPhoneText.button
+                                              .copyWith(color: c.textSecondary),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  // Close: back to the button (a plus, turned).
+                                  Semantics(
+                                    button: true,
+                                    label: 'Close search',
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: widget.onClose,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                        ),
+                                        child: Opacity(
+                                          opacity: (t - 0.6) / 0.4,
+                                          child: Transform.rotate(
+                                            angle: 0.785398,
+                                            child: HonuIcon(
+                                              HonuIcons.plus,
+                                              size: 20,
+                                              color: c.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          // As wide as the row: the button sits at its right end.
+          return SizedBox(
+            width: box.maxWidth,
+            height: PhoneSearchBar.height,
+            child: Stack(
+              alignment: widget.growFrom,
+              children: [
+                if (widget.behind case final behind? when t < 1)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Opacity(
+                        opacity: 1 - t,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: behind,
+                        ),
+                      ),
+                    ),
+                  ),
+                bar,
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 }

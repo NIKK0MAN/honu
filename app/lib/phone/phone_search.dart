@@ -1,5 +1,5 @@
-// Phone Search (Figma M13), from Home's search button: the field and
-// Cancel at the top, the phone's own keyboard, and the results in rows
+// Phone Search (Figma M13), from Home's search button: the search bar
+// (desktop style, its cross closes) at the top, the phone's own keyboard, and the results in rows
 // (artists, movies and shows, albums, songs, books). Recent searches show
 // before anything is typed.
 import 'dart:async';
@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/onboarding/services.dart';
-import '../ui/icons.dart';
 import '../ui/nav.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -16,9 +15,17 @@ import 'phone_details.dart';
 import 'phone_now_playing.dart';
 import 'phone_ui.dart';
 
+/// Fades in over Home, its button (top left) growing into the search bar.
 void openPhoneSearch(BuildContext context, Jellyfin jf) =>
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => PhoneSearch(jellyfin: jf)));
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 250),
+        reverseTransitionDuration: const Duration(milliseconds: 200),
+        pageBuilder: (_, _, _) => PhoneSearch(jellyfin: jf),
+        transitionsBuilder: (_, a, _, child) =>
+            FadeTransition(opacity: a, child: child),
+      ),
+    );
 
 class PhoneSearch extends StatefulWidget {
   const PhoneSearch({super.key, required this.jellyfin});
@@ -35,10 +42,14 @@ class _PhoneSearchState extends State<PhoneSearch> {
   Timer? _debounce;
   int _asked = 0; // ignores answers to older queries
   List<String> _recent = [];
+  bool _barOpen = false; // grows open once the page is up
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => mounted ? setState(() => _barOpen = true) : null,
+    );
     final store = HonuServices.maybeOf(context)?.store;
     if (store != null && _jf.userId != null) {
       _recent = store.recentSearches(_jf.userId!);
@@ -137,44 +148,22 @@ class _PhoneSearchState extends State<PhoneSearch> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 12, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: PhoneField(
-                      controller: _field,
-                      semanticLabel: 'Search',
-                      autofocus: true,
-                      textInputAction: TextInputAction.search,
-                      leading: HonuIcon(
-                        HonuIcons.search,
-                        size: 20,
-                        color: c.textSecondary,
-                      ),
-                      onChanged: _set,
-                      onSubmitted: (q) {
-                        _debounce?.cancel();
-                        if (q.trim().isNotEmpty) _search(q);
-                      },
-                    ),
-                  ),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => Navigator.of(context).pop(),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      child: Text(
-                        'Cancel',
-                        style: HonuPhoneText.body.copyWith(
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+              // The closed button lands where Home's is (centre top + 28).
+              padding: const EdgeInsets.fromLTRB(24, 2, 24, 0),
+              child: PhoneSearchBar(
+                controller: _field,
+                open: _barOpen,
+                growFrom: Alignment.centerLeft,
+                onOpen: () => setState(() => _barOpen = true),
+                onClose: () {
+                  setState(() => _barOpen = false);
+                  Navigator.of(context).pop();
+                },
+                onChanged: _set,
+                onSubmitted: (q) {
+                  _debounce?.cancel();
+                  if (q.trim().isNotEmpty) _search(q);
+                },
               ),
             ),
             Expanded(
