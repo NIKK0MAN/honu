@@ -142,6 +142,11 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
               final cover = track.cover;
               final centre = Offset(w / 2, wheelTop + wheel / 2);
               final ringR = 148 * wheel / 310;
+              final side = _sideAngle(
+                Offset(w / 2, wheelTop + wheel / 2),
+                ringR,
+                artBottom,
+              );
               return AnimatedBuilder(
                 animation: _grow,
                 builder: (context, _) {
@@ -379,7 +384,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                       // buttons on an arc over the ring (Figma M07 · Tray).
                       for (final (angle, button) in [
                         (
-                          -0.49,
+                          -side,
                           _TrayButton(
                             icon: HonuIcons.shuffle,
                             label: 'Shuffle',
@@ -398,7 +403,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           ),
                         ),
                         (
-                          0.49,
+                          side,
                           _TrayButton(
                             icon: _music.repeat == MusicRepeat.one
                                 ? HonuIcons.repeatOne
@@ -442,6 +447,33 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
 /// ring's top and widens as the neck forms.
 /// In two steps over [t]: to 0.4 the necks curve out of the ring's top
 /// into a lip across the screen; after, the body slides up from it.
+/// Where shuffle and repeat sit on the buttons' arc (radius 1.26 [r]):
+/// as far from the middle button as from the tray's edge (the neck's curve
+/// beside them, or the body's side below it), found by halving.
+double _sideAngle(Offset c, double r, double artBottom) {
+  const half = 22.0; // a button's radius
+  final arc = r * 1.26;
+  final rf = r * 0.335, fy = artBottom + rf;
+  final f = Offset(
+    c.dx + math.sqrt(math.max(0, math.pow(r + rf, 2) - math.pow(fy - c.dy, 2))),
+    fy,
+  );
+  double gap(double a) {
+    final p = c + Offset(arc * math.sin(a), -arc * math.cos(a));
+    final toMiddle = (p - (c - Offset(0, arc))).distance - 2 * half;
+    var toEdge = (p - f).distance - rf - half;
+    if (p.dy >= artBottom) toEdge = math.min(toEdge, f.dx - p.dx - half);
+    return toMiddle - toEdge;
+  }
+
+  var lo = 0.2, hi = 1.2;
+  for (var i = 0; i < 30; i++) {
+    final mid = (lo + hi) / 2;
+    gap(mid) > 0 ? hi = mid : lo = mid;
+  }
+  return lo;
+}
+
 Path _menuShape(Offset c, double r, double w, double artBottom, double t) {
   final ring = Path()..addOval(Rect.fromCircle(center: c, radius: r));
   if (t <= 0.001) return ring;
