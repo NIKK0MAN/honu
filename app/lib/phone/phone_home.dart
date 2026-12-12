@@ -100,7 +100,7 @@ class _PhoneHomeState extends State<PhoneHome> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.only(bottom: 120),
+        padding: const EdgeInsets.only(bottom: 200),
         children: [
           if (_hero.isNotEmpty) _heroView(c) else const SizedBox(height: 60),
           for (final row in _rows) ...[

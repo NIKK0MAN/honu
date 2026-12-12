@@ -298,6 +298,8 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
 
   @override
   Widget build(BuildContext context) {
+    // Phones have their own, above the tab bar (phone/phone_mini_player).
+    if (phoneLayout) return widget.child;
     final mode = _mode;
     final full = mode == LaneMode.full;
     return Actions(
@@ -382,7 +384,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
                                   child: AnimatedOpacity(
                                     opacity: mode == LaneMode.hidden ? 0 : 1,
                                     duration: _fade,
-                                    child: _Disc(
+                                    child: MusicDisc(
                                       music: _music,
                                       remote: _remote,
                                       spin: _spin,
@@ -564,8 +566,9 @@ class _Pod extends StatelessWidget {
 /// The album as a CD: its art in a circle with grooves and a centre hole,
 /// turning while the music plays. [nested]: the small disc on a pod's
 /// perch.
-class _Disc extends StatelessWidget {
-  const _Disc({
+class MusicDisc extends StatelessWidget {
+  const MusicDisc({
+    super.key,
     required this.music,
     required this.remote,
     required this.spin,
