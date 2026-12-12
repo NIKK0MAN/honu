@@ -67,7 +67,6 @@ class _PhoneShellState extends State<PhoneShell> {
     if (music == null) return;
     _live.start();
     devices.attach(widget.jellyfin);
-    devices.addListener(_devicesChanged);
     // Songs started here go to the device with the music, if another.
     music.elsewhere = devices.sendSongs;
     _live.commands
@@ -76,14 +75,9 @@ class _PhoneShellState extends State<PhoneShell> {
     jams.attach(widget.jellyfin, music); // MU-8
   }
 
-  void _devicesChanged() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
     _live.close();
-    devices.removeListener(_devicesChanged);
     devices.detach();
     jams.detach();
     _remoteMusic?.dispose();
@@ -93,10 +87,15 @@ class _PhoneShellState extends State<PhoneShell> {
 
   /// The music the mini player shows: this phone's, or another device's
   /// when nothing plays here.
+  /// A film playing on the box comes before music paused here.
   MusicPlayer _shown(MusicPlayer music) {
-    if (music.active) return music;
-    if (devices.elsewhere != null) return _remoteMusic ??= RemoteMusic();
-    if (devices.film != null) return _remoteFilm ??= RemoteFilm();
+    final film = devices.film;
+    final filmPlaying = film != null && !devices.pausedOf(film);
+    if (music.playing || (music.active && !filmPlaying)) return music;
+    if (!music.active && devices.elsewhere != null) {
+      return _remoteMusic ??= RemoteMusic();
+    }
+    if (film != null) return _remoteFilm ??= RemoteFilm();
     return music;
   }
 
@@ -163,7 +162,11 @@ class _PhoneShellState extends State<PhoneShell> {
               left: 24,
               right: 24,
               bottom: (bottom > 0 ? bottom : 16) + phoneControl + 8,
-              child: PhoneMiniPlayer(music: _shown(music)),
+              // Which music shows changes as it plays, pauses or moves.
+              child: ListenableBuilder(
+                listenable: Listenable.merge([music, devices]),
+                builder: (_, _) => PhoneMiniPlayer(music: _shown(music)),
+              ),
             ),
           Positioned(
             left: 24,
