@@ -45,9 +45,10 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
     with SingleTickerProviderStateMixin {
   MusicPlayer get _music => widget.music;
   _Menu _menu = _Menu.closed;
+  // Two of the pods' grows: the necks curve out, then the body slides up.
   late final _grow = AnimationController(
     vsync: this,
-    duration: HonuPod.growTime,
+    duration: HonuPod.growTime * 2.5,
   );
 
   void _setMenu(_Menu m) {
@@ -124,7 +125,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
               return AnimatedBuilder(
                 animation: _grow,
                 builder: (context, _) {
-                  final t = HonuPod.growCurve.transform(_grow.value);
+                  final t = _grow.value;
                   final shape = _menuShape(centre, ringR, w, artBottom, t);
                   return Stack(
                     fit: StackFit.expand,
@@ -230,7 +231,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                               centre: centre,
                               ringR: ringR,
                               base: base,
-                              socket: 1 - t,
+                              socket: (1 - t / 0.4).clamp(0.0, 1.0),
                             ),
                           ),
                         ),
@@ -241,6 +242,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         child: _ClickWheel(
                           size: wheel,
                           base: base,
+                          accent: artAccent(context, tint),
                           progress: total == Duration.zero
                               ? 0
                               : at.inMilliseconds / total.inMilliseconds,
@@ -293,7 +295,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         child: IgnorePointer(
                           ignoring: _menu == _Menu.closed,
                           child: Opacity(
-                            opacity: ((t - 0.5) * 2).clamp(0.0, 1.0),
+                            opacity: ((t - 0.7) / 0.3).clamp(0.0, 1.0),
                             child: _menu == _Menu.queue
                                 // Pulled down past its top, the queue closes the menu
                                 // too (the list takes the swipe otherwise).
@@ -338,16 +340,21 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
 /// neck that curves tangent to both, as the pods' do (its radius a third of
 /// the ring's). Closed, just the ring; growing, the body rises out of the
 /// ring's top and widens as the neck forms.
+/// In two steps over [t]: to 0.4 the necks curve out of the ring's top
+/// into a lip across the screen; after, the body slides up from it.
 Path _menuShape(Offset c, double r, double w, double artBottom, double t) {
   final ring = Path()..addOval(Rect.fromCircle(center: c, radius: r));
   if (t <= 0.001) return ring;
-  final bottom = ui.lerpDouble(c.dy - r * 0.6, artBottom, t)!;
-  final top = ui.lerpDouble(bottom, 0, t)!;
-  final rf = math.max(0.5, r * 0.335 * t);
+  final curve = HonuPod.growCurve;
+  final out = curve.transform((t / 0.4).clamp(0.0, 1.0));
+  final up = curve.transform(((t - 0.4) / 0.6).clamp(0.0, 1.0));
+  final bottom = ui.lerpDouble(c.dy - r * 0.6, artBottom, out)!;
+  final top = ui.lerpDouble(bottom, 0, up)!;
+  final rf = math.max(0.5, r * 0.335 * out);
   final fy = bottom + rf;
   final dy = c.dy - fy;
   final fx = c.dx + math.sqrt(math.max(0, math.pow(r + rf, 2) - dy * dy));
-  final half = math.max(ui.lerpDouble(r * 0.5, w / 2, t)!, fx - c.dx);
+  final half = math.max(ui.lerpDouble(r * 0.5, w / 2, out)!, fx - c.dx);
   final x0 = c.dx - half, x1 = c.dx + half;
   final a = math.atan2(c.dy - fy, c.dx - fx); // fillet centre to ring centre
   final p = math.atan2(fy - c.dy, fx - c.dx); // ring centre to fillet centre
@@ -493,6 +500,7 @@ class _ClickWheel extends StatefulWidget {
   const _ClickWheel({
     required this.size,
     required this.base,
+    required this.accent,
     required this.progress,
     required this.playing,
     required this.onMenu,
@@ -504,6 +512,7 @@ class _ClickWheel extends StatefulWidget {
   });
   final double size;
   final Color base;
+  final Color accent; // the art's, as the desktop queue's equaliser
   final double progress;
   final bool playing;
   final VoidCallback onMenu, onPrevious, onNext, onPlayPause;
@@ -565,7 +574,7 @@ class _ClickWheelState extends State<_ClickWheel> {
                 painter: _WheelPainter(
                   base: widget.base,
                   progress: widget.progress.clamp(0.0, 1.0),
-                  sage: c.accentSage,
+                  sage: widget.accent,
                 ),
               ),
             ),
