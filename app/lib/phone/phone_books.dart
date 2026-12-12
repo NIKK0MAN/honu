@@ -11,6 +11,7 @@ import '../ui/icons.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_downloads.dart';
 import 'phone_ui.dart';
 
 class PhoneBookDetails extends StatefulWidget {
@@ -218,7 +219,10 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 52),
+                      PhoneDownloadButton(
+                        jellyfin: widget.jellyfin,
+                        items: [book],
+                      ),
                     ],
                   ),
                 ),

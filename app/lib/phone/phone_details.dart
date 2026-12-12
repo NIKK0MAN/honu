@@ -14,6 +14,8 @@ import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_books.dart';
+import '../core/downloads.dart';
+import 'phone_downloads.dart';
 import 'phone_ui.dart';
 
 /// Opens [item]'s page: a book's, or a film's, series' or episode's.
@@ -45,6 +47,9 @@ class _PhoneDetailsState extends State<PhoneDetails> {
   List<MediaItem> _similar = [];
   Color? _repaint;
   bool _more = false; // the whole description shows
+
+  /// Choosing episodes to download (Figma M04b); null: not choosing.
+  Set<String>? _picking;
 
   Color? get _tint => _repaint ?? blurHashColour(_item.artBlurHash);
 
@@ -219,14 +224,45 @@ class _PhoneDetailsState extends State<PhoneDetails> {
               ),
               if (item.isSeries && _seasons.isNotEmpty) ...[
                 const SizedBox(height: 24),
-                _SeasonTabs(
-                  seasons: _seasons,
-                  chosen: _seasonId,
-                  onChoose: _pickSeason,
+                Row(
+                  children: [
+                    Flexible(
+                      child: PhoneTabsPill(
+                        tabs: [for (final s in _seasons) (s.id, s.name)],
+                        chosen: _seasonId,
+                        onChoose: _pickSeason,
+                      ),
+                    ),
+                    if (_picking != null)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _picking = null),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 10, 24, 10),
+                          child: Text(
+                            'Cancel',
+                            style: HonuPhoneText.body.copyWith(
+                              color: c.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 for (final e in _episodes)
-                  _EpisodeRow(jellyfin: _jf, episode: e, onTap: () => _play(e)),
+                  _EpisodeRow(
+                    jellyfin: _jf,
+                    episode: e,
+                    picked: _picking?.contains(e.id),
+                    onTap: _picking == null
+                        ? () => _play(e)
+                        : () => setState(
+                            () => _picking!.contains(e.id)
+                                ? _picking!.remove(e.id)
+                                : _picking!.add(e.id),
+                          ),
+                  ),
               ],
               if (cast.isNotEmpty) ...[
                 const PhoneHeading('Cast'),
@@ -280,65 +316,96 @@ class _PhoneDetailsState extends State<PhoneDetails> {
               onPressed: () => Navigator.of(context).maybePop(),
             ),
           ),
-          Positioned(
-            left: 24,
-            right: 24,
-            bottom: bottom > 0 ? bottom : 16,
-            child: LayoutBuilder(
-              builder: (context, box) => PhonePod(
-                width: box.maxWidth,
-                pod: HonuPod(
-                  tint: _tint,
-                  circle: PodCircleButton(
-                    icon: HonuIcons.play,
-                    semanticLabel: item.progress != null ? 'Resume' : 'Play',
-                    onPressed: () => _play(item),
-                  ),
-                  content: Row(
-                    spacing: 8,
-                    children: [
-                      PodButton(
-                        icon: HonuIcons.heart,
-                        semanticLabel: item.isFavorite
-                            ? 'Remove from favourites'
-                            : 'Add to favourites',
-                        selected: item.isFavorite,
-                        onPressed: _favourite,
-                      ),
-                      Expanded(
-                        child: Center(
-                          child: Text(
-                            HonuText.label(_podLine),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: HonuText.labelStyle.copyWith(
-                              color: c.textSecondary,
+          if (_picking case final picked?)
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: bottom > 0 ? bottom : 16,
+              child: PhoneButton(
+                lit: true,
+                label: picked.isEmpty
+                    ? 'Choose episodes'
+                    : 'Download ${picked.length} '
+                          'episode${picked.length == 1 ? '' : 's'}',
+                onPressed: picked.isEmpty
+                    ? null
+                    : () {
+                        downloads.add(_jf, [
+                          for (final e in _episodes)
+                            if (picked.contains(e.id)) e,
+                        ]);
+                        setState(() => _picking = null);
+                      },
+              ),
+            )
+          else
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: bottom > 0 ? bottom : 16,
+              child: LayoutBuilder(
+                builder: (context, box) => PhonePod(
+                  width: box.maxWidth,
+                  pod: HonuPod(
+                    tint: _tint,
+                    circle: PodCircleButton(
+                      icon: HonuIcons.play,
+                      semanticLabel: item.progress != null ? 'Resume' : 'Play',
+                      onPressed: () => _play(item),
+                    ),
+                    content: Row(
+                      spacing: 8,
+                      children: [
+                        PodButton(
+                          icon: HonuIcons.heart,
+                          semanticLabel: item.isFavorite
+                              ? 'Remove from favourites'
+                              : 'Add to favourites',
+                          selected: item.isFavorite,
+                          onPressed: _favourite,
+                        ),
+                        Expanded(
+                          child: Center(
+                            child: Text(
+                              HonuText.label(_podLine),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: HonuText.labelStyle.copyWith(
+                                color: c.textSecondary,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      // Balances the favourite so the line sits centred.
-                      const SizedBox(width: 52),
-                    ],
+                        PhoneDownloadButton(
+                          jellyfin: _jf,
+                          items: item.isSeries ? const [] : [item],
+                          // A series: choose the episodes first.
+                          onPressed: item.isSeries
+                              ? () => setState(() => _picking = {})
+                              : null,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
   }
 }
 
-/// Figma M04: the seasons in a plastic pill, the chosen one raised.
-class _SeasonTabs extends StatelessWidget {
-  const _SeasonTabs({
-    required this.seasons,
+/// Figma M04: tabs (a series' seasons, the Downloads filter) in a plastic
+/// pill, the chosen one raised.
+class PhoneTabsPill extends StatelessWidget {
+  const PhoneTabsPill({
+    super.key,
+    required this.tabs,
     required this.chosen,
     required this.onChoose,
   });
-  final List<MediaItem> seasons;
+  final List<(String, String)> tabs; // id, label
   final String? chosen;
   final ValueChanged<String> onChoose;
 
@@ -361,10 +428,10 @@ class _SeasonTabs extends StatelessWidget {
               padding: const EdgeInsets.all(5),
               child: Row(
                 children: [
-                  for (final s in seasons)
+                  for (final (id, name) in tabs)
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => onChoose(s.id),
+                      onTap: () => onChoose(id),
                       child: SizedBox(
                         height: 34,
                         child: () {
@@ -374,22 +441,20 @@ class _SeasonTabs extends StatelessWidget {
                               vertical: 8,
                             ),
                             child: Text(
-                              s.name,
+                              name,
                               style:
-                                  (s.id == chosen
+                                  (id == chosen
                                           ? HonuPhoneText.bodyMedium
                                           : HonuPhoneText.body)
                                       .copyWith(
                                         fontSize: 13,
-                                        color: s.id == chosen
+                                        color: id == chosen
                                             ? c.textPrimary
                                             : c.textSecondary,
                                       ),
                             ),
                           );
-                          return s.id == chosen
-                              ? PhoneFace(child: label)
-                              : label;
+                          return id == chosen ? PhoneFace(child: label) : label;
                         }(),
                       ),
                     ),
@@ -409,10 +474,14 @@ class _EpisodeRow extends StatelessWidget {
     required this.jellyfin,
     required this.episode,
     required this.onTap,
+    this.picked,
   });
   final Jellyfin jellyfin;
   final MediaItem episode;
   final VoidCallback onTap;
+
+  /// Choosing episodes to download: whether this one is chosen.
+  final bool? picked;
 
   @override
   Widget build(BuildContext context) {
@@ -470,6 +539,40 @@ class _EpisodeRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (picked case final on?)
+              // Cream with a tick when chosen, an empty ring otherwise.
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: on ? c.textPrimary : null,
+                  border: on
+                      ? null
+                      : Border.all(color: c.textSecondary, width: 1.5),
+                ),
+                child: on
+                    ? Center(
+                        child: HonuIcon(
+                          HonuIcons.check,
+                          size: 16,
+                          color: c.focusOn,
+                        ),
+                      )
+                    : null,
+              )
+            else
+              ListenableBuilder(
+                listenable: downloads,
+                builder: (context, _) => switch (downloads.of(episode.id)) {
+                  null => const SizedBox(),
+                  final d => HonuIcon(
+                    HonuIcons.download,
+                    size: 18,
+                    color: d.done ? c.accentSage : c.textTertiary,
+                  ),
+                },
+              ),
           ],
         ),
       ),

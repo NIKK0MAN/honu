@@ -13,6 +13,7 @@ import '../../core/playback/volume.dart';
 import 'package:fvp/fvp.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/jellyfin/live.dart';
 import '../../core/log.dart';
@@ -507,26 +508,51 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       await old.dispose();
     }
     try {
-      final source = await _jf.playbackSource(
-        widget.item,
-        maxBitrate: _maxBitrate,
-        audioIndex: keepTracks ? _audio : null,
-        subtitleIndex: keepTracks ? (_subtitle ?? -1) : null,
-        version: widget.version,
-        convertHdr: _hdrOnServer,
-      );
+      // A copy saved on this device plays from it; the server (when it can
+      // be reached) still says what tracks it has.
+      final saved = downloads.fileOf(widget.item.id);
+      PlaybackSource source;
+      try {
+        source = await _jf.playbackSource(
+          widget.item,
+          maxBitrate: saved != null ? null : _maxBitrate,
+          audioIndex: keepTracks ? _audio : null,
+          subtitleIndex: keepTracks ? (_subtitle ?? -1) : null,
+          version: widget.version,
+          convertHdr: _hdrOnServer,
+        );
+      } on JellyfinException {
+        if (saved == null) rethrow;
+        // Offline: the file as it is, its own tracks.
+        source = (
+          url: saved.path,
+          direct: true,
+          mediaSourceId: widget.item.id,
+          playSessionId: null,
+          audio: const [],
+          subtitles: const [],
+          audioIndex: null,
+          subtitleIndex: null,
+        );
+      }
       _audio = source.audioIndex;
       _subtitle = source.subtitleIndex;
       _subtitleFile = false; // a new player starts with none
       log(
-        '[play] ${source.direct ? 'direct' : 'converted'} session='
+        '[play] ${saved != null && source.direct
+            ? 'saved copy'
+            : source.direct
+            ? 'direct'
+            : 'converted'} session='
         '${source.playSessionId} ${Uri.parse(source.url).replace(queryParameters: {for (final e in Uri.parse(source.url).queryParameters.entries)
           if (!e.key.toLowerCase().contains('key')) e.key: e.value}).toString().replaceFirst(_jf.baseUrl, '')}',
       );
-      final video = VideoPlayerController.networkUrl(
-        Uri.parse(source.url),
-        httpHeaders: _jf.headers,
-      );
+      final video = saved != null && source.direct
+          ? VideoPlayerController.file(saved)
+          : VideoPlayerController.networkUrl(
+              Uri.parse(source.url),
+              httpHeaders: _jf.headers,
+            );
       _source = source;
       _video = video;
       await video.initialize();
