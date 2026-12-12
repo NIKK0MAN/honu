@@ -373,6 +373,12 @@ class MediaItem {
 
   Map? get _video => _streams.where((s) => s['Type'] == 'Video').firstOrNull;
 
+  /// Its subtitle tracks (from the details' media sources).
+  List<MediaTrack> get subtitleTracks => [
+    for (final s in _streams)
+      if (s['Type'] == 'Subtitle') MediaTrack(s),
+  ];
+
   /// The blur Jellyfin sent for one of this item's [image]s (shown while
   /// it loads, PRD BR-5).
   String? blurHash((String, String, String)? image) => image == null

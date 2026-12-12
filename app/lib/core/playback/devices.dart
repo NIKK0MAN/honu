@@ -55,6 +55,16 @@ class Devices extends ChangeNotifier {
     return null;
   }
 
+  /// Another device playing a film or an episode (playing before
+  /// paused), if any: a phone shows it and is its remote.
+  OtherDevice? get film {
+    final films = [
+      for (final d in _all)
+        if (d.playing case final p? when !p.isTrack) d,
+    ];
+    return films.where((d) => !d.paused).firstOrNull ?? films.firstOrNull;
+  }
+
   /// The music last seen on another device (see [elsewhere]).
   ({OtherDevice d, DateTime at})? _last;
 

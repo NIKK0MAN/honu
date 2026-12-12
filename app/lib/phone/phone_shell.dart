@@ -3,6 +3,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/jellyfin/live.dart';
+import '../core/playback/devices.dart';
+import '../core/playback/jams.dart';
+import '../core/playback/music.dart';
+import '../core/playback/remote.dart';
+import '../core/playback/remote_film.dart';
+import '../core/playback/remote_music.dart';
 import '../features/onboarding/services.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -27,6 +34,20 @@ class _PhoneShellState extends State<PhoneShell> {
   /// The server's libraries; a tab shows the first of its kind.
   List<Library>? _libraries;
 
+  /// Your other devices can hand music to this phone or control it, and
+  /// it sees theirs (Playing on), as the TV's Home does.
+  late final _live = JellyfinLive(widget.jellyfin);
+
+  /// The music on another of your devices, shown and controlled when
+  /// nothing plays here (made when first needed).
+  RemoteMusic? _remoteMusic;
+
+  /// A film on another of your devices (the box), its remote shown when no
+  /// music plays anywhere (made when first needed).
+  RemoteFilm? _remoteFilm;
+
+  bool _started = false;
+
   @override
   void initState() {
     super.initState();
@@ -34,6 +55,49 @@ class _PhoneShellState extends State<PhoneShell> {
       (l) => mounted ? setState(() => _libraries = l) : null,
       onError: (_) => mounted ? setState(() => _libraries = const []) : null,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    // Not in single-screen tests (no app around): it polls the server.
+    final music = HonuServices.maybeOf(context)?.music;
+    if (music == null) return;
+    _live.start();
+    devices.attach(widget.jellyfin);
+    devices.addListener(_devicesChanged);
+    // Songs started here go to the device with the music, if another.
+    music.elsewhere = devices.sendSongs;
+    _live.commands
+        .where((c) => remoteCommands.contains(c.type))
+        .listen((c) => applyRemote(music, widget.jellyfin, c));
+    jams.attach(widget.jellyfin, music); // MU-8
+  }
+
+  void _devicesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _live.close();
+    devices.removeListener(_devicesChanged);
+    devices.detach();
+    jams.detach();
+    _remoteMusic?.dispose();
+    _remoteFilm?.dispose();
+    super.dispose();
+  }
+
+  /// The music the mini player shows: this phone's, or another device's
+  /// when nothing plays here.
+  MusicPlayer _shown(MusicPlayer music) {
+    if (music.active) return music;
+    if (devices.elsewhere != null) return _remoteMusic ??= RemoteMusic();
+    if (devices.film != null) return _remoteFilm ??= RemoteFilm();
+    return music;
   }
 
   Widget _section(String title, String type, HonuColors c) {
@@ -99,7 +163,7 @@ class _PhoneShellState extends State<PhoneShell> {
               left: 24,
               right: 24,
               bottom: (bottom > 0 ? bottom : 16) + phoneControl + 8,
-              child: PhoneMiniPlayer(music: music),
+              child: PhoneMiniPlayer(music: _shown(music)),
             ),
           Positioned(
             left: 24,

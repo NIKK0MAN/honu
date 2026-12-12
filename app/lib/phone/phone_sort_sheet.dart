@@ -271,10 +271,14 @@ class PhoneSheetRow extends StatelessWidget {
     required this.label,
     required this.chosen,
     required this.onTap,
+    this.value = '',
   });
   final String label;
   final bool chosen;
   final VoidCallback onTap;
+
+  /// Shown at the row's end (Playing, Host, 2 people).
+  final String value;
 
   @override
   Widget build(BuildContext context) {
@@ -291,6 +295,15 @@ class PhoneSheetRow extends StatelessWidget {
               color: chosen ? c.focusOn : c.textSecondary,
             ),
           ),
+          if (value.isNotEmpty) ...[
+            const Spacer(),
+            Text(
+              HonuText.label(value),
+              style: HonuPhoneText.label.copyWith(
+                color: chosen ? c.focusOn : c.textSecondary,
+              ),
+            ),
+          ],
         ],
       ),
     );

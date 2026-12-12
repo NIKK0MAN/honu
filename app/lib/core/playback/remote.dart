@@ -1,6 +1,7 @@
 // Commands from your other devices (PRD MU-7), applied to the music here:
 // play these songs (now, next or last), pause, carry on, skip, seek, stop.
-// Films aren't controlled from elsewhere yet.
+// A film playing here takes the pause, seek, stop and subtitle commands
+// instead (a phone as its remote, Figma M09).
 import '../jellyfin/jellyfin_client.dart';
 import '../jellyfin/live.dart';
 import 'devices.dart';
@@ -11,12 +12,19 @@ import 'volume.dart';
 /// which also carry a Command, are not).
 const remoteCommands = {'Play', 'Playstate', 'GeneralCommand'};
 
+/// The film player while it's open: it takes the commands that aren't
+/// "play these songs".
+void Function(RemoteCommand command)? filmCommands;
+
 Future<void> applyRemote(
   MusicPlayer music,
   Jellyfin jf,
   RemoteCommand command,
 ) async {
   final d = command.data;
+  if (filmCommands case final film? when command.type != 'Play') {
+    return film(command);
+  }
   if (command.type == 'Play') {
     final ids = (d['ItemIds'] as List? ?? const []).cast<String>();
     final songs = (await jf.itemsById(ids)).where((i) => i.isTrack).toList();
