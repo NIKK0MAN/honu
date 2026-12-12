@@ -21,6 +21,15 @@ enum LayoutChoice {
 /// Set once at launch by [decideLayout]; false (TV) in tests.
 bool desktopLayout = false;
 
+/// Phones (iOS, Android; Figma "Visual — Mobile"): their own screens, drawn
+/// at the phone's real size instead of on the 1920 canvas. Set at launch.
+/// Shared widgets see [desktopLayout] on too: touch wants real text fields
+/// and no focus highlights, as the mouse does.
+bool phoneLayout = false;
+
+/// Whether this system is a phone.
+bool get isPhone => Platform.isIOS || Platform.isAndroid;
+
 /// Auto: TV in SteamOS Gaming Mode (Steam runs apps under gamescope),
 /// desktop everywhere else.
 bool decideLayout(LayoutChoice choice) => switch (choice) {
