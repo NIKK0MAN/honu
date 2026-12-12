@@ -7,6 +7,7 @@ import '../core/jellyfin/jellyfin_client.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
 import '../ui/plastic.dart';
+import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 
@@ -416,5 +417,20 @@ class PhoneHeading extends StatelessWidget {
         color: context.colors.textPrimary,
       ),
     ),
+  );
+}
+
+/// The TV's pod (a play circle joined to a pill), fitted to [width]: the
+/// same plastic, tint and buttons, about half the TV's size.
+class PhonePod extends StatelessWidget {
+  const PhonePod({super.key, required this.width, required this.pod});
+  final double width;
+  final HonuPod pod;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: width * 150 / 660,
+    child: FittedBox(child: SizedBox(width: 660, height: 150, child: pod)),
   );
 }

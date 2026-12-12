@@ -9,6 +9,7 @@ import '../features/home/home_page.dart' show itemMeta;
 import '../ui/blurhash.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_details.dart';
 import 'phone_ui.dart';
 
 class PhoneHome extends StatefulWidget {
@@ -111,9 +112,13 @@ class _PhoneHomeState extends State<PhoneHome> {
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 itemCount: row.items.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (_, i) => row.wide
-                    ? _WideCard(jellyfin: _jf, item: row.items[i])
-                    : _PosterCard(jellyfin: _jf, item: row.items[i]),
+                itemBuilder: (_, i) => GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => openPhoneItem(context, _jf, row.items[i]),
+                  child: row.wide
+                      ? _WideCard(jellyfin: _jf, item: row.items[i])
+                      : _PosterCard(jellyfin: _jf, item: row.items[i]),
+                ),
               ),
             ),
           ],
@@ -133,11 +138,14 @@ class _PhoneHomeState extends State<PhoneHome> {
           PageView.builder(
             itemCount: _hero.length,
             onPageChanged: (i) => setState(() => _heroIndex = i),
-            itemBuilder: (_, i) => HonuImage(
-              url: _jf.imageUrl(_hero[i].backdrop!, maxWidth: 1600),
-              headers: _jf.headers,
-              width: 1600,
-              blurHash: _hero[i].blurHash(_hero[i].backdrop),
+            itemBuilder: (_, i) => GestureDetector(
+              onTap: () => openPhoneItem(context, _jf, _hero[i]),
+              child: HonuImage(
+                url: _jf.imageUrl(_hero[i].backdrop!, maxWidth: 1600),
+                headers: _jf.headers,
+                width: 1600,
+                blurHash: _hero[i].blurHash(_hero[i].backdrop),
+              ),
             ),
           ),
           // Art fades into the ground at the bottom (two stops).

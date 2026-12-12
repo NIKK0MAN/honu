@@ -10,6 +10,7 @@ import '../features/onboarding/services.dart';
 import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_details.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_ui.dart';
 
@@ -246,42 +247,46 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                     }
                     final item = _items[i];
                     final sub = _subtitle(item);
-                    return Column(
-                      spacing: 2,
-                      children: [
-                        SizedBox(
-                          width: w,
-                          height: w * 1.5,
-                          child: PhoneArt(
-                            jellyfin: _jf,
-                            item: item,
-                            image: item.poster,
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => openPhoneItem(context, _jf, item),
+                      child: Column(
+                        spacing: 2,
+                        children: [
+                          SizedBox(
                             width: w,
+                            height: w * 1.5,
+                            child: PhoneArt(
+                              jellyfin: _jf,
+                              item: item,
+                              image: item.poster,
+                              width: w,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: HonuPhoneText.body.copyWith(
-                            fontSize: 13,
-                            color: c.textPrimary,
-                          ),
-                        ),
-                        if (sub != null)
+                          const SizedBox(height: 6),
                           Text(
-                            sub,
+                            item.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
-                            style: HonuPhoneText.label.copyWith(
-                              letterSpacing: 0,
-                              color: c.textTertiary,
+                            style: HonuPhoneText.body.copyWith(
+                              fontSize: 13,
+                              color: c.textPrimary,
                             ),
                           ),
-                      ],
+                          if (sub != null)
+                            Text(
+                              sub,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: HonuPhoneText.label.copyWith(
+                                letterSpacing: 0,
+                                color: c.textTertiary,
+                              ),
+                            ),
+                        ],
+                      ),
                     );
                   },
                 );
