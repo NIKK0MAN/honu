@@ -264,9 +264,10 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                             child: ClipPath(
                               clipper: _PathClip(shape),
                               child: BackdropFilter(
+                                // Fades in, so it doesn't pop on or off.
                                 filter: ui.ImageFilter.blur(
-                                  sigmaX: 7,
-                                  sigmaY: 7,
+                                  sigmaX: 7 * (t / 0.4).clamp(0.0, 1.0),
+                                  sigmaY: 7 * (t / 0.4).clamp(0.0, 1.0),
                                 ),
                                 child: const SizedBox.expand(),
                               ),
@@ -481,20 +482,29 @@ Path _menuShape(Offset c, double r, double w, double artBottom, double t) {
   final out = curve.transform((t / 0.4).clamp(0.0, 1.0));
   final up = curve.transform(((t - 0.4) / 0.6).clamp(0.0, 1.0));
   final bottom = ui.lerpDouble(c.dy - r * 0.6, artBottom, out)!;
-  final top = ui.lerpDouble(bottom, 0, up)!;
+  // The body is a rounded bar from the start (a pod's body, not a flat
+  // line), so the neck never ends in sharp tips; then it slides up.
+  final thick = r * 0.4 * out;
+  final top = ui.lerpDouble(bottom - thick, 0, up)!;
   final rf = math.max(0.5, r * 0.335 * out);
   final fy = bottom + rf;
   final dy = c.dy - fy;
   final fx = c.dx + math.sqrt(math.max(0, math.pow(r + rf, 2) - dy * dy));
-  final half = math.max(ui.lerpDouble(r * 0.5, w / 2, out)!, fx - c.dx);
-  final x0 = c.dx - half, x1 = c.dx + half;
+  final half = math.max(ui.lerpDouble(r * 0.5, w / 2, out)!, fx - c.dx + thick);
   final a = math.atan2(c.dy - fy, c.dx - fx); // fillet centre to ring centre
   final p = math.atan2(fy - c.dy, fx - c.dx); // ring centre to fillet centre
-  final shape = Path()
-    ..moveTo(x0, top)
-    ..lineTo(x1, top)
-    ..lineTo(x1, bottom)
-    ..lineTo(fx, bottom)
+  final body = Path()
+    ..addRRect(
+      RRect.fromLTRBR(
+        c.dx - half,
+        top,
+        c.dx + half,
+        bottom,
+        Radius.circular(math.min(thick / 2, half - (fx - c.dx))),
+      ),
+    );
+  final neck = Path()
+    ..moveTo(fx, bottom)
     ..arcTo(
       Rect.fromCircle(center: Offset(fx, fy), radius: rf),
       -math.pi / 2,
@@ -508,8 +518,8 @@ Path _menuShape(Offset c, double r, double w, double artBottom, double t) {
       a - 1.5 * math.pi,
       false,
     )
-    ..lineTo(x0, bottom)
     ..close();
+  final shape = Path.combine(PathOperation.union, body, neck);
   return Path.combine(PathOperation.union, shape, ring);
 }
 
