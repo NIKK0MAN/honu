@@ -98,7 +98,7 @@ class _PhoneShellState extends State<PhoneShell> {
             Positioned(
               left: 24,
               right: 24,
-              bottom: (bottom > 0 ? bottom : 16) + 64,
+              bottom: (bottom > 0 ? bottom : 16) + phoneControl + 8,
               child: PhoneMiniPlayer(music: music),
             ),
           Positioned(
@@ -117,7 +117,7 @@ class _PhoneShellState extends State<PhoneShell> {
   }
 }
 
-/// The tab bar (Figma "Tab bar · Glass A"): a plastic pill 56 tall, the
+/// The tab bar (Figma "Tab bar · Glass A"): a plastic pill [phoneControl] tall, the
 /// tab you're on in a resting plastic face.
 class PhoneTabBar extends StatelessWidget {
   const PhoneTabBar({
@@ -135,10 +135,14 @@ class PhoneTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return LayoutBuilder(
+      // Figma "Soft · Nav bars": a slim bar as tall as the page controls,
+      // the chosen tab a raised dome inset as a back button's face is.
       builder: (context, box) => PhonePlastic(
-        size: Size(box.maxWidth, 56),
+        size: Size(box.maxWidth, phoneControl),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11),
+          padding: const EdgeInsets.symmetric(
+            horizontal: (phoneControl - phoneControlFace) / 2,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -150,14 +154,13 @@ class PhoneTabBar extends StatelessWidget {
                     behavior: HitTestBehavior.opaque,
                     onTap: () => onChoose(i),
                     child: SizedBox(
-                      height: 56,
+                      height: phoneControl,
                       child: Center(
                         child: () {
-                          final label = Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 10,
-                            ),
+                          final label = Container(
+                            height: phoneControlFace,
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
                             child: Text(
                               t,
                               style:

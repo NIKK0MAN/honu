@@ -190,7 +190,7 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
             children: [
               SizedBox(
-                height: 40,
+                height: phoneControl,
                 child: canPop || code != null
                     ? Align(
                         alignment: Alignment.centerLeft,

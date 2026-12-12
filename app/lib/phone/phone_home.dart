@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/home/home_page.dart' show itemMeta;
 import '../ui/blurhash.dart';
+import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_details.dart';
+import 'phone_search.dart';
 import 'phone_ui.dart';
 
 class PhoneHome extends StatefulWidget {
@@ -102,7 +104,19 @@ class _PhoneHomeState extends State<PhoneHome> {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 200),
         children: [
-          if (_hero.isNotEmpty) _heroView(c) else const SizedBox(height: 60),
+          if (_hero.isNotEmpty)
+            _heroView(c)
+          else
+            // No hero: Search alone at the top.
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                24,
+                MediaQuery.paddingOf(context).top + 8,
+                0,
+                12,
+              ),
+              child: Align(alignment: Alignment.centerLeft, child: _search()),
+            ),
           for (final row in _rows) ...[
             PhoneHeading(row.title),
             SizedBox(
@@ -126,6 +140,12 @@ class _PhoneHomeState extends State<PhoneHome> {
       ),
     );
   }
+
+  Widget _search() => PhoneIconButton(
+    icon: HonuIcons.search,
+    semanticLabel: 'Search',
+    onPressed: () => openPhoneSearch(context, _jf),
+  );
 
   Widget _heroView(HonuColors c) {
     final top = MediaQuery.paddingOf(context).top;
@@ -160,6 +180,8 @@ class _PhoneHomeState extends State<PhoneHome> {
               ),
             ),
           ),
+          // Search (Figma M01): top left, under the status bar.
+          Positioned(left: 24, top: top + 8, child: _search()),
           Positioned(
             left: 24,
             right: 24,

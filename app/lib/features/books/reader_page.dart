@@ -909,7 +909,7 @@ class _ReaderPageState extends State<ReaderPage>
     const side = 30.0;
     final width = size.width - 2 * side;
     final backTop = pad.top + 8;
-    final textTop = backTop + 40 + 24;
+    final textTop = backTop + phoneControl + 24;
     final podBottom = pad.bottom > 0 ? pad.bottom : 16.0;
     final podWidth = size.width - 48;
     final podTop = size.height - podBottom - podWidth * 150 / 660;
@@ -1040,9 +1040,10 @@ class _ReaderPageState extends State<ReaderPage>
               ),
             ),
           Positioned(
-            left: 76,
-            right: 76,
-            top: backTop + 20,
+            // Clear of Back (24 in, 12 beyond it) on both sides.
+            left: 24 + phoneControl + 12,
+            right: 24 + phoneControl + 12,
+            top: backTop + phoneControl / 2,
             child: IgnorePointer(
               child: FractionalTranslation(
                 translation: const Offset(0, -0.5),

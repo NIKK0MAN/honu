@@ -1175,6 +1175,7 @@ class Jellyfin {
     LibraryQuery q, {
     required int start,
     int limit = 60,
+    String? search,
   }) async {
     final type = library.collectionType == 'tvshows' ? 'Series' : 'Movie';
     final filters = [
@@ -1190,7 +1191,8 @@ class Jellyfin {
           '&${_fields.replaceFirst('fields=', 'fields=RecursiveItemCount,ChildCount,')}'
           '${filters.isEmpty ? '' : '&filters=${filters.join(',')}'}'
           '${q.genre == null ? '' : '&genres=${Uri.encodeQueryComponent(q.genre!)}'}'
-          '${q.decade == null ? '' : '&years=${[for (var y = q.decade!; y < q.decade! + 10; y++) y].join(',')}'}',
+          '${q.decade == null ? '' : '&years=${[for (var y = q.decade!; y < q.decade! + 10; y++) y].join(',')}'}'
+          '${_searchTerm(search)}',
     );
     return (items: parseItems(r), total: r['TotalRecordCount'] as int? ?? 0);
   }
@@ -1315,6 +1317,7 @@ class Jellyfin {
     String? genre,
     required int start,
     int limit = 200,
+    String? search,
   }) async {
     final r = await _send(
       'GET',
@@ -1323,10 +1326,17 @@ class Jellyfin {
           '&startIndex=$start&limit=$limit'
           '&${_fields.replaceFirst('fields=', 'fields=People,Path,')}'
           '${favourites ? '&filters=IsFavorite' : ''}'
-          '${genre == null ? '' : '&genres=${Uri.encodeQueryComponent(genre)}'}',
+          '${genre == null ? '' : '&genres=${Uri.encodeQueryComponent(genre)}'}'
+          '${_searchTerm(search)}',
     );
     return (items: parseItems(r), total: r['TotalRecordCount'] as int? ?? 0);
   }
+
+  /// Narrows a library's list to names matching [search], if any.
+  static String _searchTerm(String? search) =>
+      search == null || search.trim().isEmpty
+      ? ''
+      : '&searchTerm=${Uri.encodeQueryComponent(search.trim())}';
 
   /// An artist's albums, newest first.
   Future<List<MediaItem>> artistAlbums(String artistId) async => parseItems(
