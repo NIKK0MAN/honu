@@ -158,7 +158,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
             padding: EdgeInsets.only(bottom: 140 + bottom),
             children: [
               SizedBox(
-                height: 330 + top,
+                height: 420 + top, // as tall as the Home hero, with a hard edge
                 child: art == null
                     ? ColoredBox(color: _tint ?? c.surfaceGlass)
                     : HonuImage(

@@ -31,6 +31,7 @@ import '../../ui/pod_menu.dart';
 import '../../ui/pod_lane.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
+import '../../ui/tv_canvas.dart';
 import '../../ui/user_face.dart';
 import '../onboarding/services.dart';
 import '../social/friend_page.dart';
@@ -79,17 +80,22 @@ class PlayerPage extends StatelessWidget {
   final ({int? audio, int subtitle})? tracks;
 
   @override
-  Widget build(BuildContext context) => PodPage(
-    lane: HonuServices.maybeOf(context)?.lane,
-    mode: LaneMode.hidden,
-    child: _Player(
+  Widget build(BuildContext context) {
+    final player = _Player(
       jellyfin: jellyfin,
       item: item,
       tracks: tracks,
       version: version,
       startAt: startAt,
-    ),
-  );
+    );
+    return PodPage(
+      lane: HonuServices.maybeOf(context)?.lane,
+      mode: LaneMode.hidden,
+      // Phones (Figma M05): the desktop player, sideways, as on a 1500 px
+      // window scaled to fit, which makes the pod the size Figma draws it.
+      child: phoneLayout ? TvCanvas(width: 1500, child: player) : player,
+    );
+  }
 }
 
 class _Player extends StatefulWidget {
@@ -254,6 +260,13 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    if (phoneLayout) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
     appVolume.addListener(_volumeChanged);
     canFindSubtitles(_jf).then((ok) {
       if (ok && mounted) setState(() => _canFind = true);
@@ -1092,6 +1105,10 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    if (phoneLayout) {
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     _syncCommands?.cancel();
     _syncQueues?.cancel();
     parties.removeListener(_partyChanged);

@@ -30,6 +30,10 @@ void main() {
   final store = ProfileStore.standard();
   final settings = HonuSettings(store.dir);
   phoneLayout = isPhone;
+  // Phones stay upright; the video player turns itself sideways.
+  if (phoneLayout) {
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  }
   desktopLayout = phoneLayout || decideLayout(settings.layout);
   // Every desktop: no video surface per song (fast skipping crashed it).
   soundOnlyMusic = Platform.isLinux || Platform.isMacOS || Platform.isWindows;

@@ -9,18 +9,22 @@ import 'layout.dart';
 const designWidth = 1920.0;
 
 class TvCanvas extends StatelessWidget {
-  const TvCanvas({super.key, required this.child});
+  const TvCanvas({super.key, required this.child, this.width});
   final Widget child;
+
+  /// Lays [child] out this wide and scales it to fit, phones included (the
+  /// phone's video player: the desktop one, as on a 1500 px window).
+  final double? width;
 
   @override
   Widget build(BuildContext context) {
     // Phones draw at their real size (their own Figma screens).
-    if (phoneLayout) return child;
+    if (phoneLayout && width == null) return child;
     return LayoutBuilder(
       builder: (context, box) {
         if (!box.hasBoundedWidth || box.maxWidth == 0) return child;
-        final scale = box.maxWidth / designWidth;
-        final canvas = Size(designWidth, box.maxHeight / scale);
+        final scale = box.maxWidth / (width ?? designWidth);
+        final canvas = Size(width ?? designWidth, box.maxHeight / scale);
         final media = MediaQuery.of(context);
         return FittedBox(
           fit: BoxFit.contain,
