@@ -81,11 +81,16 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> {
             padding: EdgeInsets.only(bottom: 140 + bottom),
             children: [
               // As tall as a movie's art (420 under the status bar), the
-              // cover scaled up to fill it, 2:3.
+              // cover (2:3) in its middle.
               ColoredBox(
                 color: tint ?? c.surfaceGlass,
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(0, top + 60, 0, 32),
+                  padding: EdgeInsets.fromLTRB(
+                    0,
+                    top + _coverRoom,
+                    0,
+                    _coverRoom,
+                  ),
                   child: Center(
                     child: SizedBox(
                       width: _coverHeight * 2 / 3,
@@ -226,6 +231,7 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> {
   }
 }
 
-/// The cover's height: a movie's 420-tall art, less the room above (60)
-/// and below (32) it.
-const _coverHeight = 420.0 - 60 - 32;
+/// The cover's height, and the room above and below it, in a movie's
+/// 420-tall art.
+const _coverHeight = 328.0;
+const _coverRoom = (420 - _coverHeight) / 2;
