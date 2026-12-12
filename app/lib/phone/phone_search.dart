@@ -16,20 +16,23 @@ import 'phone_now_playing.dart';
 import 'phone_ui.dart';
 
 /// Fades in over Home, its button (top left) growing into the search bar.
-void openPhoneSearch(BuildContext context, Jellyfin jf) =>
+/// [music]: from the Music page, its button (top right) growing, and only
+/// artists, albums and songs.
+void openPhoneSearch(BuildContext context, Jellyfin jf, {bool music = false}) =>
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 250),
         reverseTransitionDuration: const Duration(milliseconds: 200),
-        pageBuilder: (_, _, _) => PhoneSearch(jellyfin: jf),
+        pageBuilder: (_, _, _) => PhoneSearch(jellyfin: jf, music: music),
         transitionsBuilder: (_, a, _, child) =>
             FadeTransition(opacity: a, child: child),
       ),
     );
 
 class PhoneSearch extends StatefulWidget {
-  const PhoneSearch({super.key, required this.jellyfin});
+  const PhoneSearch({super.key, required this.jellyfin, this.music = false});
   final Jellyfin jellyfin;
+  final bool music;
 
   @override
   State<PhoneSearch> createState() => _PhoneSearchState();
@@ -131,16 +134,22 @@ class _PhoneSearchState extends State<PhoneSearch> {
     final results = _results;
     List<MediaItem> only(bool Function(MediaItem) test) =>
         results?.where(test).toList() ?? const [];
-    final rows = <(String, List<MediaItem>)>[
-      ('Artists', only((r) => r.isArtist)),
-      (
-        'Movies and shows',
-        only((r) => r.isSeries || r.type == 'Movie' || r.isCollection),
-      ),
-      ('Albums', only((r) => r.isAlbum)),
-      ('Songs', only((r) => r.isTrack)),
-      ('Books', only((r) => r.isBook)),
-    ].where((r) => r.$2.isNotEmpty);
+    final rows =
+        <(String, List<MediaItem>)>[
+          ('Artists', only((r) => r.isArtist)),
+          (
+            'Movies and shows',
+            only((r) => r.isSeries || r.type == 'Movie' || r.isCollection),
+          ),
+          ('Albums', only((r) => r.isAlbum)),
+          ('Songs', only((r) => r.isTrack)),
+          ('Books', only((r) => r.isBook)),
+        ].where(
+          (r) =>
+              r.$2.isNotEmpty &&
+              (!widget.music ||
+                  const {'Artists', 'Albums', 'Songs'}.contains(r.$1)),
+        );
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -148,12 +157,14 @@ class _PhoneSearchState extends State<PhoneSearch> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              // The closed button lands where Home's is.
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+              // The closed button lands where Home's (or Music's) is.
+              padding: EdgeInsets.fromLTRB(24, widget.music ? 16 : 8, 24, 0),
               child: PhoneSearchBar(
                 controller: _field,
                 open: _barOpen,
-                growFrom: Alignment.centerLeft,
+                growFrom: widget.music
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
                 onOpen: () => setState(() => _barOpen = true),
                 onClose: () {
                   setState(() => _barOpen = false);

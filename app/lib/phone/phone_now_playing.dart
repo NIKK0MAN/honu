@@ -14,12 +14,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/playback/music.dart';
+import '../core/playback/remote_film.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../features/music/album_page.dart' show MusicEqualiser;
 import '../ui/tokens.dart';
+import '../features/onboarding/services.dart';
+import 'phone_playing_on.dart';
 import 'phone_ui.dart';
 
 void openPhoneNowPlaying(BuildContext context, MusicPlayer music) =>
@@ -70,8 +73,20 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
     duration: HonuPod.growTime * 2.5,
   );
 
+  /// Playing on, risen over the queue (null: down).
+  PlayingOnPage? _playingOn;
+
+  /// How far down the finger on the page has gone.
+  double _dragged = 0;
+
+  /// When a pull down at a list's top last did something.
+  DateTime _pulled = DateTime(0);
+
   void _setMenu(_Menu m) {
-    setState(() => _menu = m);
+    setState(() {
+      _menu = m;
+      if (m == _Menu.closed) _playingOn = null;
+    });
     m == _Menu.closed ? _grow.reverse() : _grow.forward();
   }
 
@@ -80,6 +95,17 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
     _grow.dispose();
     super.dispose();
   }
+
+  bool get _film => _music is RemoteFilm;
+
+  /// "S1 · E3 · Glass" for an episode; a film's year.
+  static String _filmLine(MediaItem item) => item.isEpisode
+      ? [
+          if (item.parentIndexNumber case final s?) 'S$s',
+          if (item.indexNumber case final e?) 'E$e',
+          item.name,
+        ].join(' · ')
+      : '${item.year ?? ''}';
 
   /// Where a finger going round the wheel is taking the song, while it does.
   Duration? _scrub;
@@ -110,8 +136,12 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
         return Scaffold(backgroundColor: c.ground);
       }
       final jf = _music.jellyfin!;
-      _fetchLyrics(jf, track);
-      final tint = blurHashColour(track.artBlurHash);
+      // A film on the box (Figma M09): its wide picture, no lyrics.
+      final film = _film;
+      if (!film) _fetchLyrics(jf, track);
+      final cover = film ? track.backdrop ?? track.cover : track.cover;
+      final coverHash = film ? track.blurHash(cover) : track.artBlurHash;
+      final tint = blurHashColour(coverHash);
       final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
       final top = MediaQuery.paddingOf(context).top;
       final bottom = MediaQuery.paddingOf(context).bottom;
@@ -123,8 +153,13 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
         // No back button: a swipe down (anywhere but the wheel, which
         // takes a finger going round it) closes the menu, or the page.
         body: GestureDetector(
+          onVerticalDragStart: (_) => _dragged = 0,
+          onVerticalDragUpdate: (e) => _dragged += e.delta.dy,
           onVerticalDragEnd: (e) {
-            if ((e.primaryVelocity ?? 0) <= 300) return;
+            // A flick, or a slow drag far enough down.
+            if ((e.primaryVelocity ?? 0) <= 300 && _dragged < 80) return;
+            // Playing on goes down first, then the tray, then the page.
+            if (_playingOn != null) return setState(() => _playingOn = null);
             _menu == _Menu.closed
                 ? Navigator.of(context).maybePop()
                 : _setMenu(_Menu.closed);
@@ -139,7 +174,6 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
               final room = box.maxHeight - bottom - artBottom;
               final wheel = math.min(w - 56, room - 32);
               final wheelTop = artBottom + (room - wheel) / 2;
-              final cover = track.cover;
               final centre = Offset(w / 2, wheelTop + wheel / 2);
               final ringR = 148 * wheel / 310;
               final side = _sideAngle(
@@ -166,7 +200,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                                 url: jf.imageUrl(cover, maxWidth: 1200),
                                 headers: jf.headers,
                                 width: 1200,
-                                blurHash: track.artBlurHash,
+                                blurHash: coverHash,
                               ),
                       ),
                       Positioned(
@@ -199,7 +233,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                                 spacing: 4,
                                 children: [
                                   Text(
-                                    track.name,
+                                    film ? track.title : track.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: HonuPhoneText.title.copyWith(
@@ -208,7 +242,11 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                                     ),
                                   ),
                                   Text(
-                                    HonuText.label(track.artist ?? ''),
+                                    HonuText.label(
+                                      film
+                                          ? _filmLine(track)
+                                          : track.artist ?? '',
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: HonuPhoneText.label.copyWith(
@@ -218,18 +256,19 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                                 ],
                               ),
                             ),
-                            GestureDetector(
-                              onTap: () => _favourite(track),
-                              child: HonuIcon(
-                                track.isFavorite
-                                    ? HonuIcons.heartFilled
-                                    : HonuIcons.heart,
-                                size: 24,
-                                color: track.isFavorite
-                                    ? c.accentSage
-                                    : c.textPrimary,
+                            if (!film)
+                              GestureDetector(
+                                onTap: () => _favourite(track),
+                                child: HonuIcon(
+                                  track.isFavorite
+                                      ? HonuIcons.heartFilled
+                                      : HonuIcons.heart,
+                                  size: 24,
+                                  color: track.isFavorite
+                                      ? c.accentSage
+                                      : c.textPrimary,
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),
@@ -302,6 +341,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                               ? 0
                               : at.inMilliseconds / total.inMilliseconds,
                           playing: _music.playing,
+                          film: film,
                           onMenu: () => _setMenu(
                             _menu == _Menu.closed ? _Menu.list : _Menu.closed,
                           ),
@@ -309,10 +349,14 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           onNext: _music.next,
                           onPlayPause: _music.toggle,
                           onScrub: (turns) {
-                            // One turn round the wheel: a minute.
+                            // One turn round the wheel: a minute (a film:
+                            // five).
                             final to =
                                 value.position +
-                                Duration(milliseconds: (turns * 60000).round());
+                                Duration(
+                                  milliseconds:
+                                      (turns * (film ? 300000 : 60000)).round(),
+                                );
                             setState(
                               () => _scrub = to < Duration.zero
                                   ? Duration.zero
@@ -359,63 +403,84 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           ignoring: _menu == _Menu.closed,
                           child: Opacity(
                             opacity: ((t - 0.7) / 0.3).clamp(0.0, 1.0),
-                            child:
-                                NotificationListener<ScrollUpdateNotification>(
-                                  onNotification: (n) {
-                                    if (n.metrics.pixels < -80 &&
-                                        _menu != _Menu.closed) {
-                                      _setMenu(_Menu.closed);
-                                    }
-                                    return false;
-                                  },
-                                  child: _Tray(
-                                    music: _music,
-                                    tint: tint,
-                                    accent: artAccent(context, tint),
-                                    tab: _tab,
-                                    onTab: (t) => setState(() => _tab = t),
-                                    lyrics: _lyrics,
-                                    position: at,
-                                  ),
-                                ),
+                            child: NotificationListener<OverscrollNotification>(
+                              // A finger pulling down at a list's top
+                              // (the app doesn't bounce): Playing on
+                              // goes down, else the tray.
+                              onNotification: (n) {
+                                final now = DateTime.now();
+                                if (n.overscroll < -4 &&
+                                    n.dragDetails != null &&
+                                    _menu != _Menu.closed &&
+                                    // One step per pull, not one per
+                                    // report of it.
+                                    now.difference(_pulled) >
+                                        const Duration(milliseconds: 700)) {
+                                  _pulled = now;
+                                  _playingOn != null
+                                      ? setState(() => _playingOn = null)
+                                      : _setMenu(_Menu.closed);
+                                }
+                                return false;
+                              },
+                              child: _Tray(
+                                music: _music,
+                                tint: tint,
+                                accent: artAccent(context, tint),
+                                tab: _tab,
+                                onTab: (t) => setState(() => _tab = t),
+                                lyrics: _lyrics,
+                                position: at,
+                                playingOn: _playingOn,
+                                onPlayingOn: (p) =>
+                                    setState(() => _playingOn = p),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                       // Shuffle, Playing on · Jam and Repeat: the pod's
                       // buttons on an arc over the ring (Figma M07 · Tray).
                       for (final (angle, button) in [
-                        (
-                          -side,
-                          _TrayButton(
-                            icon: HonuIcons.shuffle,
-                            label: 'Shuffle',
-                            on: _music.shuffle,
-                            onPressed: () => _music.shuffle = !_music.shuffle,
+                        if (!film)
+                          (
+                            -side,
+                            _TrayButton(
+                              icon: HonuIcons.shuffle,
+                              label: 'Shuffle',
+                              on: _music.shuffle,
+                              onPressed: () => _music.shuffle = !_music.shuffle,
+                            ),
                           ),
-                        ),
                         (
                           0.0,
                           _TrayButton(
                             icon: HonuIcons.devices,
                             label: 'Playing on',
-                            // shortcut: Playing on and Jam are not built on
-                            // phones yet (step 8); the button does nothing.
-                            onPressed: () {},
+                            on: _playingOn != null,
+                            // Raises the tray's colour over the queue with
+                            // the devices; again lowers it.
+                            onPressed: () => setState(
+                              () => _playingOn = _playingOn == null
+                                  ? PlayingOnPage.devices
+                                  : null,
+                            ),
                           ),
                         ),
-                        (
-                          side,
-                          _TrayButton(
-                            icon: _music.repeat == MusicRepeat.one
-                                ? HonuIcons.repeatOne
-                                : HonuIcons.repeat,
-                            label: 'Repeat, ${_music.repeat.label}',
-                            on: _music.repeat != MusicRepeat.off,
-                            onPressed: () => _music.repeat =
-                                MusicRepeat.values[(_music.repeat.index + 1) %
-                                    MusicRepeat.values.length],
+                        if (!film)
+                          (
+                            side,
+                            _TrayButton(
+                              icon: _music.repeat == MusicRepeat.one
+                                  ? HonuIcons.repeatOne
+                                  : HonuIcons.repeat,
+                              label: 'Repeat, ${_music.repeat.label}',
+                              on: _music.repeat != MusicRepeat.off,
+                              onPressed: () => _music.repeat =
+                                  MusicRepeat.values[(_music.repeat.index + 1) %
+                                      MusicRepeat.values.length],
+                            ),
                           ),
-                        ),
                       ])
                         Positioned(
                           left: centre.dx + ringR * 1.26 * math.sin(angle) - 22,
@@ -652,8 +717,12 @@ class _ClickWheel extends StatefulWidget {
     required this.onScrub,
     required this.onScrubEnd,
     this.cover,
+    this.film = false,
   });
   final Path? cover;
+
+  /// A film's remote: back and on 10 seconds at the sides.
+  final bool film;
   final double size;
   final Color base;
   final Color accent; // the art's, as the desktop queue's equaliser
@@ -731,11 +800,19 @@ class _ClickWheelState extends State<_ClickWheel> {
               Alignment.topCenter,
             ),
             label(
-              HonuIcon(HonuIcons.prev, size: 20, color: c.textPrimary),
+              HonuIcon(
+                widget.film ? HonuIcons.rw : HonuIcons.prev,
+                size: 20,
+                color: c.textPrimary,
+              ),
               Alignment.centerLeft,
             ),
             label(
-              HonuIcon(HonuIcons.next, size: 20, color: c.textPrimary),
+              HonuIcon(
+                widget.film ? HonuIcons.ff : HonuIcons.next,
+                size: 20,
+                color: c.textPrimary,
+              ),
               Alignment.centerRight,
             ),
             label(
@@ -890,9 +967,13 @@ class _Tray extends StatelessWidget {
     required this.onTab,
     required this.lyrics,
     required this.position,
+    required this.playingOn,
+    required this.onPlayingOn,
   });
   final MusicPlayer music;
   final Color? tint;
+  final PlayingOnPage? playingOn;
+  final ValueChanged<PlayingOnPage?> onPlayingOn;
   final Color accent;
   final _Tab tab;
   final ValueChanged<_Tab> onTab;
@@ -900,18 +981,40 @@ class _Tray extends StatelessWidget {
   final Duration position;
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      const SizedBox(height: 4),
-      _Tabs(tint: tint, tab: tab, onTab: onTab),
-      const SizedBox(height: 12),
-      Expanded(
-        child: tab == _Tab.queue
-            ? _QueueList(music: music, accent: accent)
-            : _Lyrics(lines: lyrics, position: position),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    // This phone's music, even when the page shows another device's.
+    final here = HonuServices.maybeOf(context)?.music;
+    // Playing on and the jam take the queue's place in the tray.
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: playingOn != null && here != null
+          ? PhonePlayingOn(
+              key: const ValueKey('playing on'),
+              music: here,
+              page: playingOn!,
+              onPage: onPlayingOn,
+              onClose: () => onPlayingOn(null),
+            )
+          : music is RemoteFilm
+          ? _Subtitles(
+              key: ValueKey(music.current?.id),
+              film: music as RemoteFilm,
+            )
+          : Column(
+              key: const ValueKey('queue'),
+              children: [
+                const SizedBox(height: 4),
+                _Tabs(tint: tint, tab: tab, onTab: onTab),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: tab == _Tab.queue
+                      ? _QueueList(music: music, accent: accent)
+                      : _Lyrics(lines: lyrics, position: position),
+                ),
+              ],
+            ),
+    );
+  }
 }
 
 /// Queue | Lyrics, as the desktop's tabs: a plastic pill in the art's
@@ -1180,6 +1283,110 @@ class _Row extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A film's MENU: its subtitles where the queue is, in the queue's rows.
+class _Subtitles extends StatefulWidget {
+  const _Subtitles({super.key, required this.film});
+  final RemoteFilm film;
+
+  @override
+  State<_Subtitles> createState() => _SubtitlesState();
+}
+
+class _SubtitlesState extends State<_Subtitles> {
+  List<MediaTrack>? _tracks;
+  int? _chosen; // shortcut: only what was picked here, the box doesn't say
+
+  @override
+  void initState() {
+    super.initState();
+    final jf = widget.film.jellyfin, id = widget.film.current?.id;
+    if (jf == null || id == null) return;
+    jf
+        .item(id)
+        .then((i) => i.subtitleTracks, onError: (_) => const <MediaTrack>[])
+        .then((t) => mounted ? setState(() => _tracks = t) : null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    Widget row(String name, String detail, int index) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        widget.film.setSubtitles(index);
+        setState(() => _chosen = index);
+      },
+      child: Container(
+        height: 60,
+        margin: const EdgeInsets.symmetric(horizontal: 24),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.borderHairline)),
+        ),
+        child: Row(
+          spacing: 12,
+          children: [
+            SizedBox(
+              width: 26,
+              child: _chosen == index
+                  ? HonuIcon(HonuIcons.check, size: 20, color: c.accentSage)
+                  : null,
+            ),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        (_chosen == index
+                                ? HonuPhoneText.bodyMedium
+                                : HonuPhoneText.body)
+                            .copyWith(color: c.textPrimary),
+                  ),
+                  if (detail.isNotEmpty)
+                    Text(
+                      HonuText.label(detail),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: HonuPhoneText.label.copyWith(
+                        color: c.textTertiary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 4),
+          child: Text(
+            HonuText.label('Subtitles'),
+            style: HonuPhoneText.label.copyWith(color: c.textTertiary),
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: [
+              row('Off', '', -1),
+              for (final t in _tracks ?? const <MediaTrack>[])
+                row(t.name, t.detail, t.index),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

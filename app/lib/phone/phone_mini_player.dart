@@ -5,6 +5,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/playback/music.dart';
+import '../core/playback/remote_film.dart';
 import '../features/music/mini_player.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
@@ -37,8 +38,19 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
     _changed();
   }
 
+  @override
+  void didUpdateWidget(PhoneMiniPlayer old) {
+    super.didUpdateWidget(old);
+    // This phone's music, or another device's (Playing on).
+    if (old.music == widget.music) return;
+    old.music.removeListener(_changed);
+    widget.music.addListener(_changed);
+    _changed();
+  }
+
   void _changed() {
-    if (widget.music.playing) {
+    // A film's poster stays still; only a record spins.
+    if (widget.music.playing && widget.music is! RemoteFilm) {
       if (!_spin.isAnimating) _spin.repeat();
     } else {
       _spin.stop();
@@ -65,6 +77,8 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
       final c = context.colors;
       final total = music.value.duration.inMilliseconds;
       final tint = blurHashColour(track.artBlurHash);
+      // A film on the box: this pod is its remote (Figma M09).
+      final film = music is RemoteFilm ? music : null;
       return LayoutBuilder(
         builder: (context, box) => PhonePod(
           width: box.maxWidth,
@@ -72,14 +86,16 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
             tint: tint,
             circle: SizedBox.square(
               dimension: 130,
-              child: MusicDisc(
-                music: music,
-                remote: null,
-                spin: _spin,
-                focusNode: _discFocus,
-                nested: false,
-                onSelect: _open,
-              ),
+              child: film != null
+                  ? _Poster(film: film, onTap: _open)
+                  : MusicDisc(
+                      music: music,
+                      remote: null,
+                      spin: _spin,
+                      focusNode: _discFocus,
+                      nested: false,
+                      onSelect: _open,
+                    ),
             ),
             content: Row(
               spacing: 8,
@@ -95,7 +111,7 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            track.name,
+                            film != null ? track.title : track.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: HonuText.body.copyWith(
@@ -104,7 +120,11 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
                             ),
                           ),
                           Text(
-                            HonuText.label(track.artist ?? ''),
+                            HonuText.label(
+                              film != null
+                                  ? 'On ${film.deviceName ?? 'the TV'}'
+                                  : track.artist ?? '',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: HonuText.labelStyle.copyWith(
@@ -132,8 +152,8 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
                 ),
                 const SizedBox(width: 4),
                 PodButton(
-                  icon: HonuIcons.prev,
-                  semanticLabel: 'Previous',
+                  icon: film != null ? HonuIcons.rw : HonuIcons.prev,
+                  semanticLabel: film != null ? 'Back 10 seconds' : 'Previous',
                   onPressed: music.previous,
                 ),
                 PodButton(
@@ -142,8 +162,8 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
                   onPressed: music.toggle,
                 ),
                 PodButton(
-                  icon: HonuIcons.next,
-                  semanticLabel: 'Next',
+                  icon: film != null ? HonuIcons.ff : HonuIcons.next,
+                  semanticLabel: film != null ? 'On 10 seconds' : 'Next',
                   onPressed: music.next,
                 ),
               ],
@@ -153,4 +173,36 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
       );
     },
   );
+}
+
+/// A film's circle: its poster, plain (no record grooves), still.
+class _Poster extends StatelessWidget {
+  const _Poster({required this.film, required this.onTap});
+  final RemoteFilm film;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = film.current!, jf = film.jellyfin, cover = track.cover;
+    return Semantics(
+      button: true,
+      label: 'Open the remote',
+      child: GestureDetector(
+        onTap: onTap,
+        child: ClipOval(
+          child: ColoredBox(
+            color: context.colors.surfaceGlass,
+            child: cover == null || jf == null
+                ? null
+                : HonuImage(
+                    url: jf.imageUrl(cover, maxWidth: 300),
+                    headers: jf.headers,
+                    width: 300,
+                    blurHash: track.blurHash(cover),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
 }

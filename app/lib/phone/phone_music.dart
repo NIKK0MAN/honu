@@ -4,10 +4,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
+import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../features/onboarding/services.dart';
 import 'phone_now_playing.dart';
+import 'phone_search.dart';
 import 'phone_ui.dart';
 
 class PhoneMusic extends StatefulWidget {
@@ -78,9 +80,31 @@ class _PhoneMusicState extends State<PhoneMusic> {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                'Music',
-                style: HonuPhoneText.title.copyWith(color: c.textPrimary),
+              // Search at the top right, as the libraries have it; it grows
+              // into the bar.
+              child: SizedBox(
+                height: PhoneSearchBar.height,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Music',
+                        style: HonuPhoneText.title.copyWith(
+                          color: c.textPrimary,
+                        ),
+                      ),
+                    ),
+                    PhoneIconButton(
+                      icon: HonuIcons.search,
+                      semanticLabel: 'Search music',
+                      onPressed: () => openPhoneSearch(
+                        context,
+                        widget.jellyfin,
+                        music: true,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (rows != null && rows.isEmpty)

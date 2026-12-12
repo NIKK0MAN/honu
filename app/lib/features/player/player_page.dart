@@ -14,9 +14,11 @@ import 'package:fvp/fvp.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/jellyfin/live.dart';
 import '../../core/log.dart';
 import '../../core/playback/keep_awake.dart';
 import '../../core/playback/parties.dart';
+import '../../core/playback/remote.dart';
 import '../../core/playback/sync_play.dart';
 import '../../core/playback/subtitles.dart';
 import '../../core/session/settings.dart';
@@ -287,6 +289,34 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     parties.addListener(_partyChanged);
     _syncCommands = parties.sync?.commands.listen(_syncCommand);
     _syncQueues = parties.sync?.queues.listen(_syncQueue);
+    filmCommands = _remote;
+  }
+
+  /// A command from your phone (its remote, Figma M09): play/pause, seek,
+  /// stop, subtitles.
+  void _remote(RemoteCommand c) {
+    if (!mounted) return;
+    final d = c.data;
+    if (c.type == 'GeneralCommand') {
+      if (d['Name'] != 'SetSubtitleStreamIndex') return;
+      final args = (d['Arguments'] as Map?) ?? const {};
+      final i = int.tryParse('${args['Index']}') ?? -1;
+      i < 0 ? _chooseTracks(subtitleOff: true) : _chooseTracks(subtitle: i);
+      setState(() {});
+      return;
+    }
+    switch (d['Command']) {
+      case 'PlayPause':
+        _playPause();
+      case 'Pause' when _v.isPlaying:
+        _playPause();
+      case 'Unpause' when !_v.isPlaying:
+        _playPause();
+      case 'Seek':
+        _seekTo(fromTicks(d['SeekPositionTicks']));
+      case 'Stop':
+        Navigator.of(context).maybePop();
+    }
   }
 
   // --- Skip intro (PRD PL-6, Figma 09f) -------------------------------------
@@ -1109,6 +1139,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
+    if (filmCommands == _remote) filmCommands = null;
     _syncCommands?.cancel();
     _syncQueues?.cancel();
     parties.removeListener(_partyChanged);

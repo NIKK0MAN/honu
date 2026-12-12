@@ -546,4 +546,23 @@ void main() {
     jf.close();
     await t.runAsync(() => server.close(force: true));
   });
+
+  test('a film playing here takes the commands, not the music', () async {
+    final jf = Jellyfin('http://127.0.0.1:1', deviceId: 'd', userId: 'u');
+    final music = MusicPlayer();
+    final got = <String>[];
+    filmCommands = (c) =>
+        got.add('${c.type} ${c.data['Command'] ?? c.data['Name']}');
+    addTearDown(() => filmCommands = null);
+    await applyRemote(music, jf, (
+      type: 'Playstate',
+      data: {'Command': 'Seek'},
+    ));
+    await applyRemote(music, jf, (
+      type: 'GeneralCommand',
+      data: {'Name': 'SetSubtitleStreamIndex'},
+    ));
+    expect(got, ['Playstate Seek', 'GeneralCommand SetSubtitleStreamIndex']);
+    expect(music.current, isNull);
+  });
 }

@@ -373,6 +373,12 @@ class MediaItem {
 
   Map? get _video => _streams.where((s) => s['Type'] == 'Video').firstOrNull;
 
+  /// Its subtitle tracks (from the details' media sources).
+  List<MediaTrack> get subtitleTracks => [
+    for (final s in _streams)
+      if (s['Type'] == 'Subtitle') MediaTrack(s),
+  ];
+
   /// The blur Jellyfin sent for one of this item's [image]s (shown while
   /// it loads, PRD BR-5).
   String? blurHash((String, String, String)? image) => image == null
@@ -1848,50 +1854,63 @@ class Jellyfin {
         if (s['UserId'] == userId &&
             s['DeviceId'] != deviceId &&
             s['SupportsRemoteControl'] == true)
-          (
-            sessionId: s['Id'] as String,
-            name: repairText(
-              s['DeviceName'] as String? ?? s['Client'] as String? ?? '',
-            ),
-            playing: switch (s['NowPlayingItem']) {
-              final Map i => MediaItem(i.cast<String, dynamic>()),
-              _ => null,
-            },
-            // What the device shared is exact; the server's is from its last
-            // report (up to 10 s old).
-            paused: shared[s['DeviceId']]?.position != null
-                ? !shared[s['DeviceId']]!.playing
-                : (s['PlayState'] as Map?)?['IsPaused'] == true,
-            position:
-                shared[s['DeviceId']]?.position ??
-                Duration(
-                  microseconds:
-                      (((s['PlayState'] as Map?)?['PositionTicks'] as num?) ??
-                          0) ~/
-                      10,
-                ),
-            queue:
-                shared[s['DeviceId']]?.ids ??
-                [
-                  for (final q
-                      in (s['NowPlayingQueue'] as List? ?? const [])
-                          .cast<Map>())
-                    q['Id'] as String,
-                ],
-            queueIndex: shared[s['DeviceId']]?.index,
-            repeat: (s['PlayState'] as Map?)?['RepeatMode'] as String?,
-            shuffle: switch ((s['PlayState'] as Map?)?['ShuffleMode']) {
-              'Shuffle' => true,
-              'Sorted' => false,
-              _ => null,
-            },
-            volume: switch ((s['PlayState'] as Map?)?['VolumeLevel']) {
-              final num v => v / 100,
-              _ => null,
-            },
+          _device(
+            s,
+            // What a device shares is its music: a film's state is the
+            // server's.
+            (s['NowPlayingItem'] as Map?)?['Type'] == 'Audio'
+                ? shared
+                : const {},
           ),
     ];
   }
+
+  OtherDevice _device(
+    Map s,
+    Map<
+      String,
+      ({List<String> ids, int index, Duration? position, bool playing})
+    >
+    shared,
+  ) => (
+    sessionId: s['Id'] as String,
+    name: repairText(
+      s['DeviceName'] as String? ?? s['Client'] as String? ?? '',
+    ),
+    playing: switch (s['NowPlayingItem']) {
+      final Map i => MediaItem(i.cast<String, dynamic>()),
+      _ => null,
+    },
+    // What the device shared is exact; the server's is from its last
+    // report (up to 10 s old).
+    paused: shared[s['DeviceId']]?.position != null
+        ? !shared[s['DeviceId']]!.playing
+        : (s['PlayState'] as Map?)?['IsPaused'] == true,
+    position:
+        shared[s['DeviceId']]?.position ??
+        Duration(
+          microseconds:
+              (((s['PlayState'] as Map?)?['PositionTicks'] as num?) ?? 0) ~/ 10,
+        ),
+    queue:
+        shared[s['DeviceId']]?.ids ??
+        [
+          for (final q
+              in (s['NowPlayingQueue'] as List? ?? const []).cast<Map>())
+            q['Id'] as String,
+        ],
+    queueIndex: shared[s['DeviceId']]?.index,
+    repeat: (s['PlayState'] as Map?)?['RepeatMode'] as String?,
+    shuffle: switch ((s['PlayState'] as Map?)?['ShuffleMode']) {
+      'Shuffle' => true,
+      'Sorted' => false,
+      _ => null,
+    },
+    volume: switch ((s['PlayState'] as Map?)?['VolumeLevel']) {
+      final num v => v / 100,
+      _ => null,
+    },
+  );
 
   // --- SyncPlay (watch parties' sync, Jellyfin's own) -----------------------
 
