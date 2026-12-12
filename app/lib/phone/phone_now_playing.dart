@@ -18,7 +18,9 @@ import '../ui/blurhash.dart';
 import '../ui/icons.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
+import '../features/music/album_page.dart' show MusicEqualiser;
 import '../ui/tokens.dart';
+import 'phone_ui.dart';
 
 void openPhoneNowPlaying(BuildContext context, MusicPlayer music) =>
     Navigator.of(context).push(
@@ -31,7 +33,9 @@ void openPhoneNowPlaying(BuildContext context, MusicPlayer music) =>
 String _time(Duration d) =>
     '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
-enum _Menu { closed, list, queue }
+enum _Menu { closed, list }
+
+enum _Tab { queue, lyrics }
 
 class PhoneNowPlaying extends StatefulWidget {
   const PhoneNowPlaying({super.key, required this.music});
@@ -45,6 +49,21 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
     with SingleTickerProviderStateMixin {
   MusicPlayer get _music => widget.music;
   _Menu _menu = _Menu.closed;
+  _Tab _tab = _Tab.queue;
+
+  /// The playing song's lyrics (fetched when it changes).
+  List<({Duration? at, String text})> _lyrics = const [];
+  String? _lyricsFor;
+
+  void _fetchLyrics(Jellyfin jf, MediaItem track) {
+    if (_lyricsFor == track.id) return;
+    _lyricsFor = track.id;
+    _lyrics = const [];
+    jf.lyrics(track.id).then((lines) {
+      if (mounted && _lyricsFor == track.id) setState(() => _lyrics = lines);
+    }, onError: (_) {});
+  }
+
   // Two of the pods' grows: the necks curve out, then the body slides up.
   late final _grow = AnimationController(
     vsync: this,
@@ -91,6 +110,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
         return Scaffold(backgroundColor: c.ground);
       }
       final jf = _music.jellyfin!;
+      _fetchLyrics(jf, track);
       final tint = blurHashColour(track.artBlurHash);
       final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
       final top = MediaQuery.paddingOf(context).top;
@@ -286,42 +306,88 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           ),
                         ),
                       ),
-                      // The menu, in the grown body.
+                      // The tray, in the grown body (Figma M07 · Tray): the
+                      // Queue | Lyrics tabs, then the queue or the lyrics.
+                      // Pulled down past its top, a list closes the tray too
+                      // (it takes the swipe otherwise).
                       Positioned(
                         left: 0,
                         right: 0,
                         top: top + 8,
-                        bottom: box.maxHeight - artBottom,
+                        bottom: box.maxHeight - (centre.dy - ringR * 1.2 - 26),
                         child: IgnorePointer(
                           ignoring: _menu == _Menu.closed,
                           child: Opacity(
                             opacity: ((t - 0.7) / 0.3).clamp(0.0, 1.0),
-                            child: _menu == _Menu.queue
-                                // Pulled down past its top, the queue closes the menu
-                                // too (the list takes the swipe otherwise).
-                                ? NotificationListener<
-                                    ScrollUpdateNotification
-                                  >(
-                                    onNotification: (n) {
-                                      if (n.metrics.pixels < -80 &&
-                                          _menu != _Menu.closed) {
-                                        _setMenu(_Menu.closed);
-                                      }
-                                      return false;
-                                    },
-                                    child: _Queue(
-                                      music: _music,
-                                      onBack: () => _setMenu(_Menu.list),
-                                    ),
-                                  )
-                                : _MenuList(
+                            child:
+                                NotificationListener<ScrollUpdateNotification>(
+                                  onNotification: (n) {
+                                    if (n.metrics.pixels < -80 &&
+                                        _menu != _Menu.closed) {
+                                      _setMenu(_Menu.closed);
+                                    }
+                                    return false;
+                                  },
+                                  child: _Tray(
                                     music: _music,
-                                    onQueue: () => _setMenu(_Menu.queue),
-                                    onClose: () => _setMenu(_Menu.closed),
+                                    tint: tint,
+                                    accent: artAccent(context, tint),
+                                    tab: _tab,
+                                    onTab: (t) => setState(() => _tab = t),
+                                    lyrics: _lyrics,
+                                    position: at,
                                   ),
+                                ),
                           ),
                         ),
                       ),
+                      // Shuffle, Playing on · Jam and Repeat: the pod's
+                      // buttons on an arc over the ring (Figma M07 · Tray).
+                      for (final (angle, button) in [
+                        (
+                          -0.49,
+                          _TrayButton(
+                            icon: HonuIcons.shuffle,
+                            label: 'Shuffle',
+                            on: _music.shuffle,
+                            onPressed: () => _music.shuffle = !_music.shuffle,
+                          ),
+                        ),
+                        (
+                          0.0,
+                          _TrayButton(
+                            icon: HonuIcons.devices,
+                            label: 'Playing on',
+                            // shortcut: Playing on and Jam are not built on
+                            // phones yet (step 8); the button does nothing.
+                            onPressed: () {},
+                          ),
+                        ),
+                        (
+                          0.49,
+                          _TrayButton(
+                            icon: _music.repeat == MusicRepeat.one
+                                ? HonuIcons.repeatOne
+                                : HonuIcons.repeat,
+                            label: 'Repeat, ${_music.repeat.label}',
+                            on: _music.repeat != MusicRepeat.off,
+                            onPressed: () => _music.repeat =
+                                MusicRepeat.values[(_music.repeat.index + 1) %
+                                    MusicRepeat.values.length],
+                          ),
+                        ),
+                      ])
+                        Positioned(
+                          left: centre.dx + ringR * 1.2 * math.sin(angle) - 22,
+                          top: centre.dy - ringR * 1.2 * math.cos(angle) - 22,
+                          child: IgnorePointer(
+                            ignoring: _menu == _Menu.closed,
+                            child: Opacity(
+                              opacity: ((t - 0.7) / 0.3).clamp(0.0, 1.0),
+                              child: button,
+                            ),
+                          ),
+                        ),
                     ],
                   );
                 },
@@ -670,19 +736,34 @@ class _WheelPainter extends CustomPainter {
     canvas.drawPath(hole, Paint()..color = _black.withValues(alpha: 0.06));
     inner(hole, 4, 10, _black.withValues(alpha: 0.35));
 
-    // The song's progress, a thin band on the ring's outer edge.
+    // The song's progress (Figma "Seek 4 · Sunken channel"): in the
+    // channel between the ring and its socket, sunk (shaded from above)
+    // and glowing in the art's colour.
     if (progress > 0) {
-      final band = ringR * 0.025;
+      final socketR = 155 * s;
+      final mid = (ringR + socketR) / 2, width = socketR - ringR;
+      final sweep = progress * 2 * math.pi;
+      final rect = Rect.fromCircle(center: o, radius: mid);
+      Paint band(Color c) => Paint()
+        ..color = c
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round;
       canvas.drawArc(
-        Rect.fromCircle(center: o, radius: ringR - band / 2),
+        rect,
         -math.pi / 2,
-        progress * 2 * math.pi,
+        sweep,
         false,
-        Paint()
-          ..color = sage
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = band,
+        band(sage.withValues(alpha: 0.5))..maskFilter = blur(6),
       );
+      canvas.drawArc(
+        rect,
+        -math.pi / 2,
+        sweep,
+        false,
+        band(sage.withValues(alpha: 0.95)),
+      );
+      inner(donut(o, socketR, ringR), 2, 3, _black.withValues(alpha: 0.45));
     }
   }
 
@@ -691,154 +772,379 @@ class _WheelPainter extends CustomPainter {
       old.base != base || old.progress != progress || old.sage != sage;
 }
 
-class _MenuList extends StatelessWidget {
-  const _MenuList({
+/// The tray's contents: the tabs, then the queue or the lyrics.
+class _Tray extends StatelessWidget {
+  const _Tray({
     required this.music,
-    required this.onQueue,
-    required this.onClose,
+    required this.tint,
+    required this.accent,
+    required this.tab,
+    required this.onTab,
+    required this.lyrics,
+    required this.position,
   });
   final MusicPlayer music;
-  final VoidCallback onQueue, onClose;
+  final Color? tint;
+  final Color accent;
+  final _Tab tab;
+  final ValueChanged<_Tab> onTab;
+  final List<({Duration? at, String text})> lyrics;
+  final Duration position;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      const SizedBox(height: 4),
+      _Tabs(tint: tint, tab: tab, onTab: onTab),
+      const SizedBox(height: 12),
+      Expanded(
+        child: tab == _Tab.queue
+            ? _QueueList(music: music, accent: accent)
+            : _Lyrics(lines: lyrics, position: position),
+      ),
+    ],
+  );
+}
+
+/// Queue | Lyrics, as the desktop's tabs: a plastic pill in the art's
+/// colour, the chosen one a raised face.
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.tint, required this.tab, required this.onTab});
+  final Color? tint;
+  final _Tab tab;
+  final ValueChanged<_Tab> onTab;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    Widget row(String label, String? value, VoidCallback onTap) =>
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: SizedBox(
-            height: 52,
+    return IntrinsicWidth(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: LayoutBuilder(
+              builder: (context, box) => PhonePlastic(
+                size: box.biggest,
+                blur: false,
+                base: plasticBase(context, tint),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(5),
             child: Row(
               children: [
-                Expanded(
-                  child: Text(
-                    label,
-                    style: HonuPhoneText.body.copyWith(color: c.textPrimary),
-                  ),
-                ),
-                if (value != null)
-                  Text(
-                    HonuText.label(value),
-                    style: HonuPhoneText.label.copyWith(color: c.textSecondary),
+                for (final (t, name) in [
+                  (_Tab.queue, 'Queue'),
+                  (_Tab.lyrics, 'Lyrics'),
+                ])
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onTab(t),
+                    child: SizedBox(
+                      height: 34,
+                      child: () {
+                        final label = Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 22,
+                            vertical: 8,
+                          ),
+                          child: Text(
+                            name,
+                            style:
+                                (t == tab
+                                        ? HonuPhoneText.bodyMedium
+                                        : HonuPhoneText.body)
+                                    .copyWith(
+                                      fontSize: 13,
+                                      color: t == tab
+                                          ? c.textPrimary
+                                          : c.textSecondary,
+                                    ),
+                          ),
+                        );
+                        return t == tab ? PhoneFace(child: label) : label;
+                      }(),
+                    ),
                   ),
               ],
             ),
           ),
-        );
-    // A column, not a list: four rows need no scrolling, and a swipe down
-    // on them closes the menu.
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 12, 32, 12),
-      child: Column(
-        children: [
-          row('Queue', '${music.queue.length}', onQueue),
-          row(
-            'Shuffle',
-            music.shuffle ? 'On' : 'Off',
-            () => music.shuffle = !music.shuffle,
-          ),
-          row(
-            'Repeat',
-            music.repeat.label,
-            () => music.repeat = MusicRepeat
-                .values[(music.repeat.index + 1) % MusicRepeat.values.length],
-          ),
-          row('Close', null, onClose),
         ],
       ),
     );
   }
 }
 
-class _Queue extends StatelessWidget {
-  const _Queue({required this.music, required this.onBack});
+/// The pod's round button (its shade and domed face), at 44.
+class _TrayButton extends StatelessWidget {
+  const _TrayButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.on = false,
+  });
+  final HonuIcons icon;
+  final String label;
+  final VoidCallback onPressed;
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 44,
+    child: FittedBox(
+      child: PodButton(
+        icon: icon,
+        semanticLabel: label,
+        selected: on,
+        onPressed: onPressed,
+      ),
+    ),
+  );
+}
+
+/// The queue, as the desktop's: the playing song with the equaliser in the
+/// art's colour, then Up next. Hold a song to lift it; drag it up or down
+/// and let go to drop it there.
+class _QueueList extends StatelessWidget {
+  const _QueueList({required this.music, required this.accent});
   final MusicPlayer music;
-  final VoidCallback onBack;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final q = music.queue;
+    final now = music.index;
+    final next = now + 1;
+    final upcoming = q.length - next;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onBack,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 24, 8),
-            child: Row(
-              spacing: 8,
-              children: [
-                HonuIcon(HonuIcons.back, size: 18, color: c.textPrimary),
-                Text(
-                  'Queue',
-                  style: HonuPhoneText.bodyMedium.copyWith(
-                    color: c.textPrimary,
-                  ),
-                ),
-              ],
+        if (now >= 0 && now < q.length)
+          _Row(
+            track: q[now],
+            jf: music.jellyfin,
+            playing: true,
+            paused: !music.playing,
+            accent: accent,
+            onTap: () {},
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 4),
+          child: Text(
+            HonuText.label(
+              'Up next · $upcoming song${upcoming == 1 ? '' : 's'}',
             ),
+            style: HonuPhoneText.label.copyWith(color: c.textTertiary),
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-            itemCount: q.length,
-            itemBuilder: (_, i) {
-              final now = i == music.index;
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => music.jumpTo(i),
-                child: SizedBox(
-                  height: 52,
-                  child: Row(
-                    spacing: 12,
-                    children: [
-                      SizedBox(
-                        width: 22,
-                        child: Text(
-                          '${i + 1}',
-                          style: HonuPhoneText.meta.copyWith(
-                            color: now ? c.accentSage : c.textTertiary,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              q[i].name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: HonuPhoneText.body.copyWith(
-                                color: now ? c.accentSage : c.textPrimary,
-                              ),
-                            ),
-                            if (q[i].artist != null)
-                              Text(
-                                q[i].artist!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: HonuPhoneText.label.copyWith(
-                                  letterSpacing: 0,
-                                  color: c.textTertiary,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
+          child: ReorderableListView.builder(
+            padding: EdgeInsets.zero,
+            itemCount: upcoming,
+            proxyDecorator: (child, _, _) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0x1FFFFFFF),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0x2EFFFFFF)),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x66000000),
+                    blurRadius: 24,
+                    offset: Offset(0, 12),
                   ),
-                ),
-              );
+                ],
+              ),
+              child: child,
+            ),
+            onReorderItem: (from, to) {
+              // The player moves a song one place at a time.
+              var i = next + from;
+              final target = next + to;
+              while (i != target) {
+                final by = target > i ? 1 : -1;
+                music.move(i, by);
+                i += by;
+              }
             },
+            itemBuilder: (_, i) => _Row(
+              key: ValueKey((q[next + i].id, next + i)),
+              track: q[next + i],
+              jf: music.jellyfin,
+              onTap: () => music.jumpTo(next + i),
+            ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({
+    super.key,
+    required this.track,
+    required this.jf,
+    required this.onTap,
+    this.playing = false,
+    this.paused = false,
+    this.accent,
+  });
+  final MediaItem track;
+  final Jellyfin? jf;
+  final VoidCallback onTap;
+  final bool playing, paused;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final cover = track.cover;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        height: 60,
+        margin: const EdgeInsets.symmetric(horizontal: 24),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.borderHairline)),
+        ),
+        child: Row(
+          spacing: 12,
+          children: [
+            SizedBox(
+              width: 26,
+              child: playing
+                  ? MusicEqualiser(
+                      moving: !paused,
+                      color: accent ?? c.accentSage,
+                    )
+                  : null,
+            ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: SizedBox.square(
+                dimension: 40,
+                child: ColoredBox(
+                  color: c.surfaceGlass,
+                  child: cover == null || jf == null
+                      ? null
+                      : HonuImage(
+                          url: jf!.imageUrl(cover, maxWidth: 120),
+                          headers: jf!.headers,
+                          width: 120,
+                          blurHash: track.artBlurHash,
+                        ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    track.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        (playing
+                                ? HonuPhoneText.bodyMedium
+                                : HonuPhoneText.body)
+                            .copyWith(color: c.textPrimary),
+                  ),
+                  if (track.artist != null)
+                    Text(
+                      HonuText.label(track.artist!),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: HonuPhoneText.label.copyWith(
+                        color: c.textTertiary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Text(
+              _time(track.runtime),
+              style: HonuPhoneText.label.copyWith(color: c.textTertiary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The lyrics where the queue was: the line being sung brighter and
+/// bigger, kept in view (synced lyrics); otherwise all alike.
+class _Lyrics extends StatefulWidget {
+  const _Lyrics({required this.lines, required this.position});
+  final List<({Duration? at, String text})> lines;
+  final Duration position;
+
+  @override
+  State<_Lyrics> createState() => _LyricsState();
+}
+
+class _LyricsState extends State<_Lyrics> {
+  final _keys = <int, GlobalKey>{};
+  int _shown = -1;
+
+  int get _current {
+    var i = -1;
+    for (final (j, l) in widget.lines.indexed) {
+      if (l.at == null) return -1;
+      if (l.at! <= widget.position) i = j;
+    }
+    return i;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    if (widget.lines.isEmpty) {
+      return Center(
+        child: Text(
+          'No lyrics for this song',
+          style: HonuPhoneText.body.copyWith(color: c.textTertiary),
+        ),
+      );
+    }
+    final now = _current;
+    if (now != _shown && now >= 0) {
+      _shown = now;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _keys[now]?.currentContext;
+        if (ctx != null && ctx.mounted) {
+          Scrollable.ensureVisible(
+            ctx,
+            alignment: 0.4,
+            duration: const Duration(milliseconds: 400),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+      itemCount: widget.lines.length,
+      itemBuilder: (_, i) {
+        final on = i == now;
+        final text = widget.lines[i].text;
+        return Padding(
+          key: _keys.putIfAbsent(i, GlobalKey.new),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 300),
+            style: HonuPhoneText.body.copyWith(
+              fontSize: on ? 22 : 18,
+              color: on || now < 0 ? c.textPrimary : c.textTertiary,
+            ),
+            child: Text(text.isEmpty ? '♪' : text),
+          ),
+        );
+      },
     );
   }
 }

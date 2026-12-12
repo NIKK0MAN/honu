@@ -1204,7 +1204,7 @@ class _TrackRow extends StatelessWidget {
                 SizedBox(
                   width: 30,
                   child: playing
-                      ? _Equaliser(
+                      ? MusicEqualiser(
                           moving: !paused,
                           color: focused ? c.focusOn : accent ?? c.accentSage,
                         )
@@ -1262,16 +1262,16 @@ class _TrackRow extends StatelessWidget {
 
 /// The "playing" mark on a song: a ring of short bars that pulse like a
 /// level meter (round, to match the pod's circle); still while paused.
-class _Equaliser extends StatefulWidget {
-  const _Equaliser({required this.moving, required this.color});
+class MusicEqualiser extends StatefulWidget {
+  const MusicEqualiser({super.key, required this.moving, required this.color});
   final bool moving;
   final Color color;
 
   @override
-  State<_Equaliser> createState() => _EqualiserState();
+  State<MusicEqualiser> createState() => _MusicEqualiserState();
 }
 
-class _EqualiserState extends State<_Equaliser>
+class _MusicEqualiserState extends State<MusicEqualiser>
     with SingleTickerProviderStateMixin {
   late final _beat = AnimationController(
     vsync: this,
@@ -1285,7 +1285,7 @@ class _EqualiserState extends State<_Equaliser>
   }
 
   @override
-  void didUpdateWidget(_Equaliser old) {
+  void didUpdateWidget(MusicEqualiser old) {
     super.didUpdateWidget(old);
     _sync();
   }

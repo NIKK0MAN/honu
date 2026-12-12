@@ -32,6 +32,8 @@ enum HonuIcons {
   grip,
   door,
   shuffle,
+  repeat,
+  repeatOne,
   type,
   wifiOff,
   film,
@@ -155,6 +157,20 @@ const _paths = <HonuIcons, List<String>>{
     'M9 21H5C4.46957 21 3.96086 20.7893 3.58579 20.4142C3.21071 20.0391 3 19.5304 3 19V5C3 4.46957 3.21071 3.96086 3.58579 3.58579C3.96086 3.21071 4.46957 3 5 3H9',
     'M16 17L21 12L16 7',
     'M21 12H9',
+  ],
+  // Repeat (now playing): a loop of two arrows; repeat one adds a 1.
+  HonuIcons.repeat: [
+    'M3 11V9C3 7.34315 4.34315 6 6 6H20',
+    'M17 3L20 6L17 9',
+    'M21 13V15C21 16.6569 19.6569 18 18 18H4',
+    'M7 21L4 18L7 15',
+  ],
+  HonuIcons.repeatOne: [
+    'M3 11V9C3 7.34315 4.34315 6 6 6H20',
+    'M17 3L20 6L17 9',
+    'M21 13V15C21 16.6569 19.6569 18 18 18H4',
+    'M7 21L4 18L7 15',
+    'M11 10.5L12 10V14',
   ],
   HonuIcons.shuffle: [
     'M18 14L22 18L18 22',

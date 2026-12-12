@@ -35,10 +35,14 @@ class PhonePlastic extends StatelessWidget {
     required this.size,
     this.child,
     this.blur = true,
+    this.base,
   });
   final Size size;
   final Widget? child;
   final bool blur;
+
+  /// The plastic's colour; Glass A's frosted base if null.
+  final Color? base;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -47,7 +51,7 @@ class PhonePlastic extends StatelessWidget {
       PhoneHalf(
         size: size,
         child: PlasticPill(
-          base: context.colors.surfaceFloat,
+          base: base ?? context.colors.surfaceFloat,
           blur: blur,
           child: const SizedBox.expand(),
         ),
