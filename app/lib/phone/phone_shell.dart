@@ -13,6 +13,7 @@ import '../core/playback/remote_music.dart';
 import '../features/onboarding/services.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import '../features/social/social.dart';
 import 'phone_home.dart';
 import 'phone_library.dart';
 import 'phone_mini_player.dart';
@@ -37,6 +38,8 @@ class _PhoneShellState extends State<PhoneShell> {
   /// Your other devices can hand music to this phone or control it, and
   /// it sees theirs (Playing on), as the TV's Home does.
   late final _live = JellyfinLive(widget.jellyfin);
+  // Friends and your status (Home's avatars, Playing on's invites).
+  late final _social = Social(widget.jellyfin);
 
   /// The music on another of your devices, shown and controlled when
   /// nothing plays here (made when first needed).
@@ -73,11 +76,13 @@ class _PhoneShellState extends State<PhoneShell> {
         .where((c) => remoteCommands.contains(c.type))
         .listen((c) => applyRemote(music, widget.jellyfin, c));
     jams.attach(widget.jellyfin, music); // MU-8
+    _social.start();
   }
 
   @override
   void dispose() {
     _live.close();
+    _social.dispose();
     devices.detach();
     jams.detach();
     _remoteMusic?.dispose();

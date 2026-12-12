@@ -12,7 +12,7 @@ import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_details.dart';
 import 'phone_search.dart';
-import 'phone_downloads.dart';
+import 'phone_avatars.dart';
 import 'phone_ui.dart';
 
 class PhoneHome extends StatefulWidget {
@@ -183,15 +183,12 @@ class _PhoneHomeState extends State<PhoneHome> {
           ),
           // Search (Figma M01): top left, under the status bar.
           Positioned(left: 24, top: top + 8, child: _search()),
-          // Downloads: top right, across from search.
+          // Friends and you (Figma M01): top right, across from search;
+          // yours opens your status and Downloads.
           Positioned(
             right: 24,
             top: top + 8,
-            child: PhoneIconButton(
-              icon: HonuIcons.download,
-              semanticLabel: 'Downloads',
-              onPressed: () => openPhoneDownloads(context, _jf),
-            ),
+            child: PhoneAvatars(jellyfin: _jf),
           ),
           Positioned(
             left: 24,

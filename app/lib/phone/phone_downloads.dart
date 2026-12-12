@@ -276,8 +276,33 @@ class _Row extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      // Held: its menu, as everywhere (Figma M02c).
+      onLongPress: () => showPhoneRows(
+        context,
+        eyebrow: arriving ? 'Downloading' : line,
+        title: title,
+        rows: [
+          if (!arriving)
+            (
+              item.isBook
+                  ? 'Read'
+                  : items.length > 1 && item.isEpisode
+                  ? 'Open'
+                  : 'Play',
+              onTap,
+            ),
+          (
+            arriving ? 'Stop downloading' : 'Delete from this phone',
+            () {
+              for (final x in items) {
+                downloads.remove(x.item.id);
+              }
+            },
+          ),
+        ],
+      ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
         child: Row(
           spacing: 12,
           children: [
@@ -327,28 +352,6 @@ class _Row extends StatelessWidget {
                       ),
                     ),
                 ],
-              ),
-            ),
-            Semantics(
-              button: true,
-              label: arriving ? 'Stop downloading' : 'Delete from this phone',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  for (final x in items) {
-                    downloads.remove(x.item.id);
-                  }
-                },
-                child: SizedBox.square(
-                  dimension: 44,
-                  child: Center(
-                    child: HonuIcon(
-                      arriving ? HonuIcons.stop : HonuIcons.del,
-                      size: 20,
-                      color: c.textSecondary,
-                    ),
-                  ),
-                ),
               ),
             ),
           ],
