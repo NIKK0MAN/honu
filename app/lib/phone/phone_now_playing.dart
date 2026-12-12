@@ -263,6 +263,10 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           size: wheel,
                           base: base,
                           accent: artAccent(context, tint),
+                          // The tray covers the seek ring where it grows out.
+                          cover: t > 0
+                              ? shape.shift(Offset(-(w - wheel) / 2, -wheelTop))
+                              : null,
                           progress: total == Duration.zero
                               ? 0
                               : at.inMilliseconds / total.inMilliseconds,
@@ -314,7 +318,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         left: 0,
                         right: 0,
                         top: top + 8,
-                        bottom: box.maxHeight - (centre.dy - ringR * 1.2 - 26),
+                        bottom: box.maxHeight - (centre.dy - ringR * 1.32 - 26),
                         child: IgnorePointer(
                           ignoring: _menu == _Menu.closed,
                           child: Opacity(
@@ -378,8 +382,8 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         ),
                       ])
                         Positioned(
-                          left: centre.dx + ringR * 1.2 * math.sin(angle) - 22,
-                          top: centre.dy - ringR * 1.2 * math.cos(angle) - 22,
+                          left: centre.dx + ringR * 1.32 * math.sin(angle) - 22,
+                          top: centre.dy - ringR * 1.32 * math.cos(angle) - 22,
                           child: IgnorePointer(
                             ignoring: _menu == _Menu.closed,
                             child: Opacity(
@@ -575,7 +579,9 @@ class _ClickWheel extends StatefulWidget {
     required this.onPlayPause,
     required this.onScrub,
     required this.onScrubEnd,
+    this.cover,
   });
+  final Path? cover;
   final double size;
   final Color base;
   final Color accent; // the art's, as the desktop queue's equaliser
@@ -641,6 +647,7 @@ class _ClickWheelState extends State<_ClickWheel> {
                   base: widget.base,
                   progress: widget.progress.clamp(0.0, 1.0),
                   sage: widget.accent,
+                  cover: widget.cover,
                 ),
               ),
             ),
@@ -679,10 +686,12 @@ class _WheelPainter extends CustomPainter {
     required this.base,
     required this.progress,
     required this.sage,
+    this.cover,
   });
   final Color base;
   final double progress;
   final Color sage;
+  final Path? cover; // the tray's shape: no seek ring under it
 
   // Figma's wheel (M07, "Click wheel"), sizes Figma's (310 with the
   // socket) scaled: the raised ridge, the sunken hole and the progress. The
@@ -740,6 +749,16 @@ class _WheelPainter extends CustomPainter {
     // channel between the ring and its socket, sunk (shaded from above)
     // and glowing in the art's colour.
     if (progress > 0) {
+      canvas.save();
+      if (cover case final cover?) {
+        canvas.clipPath(
+          Path.combine(
+            PathOperation.difference,
+            Path()..addRect(Offset.zero & size),
+            cover,
+          ),
+        );
+      }
       final socketR = 155 * s;
       final mid = (ringR + socketR) / 2, width = socketR - ringR;
       final sweep = progress * 2 * math.pi;
@@ -748,7 +767,7 @@ class _WheelPainter extends CustomPainter {
         ..color = c
         ..style = PaintingStyle.stroke
         ..strokeWidth = width
-        ..strokeCap = StrokeCap.round;
+        ..strokeCap = StrokeCap.butt;
       canvas.drawArc(
         rect,
         -math.pi / 2,
@@ -764,12 +783,16 @@ class _WheelPainter extends CustomPainter {
         band(sage.withValues(alpha: 0.95)),
       );
       inner(donut(o, socketR, ringR), 2, 3, _black.withValues(alpha: 0.45));
+      canvas.restore();
     }
   }
 
   @override
   bool shouldRepaint(_WheelPainter old) =>
-      old.base != base || old.progress != progress || old.sage != sage;
+      old.base != base ||
+      old.progress != progress ||
+      old.sage != sage ||
+      old.cover != cover;
 }
 
 /// The tray's contents: the tabs, then the queue or the lyrics.
