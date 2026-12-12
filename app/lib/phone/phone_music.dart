@@ -3,12 +3,14 @@
 // (with the Sort chip) comes later.
 import 'package:material_ui/material_ui.dart';
 
+import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../features/onboarding/services.dart';
 import 'phone_now_playing.dart';
+import 'phone_playing_on.dart' show showPhoneRows;
 import 'phone_search.dart';
 import 'phone_ui.dart';
 
@@ -66,6 +68,25 @@ class _PhoneMusicState extends State<PhoneMusic> {
       // Nothing plays; the shelf stays as it was.
     }
   }
+
+  /// Holding an album or playlist: download it to this phone.
+  void _hold(MediaItem item) => showPhoneRows(
+    context,
+    eyebrow: item.name,
+    title: item.isAlbum ? 'Album' : 'Playlist',
+    rows: [
+      (
+        'Download to this phone',
+        () async {
+          try {
+            downloads.add(widget.jellyfin, await widget.jellyfin.tracks(item));
+          } on JellyfinException {
+            // Offline: nothing to save.
+          }
+        },
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -130,6 +151,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => _play(item),
+                      onLongPress: () => _hold(item),
                       child: SizedBox(
                         width: 112,
                         child: Column(

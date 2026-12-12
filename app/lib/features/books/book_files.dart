@@ -3,6 +3,7 @@
 // (in ~/Books).
 import 'dart:io';
 
+import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/home_dir.dart';
 
@@ -14,6 +15,7 @@ String _ext(MediaItem book) => (book.bookFormat ?? 'epub').toLowerCase();
 
 /// The book's file for reading: downloaded once, then from the cache.
 Future<File> bookFile(Jellyfin jf, MediaItem book) async {
+  if (downloads.fileOf(book.id) case final saved?) return saved;
   final file = File('$_home/.cache/honu/books/${book.id}.${_ext(book)}');
   if (await file.exists()) return file;
   return jf.downloadTo(book.id, file);

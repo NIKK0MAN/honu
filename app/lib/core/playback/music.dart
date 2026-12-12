@@ -6,10 +6,12 @@ import 'sound_only.dart';
 import 'volume.dart';
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import '../downloads.dart';
 import '../jellyfin/jellyfin_client.dart';
 import '../log.dart';
 
@@ -238,7 +240,7 @@ class MusicPlayer extends ChangeNotifier {
     final jf = _jf, i = _following;
     if (jf == null || i == null || _ready != null) return;
     final track = _queue[i];
-    final next = _song(Uri.parse(jf.audioUrl(track)), httpHeaders: jf.headers);
+    final next = _song(_songUri(jf, track), httpHeaders: jf.headers);
     _ready = next;
     _readyTrack = track;
     next.initialize().catchError((Object _) {
@@ -262,8 +264,7 @@ class MusicPlayer extends ChangeNotifier {
     if (reuse == null) _dropReady();
     _ready = null;
     _readyTrack = null;
-    final player =
-        reuse ?? _song(Uri.parse(jf.audioUrl(track)), httpHeaders: jf.headers);
+    final player = reuse ?? _song(_songUri(jf, track), httpHeaders: jf.headers);
     _player = player;
     unawaited(old?.dispose()); // closing the last song never holds up the next
     try {
@@ -461,4 +462,13 @@ VideoPlayerController _song(
   Map<String, String> httpHeaders = const {},
 }) => soundOnlyMusic
     ? SoundOnlyController(uri, httpHeaders: httpHeaders)
+    : uri.isScheme('file')
+    ? VideoPlayerController.file(File(uri.toFilePath()))
     : VideoPlayerController.networkUrl(uri, httpHeaders: httpHeaders);
+
+/// A song's saved copy on this device, else the server's file.
+Uri _songUri(Jellyfin jf, MediaItem track) =>
+    switch (downloads.fileOf(track.id)) {
+      final f? => Uri.file(f.path),
+      null => Uri.parse(jf.audioUrl(track)),
+    };
