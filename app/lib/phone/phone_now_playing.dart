@@ -228,6 +228,31 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           ],
                         ),
                       ),
+                      // The seek ring's part under the tray, beneath its
+                      // blur and plastic as the art is.
+                      if (t > 0)
+                        Positioned(
+                          left: (w - wheel) / 2,
+                          top: wheelTop,
+                          width: wheel,
+                          height: wheel,
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              painter: _WheelPainter(
+                                base: base,
+                                progress: total == Duration.zero
+                                    ? 0
+                                    : (at.inMilliseconds / total.inMilliseconds)
+                                          .clamp(0.0, 1.0),
+                                sage: artAccent(context, tint),
+                                cover: shape.shift(
+                                  Offset(-(w - wheel) / 2, -wheelTop),
+                                ),
+                                underTray: true,
+                              ),
+                            ),
+                          ),
+                        ),
                       if (t > 0)
                         Positioned.fill(
                           child: IgnorePointer(
@@ -318,7 +343,12 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         left: 0,
                         right: 0,
                         top: top + 8,
-                        bottom: box.maxHeight - (centre.dy - ringR * 1.32 - 26),
+                        // The buttons' gap to the seek ring's outer edge, the same above
+                        // them to the queue.
+                        bottom:
+                            box.maxHeight -
+                            (centre.dy -
+                                (2 * ringR * 1.26 - ringR * 155 / 148)),
                         child: IgnorePointer(
                           ignoring: _menu == _Menu.closed,
                           child: Opacity(
@@ -382,8 +412,8 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         ),
                       ])
                         Positioned(
-                          left: centre.dx + ringR * 1.32 * math.sin(angle) - 22,
-                          top: centre.dy - ringR * 1.32 * math.cos(angle) - 22,
+                          left: centre.dx + ringR * 1.26 * math.sin(angle) - 22,
+                          top: centre.dy - ringR * 1.26 * math.cos(angle) - 22,
                           child: IgnorePointer(
                             ignoring: _menu == _Menu.closed,
                             child: Opacity(
@@ -687,11 +717,15 @@ class _WheelPainter extends CustomPainter {
     required this.progress,
     required this.sage,
     this.cover,
+    this.underTray = false,
   });
   final Color base;
   final double progress;
   final Color sage;
   final Path? cover; // the tray's shape: no seek ring under it
+
+  /// Only the seek ring's part under [cover] (drawn beneath the tray).
+  final bool underTray;
 
   // Figma's wheel (M07, "Click wheel"), sizes Figma's (310 with the
   // socket) scaled: the raised ridge, the sunken hole and the progress. The
@@ -699,6 +733,10 @@ class _WheelPainter extends CustomPainter {
   // into the menu.
   @override
   void paint(Canvas canvas, Size size) {
+    if (underTray) {
+      canvas.clipPath(cover!);
+      return _seek(canvas, size);
+    }
     final s = size.width / 310;
     final o = size.center(Offset.zero);
     final ringR = 148 * s;
@@ -745,48 +783,50 @@ class _WheelPainter extends CustomPainter {
     canvas.drawPath(hole, Paint()..color = _black.withValues(alpha: 0.06));
     inner(hole, 4, 10, _black.withValues(alpha: 0.35));
 
-    // The song's progress (Figma "Seek 4 · Sunken channel"): in the
-    // channel between the ring and its socket, sunk (shaded from above)
-    // and glowing in the art's colour.
-    if (progress > 0) {
-      final socketR = 155 * s;
-      final mid = (ringR + socketR) / 2;
-      final band = Paint()
+    // The seek ring, but not under the tray (drawn beneath it instead).
+    canvas.save();
+    if (cover case final cover?) {
+      canvas.clipPath(
+        Path.combine(
+          PathOperation.difference,
+          Path()..addRect(Offset.zero & size),
+          cover,
+        ),
+      );
+    }
+    _seek(canvas, size);
+    canvas.restore();
+  }
+
+  // The song's progress (Figma "Seek 4 · Sunken channel"): in the channel
+  // between the ring and its socket, sunk (shaded from above), in the art's
+  // colour.
+  void _seek(Canvas canvas, Size size) {
+    if (progress <= 0) return;
+    final s = size.width / 310;
+    final o = size.center(Offset.zero);
+    final ringR = 148 * s, socketR = 155 * s;
+    canvas.drawArc(
+      Rect.fromCircle(center: o, radius: (ringR + socketR) / 2),
+      -math.pi / 2,
+      progress * 2 * math.pi,
+      false,
+      Paint()
         ..color = sage.withValues(alpha: 0.95)
         ..style = PaintingStyle.stroke
         ..strokeWidth = socketR - ringR
-        ..strokeCap = StrokeCap.butt;
-      void draw() {
-        canvas.drawArc(
-          Rect.fromCircle(center: o, radius: mid),
-          -math.pi / 2,
-          progress * 2 * math.pi,
-          false,
-          band,
-        );
-        inner(donut(o, socketR, ringR), 2, 3, _black.withValues(alpha: 0.45));
-      }
-
-      final all = Path()..addRect(Offset.zero & size);
-      canvas.save();
-      if (cover case final cover?) {
-        canvas.clipPath(Path.combine(PathOperation.difference, all, cover));
-      }
-      draw();
-      canvas.restore();
-      // Under the tray it still shows, dimmed, as through its plastic.
-      if (cover case final cover?) {
-        canvas.save();
-        canvas.clipPath(cover);
-        canvas.saveLayer(
-          Offset.zero & size,
-          Paint()..color = _black.withValues(alpha: 0.4),
-        );
-        draw();
-        canvas.restore();
-        canvas.restore();
-      }
-    }
+        ..strokeCap = StrokeCap.butt,
+    );
+    _Plastic(canvas, s).inner(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addOval(Rect.fromCircle(center: o, radius: socketR)),
+        Path()..addOval(Rect.fromCircle(center: o, radius: ringR)),
+      ),
+      2,
+      3,
+      _black.withValues(alpha: 0.45),
+    );
   }
 
   @override
@@ -794,7 +834,8 @@ class _WheelPainter extends CustomPainter {
       old.base != base ||
       old.progress != progress ||
       old.sage != sage ||
-      old.cover != cover;
+      old.cover != cover ||
+      old.underTray != underTray;
 }
 
 /// The tray's contents: the tabs, then the queue or the lyrics.
