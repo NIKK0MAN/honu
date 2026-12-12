@@ -7,12 +7,16 @@ import 'package:material_ui/material_ui.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/home/home_page.dart' show itemMeta;
 import '../ui/blurhash.dart';
+import '../ui/layout.dart' show podSize;
 import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_details.dart';
 import 'phone_search.dart';
-import 'phone_avatars.dart';
+import '../features/settings/settings_page.dart';
+import '../features/social/presence.dart';
+import '../features/social/social.dart';
+import 'phone_downloads.dart';
 import 'phone_ui.dart';
 
 class PhoneHome extends StatefulWidget {
@@ -31,6 +35,23 @@ class _PhoneHomeState extends State<PhoneHome> {
   int _heroIndex = 0;
   List<_Row> _rows = [];
   bool _loaded = false;
+
+  /// Your status pod (or a friend's) is open: the page under it waits.
+  bool _pod = false;
+  final _presence = GlobalKey<PresenceState>();
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // The desktop's top right (avatar beads, status pod) on its 1920 canvas,
+  // scaled so the pod spans the phone between its margins.
+  static const _box = Size(1920, 300);
+  double _scale(BuildContext context) =>
+      (MediaQuery.sizeOf(context).width - 48) / podSize.width;
   bool _failed = false;
 
   @override
@@ -100,44 +121,110 @@ class _PhoneHomeState extends State<PhoneHome> {
       );
     }
     if (!_loaded) return const SizedBox.expand();
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 200),
-        children: [
-          if (_hero.isNotEmpty)
-            _heroView(c)
-          else
-            // No hero: Search alone at the top.
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                MediaQuery.paddingOf(context).top + 8,
-                0,
-                12,
-              ),
-              child: Align(alignment: Alignment.centerLeft, child: _search()),
-            ),
-          for (final row in _rows) ...[
-            PhoneHeading(row.title),
-            SizedBox(
-              height: row.wide ? 160 : 210,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                itemCount: row.items.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (_, i) => GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => openPhoneItem(context, _jf, row.items[i]),
-                  child: row.wide
-                      ? _WideCard(jellyfin: _jf, item: row.items[i])
-                      : _PosterCard(jellyfin: _jf, item: row.items[i]),
+    final s = _scale(context);
+    return Stack(
+      children: [
+        RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            controller: _scroll,
+            physics: _pod ? const NeverScrollableScrollPhysics() : null,
+            padding: const EdgeInsets.only(bottom: 200),
+            children: [
+              if (_hero.isNotEmpty)
+                _heroView(c)
+              else
+                // No hero: Search alone at the top.
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    24,
+                    MediaQuery.paddingOf(context).top + 8,
+                    0,
+                    12,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _search(),
+                  ),
                 ),
+              for (final row in _rows) ...[
+                PhoneHeading(row.title),
+                SizedBox(
+                  height: row.wide ? 160 : 210,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    itemCount: row.items.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 12),
+                    itemBuilder: (_, i) => GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => openPhoneItem(context, _jf, row.items[i]),
+                      child: row.wide
+                          ? _WideCard(jellyfin: _jf, item: row.items[i])
+                          : _PosterCard(jellyfin: _jf, item: row.items[i]),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        // A tap below the open pod closes it (Presence handles the rest
+        // of its own box).
+        if (_pod)
+          Positioned.fill(
+            top:
+                MediaQuery.paddingOf(context).top -
+                26 +
+                _box.height * s -
+                _scroll.offset,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _presence.currentState?.back(),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Friends and you, top right (Figma M01): the desktop's beads and
+  /// status pod (M01b), with its animations, scaled to the phone. Your
+  /// avatar's centre lines up with Search's.
+  Widget _presenceBox(Social social, double top) {
+    final s = _scale(context);
+    final width = MediaQuery.sizeOf(context).width;
+    return Positioned(
+      left: width - 24 - 1824 * s,
+      top: top + 8 + phoneControl / 2 - 95 * s,
+      width: _box.width * s,
+      height: _box.height * s,
+      child: FittedBox(
+        fit: BoxFit.fill,
+        child: SizedBox.fromSize(
+          size: _box,
+          child: Presence(
+            key: _presence,
+            social: social,
+            onPodChanged: (open) => setState(() => _pod = open),
+            onDownloads: () => openPhoneDownloads(context, _jf),
+            onSettings: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SettingsPage(jellyfin: _jf),
               ),
             ),
-          ],
-        ],
+            // shortcut: no profile page on the phone yet; add one with
+            // the phone's friends step.
+            onProfile: (_) {},
+            onOpen: (id) async {
+              try {
+                final item = await _jf.item(id);
+                if (mounted) openPhoneItem(context, _jf, item);
+              } on JellyfinException {
+                // Gone or not yours to see: nothing to open.
+              }
+            },
+          ),
+        ),
       ),
     );
   }
@@ -181,15 +268,18 @@ class _PhoneHomeState extends State<PhoneHome> {
               ),
             ),
           ),
-          // Search (Figma M01): top left, under the status bar.
-          Positioned(left: 24, top: top + 8, child: _search()),
-          // Friends and you (Figma M01): top right, across from search;
-          // yours opens your status and Downloads.
+          // Search (Figma M01): top left, under the status bar; the
+          // status pod covers it (M01b).
           Positioned(
-            right: 24,
+            left: 24,
             top: top + 8,
-            child: PhoneAvatars(jellyfin: _jf),
+            child: AnimatedOpacity(
+              opacity: _pod ? 0 : 1,
+              duration: const Duration(milliseconds: 150),
+              child: _search(),
+            ),
           ),
+          if (Social.current case final social?) _presenceBox(social, top),
           Positioned(
             left: 24,
             right: 24,

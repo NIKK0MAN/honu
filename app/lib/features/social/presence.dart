@@ -81,9 +81,17 @@ class Presence extends StatefulWidget {
     required this.onSettings,
     required this.onOpen,
     required this.onProfile,
+    this.onDownloads,
+    this.onPodChanged,
   });
 
   final Social social;
+
+  /// The status pod's Downloads button (Figma M01b, phone); none if null.
+  final VoidCallback? onDownloads;
+
+  /// A pod opened (true) or closed: the phone dims the page under it.
+  final ValueChanged<bool>? onPodChanged;
 
   /// A friend's avatar pressed in their pod: their profile (user id). The
   /// pod is still open on return.
@@ -278,8 +286,10 @@ class PresenceState extends State<Presence> {
 
   void _openPod(String id) {
     setState(() => _open = id);
+    widget.onPodChanged?.call(true);
     _comeForward(id, () {
-      if (id == _meId) {
+      // No focus to show on a touch screen (phone).
+      if (id == _meId && !phoneLayout) {
         // Settings first (at the pill's right end).
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _statusNodes.last.requestFocus();
@@ -293,12 +303,15 @@ class PresenceState extends State<Presence> {
 
   void _close() {
     final was = _open;
+    widget.onPodChanged?.call(false);
     _step?.cancel();
     // Focus back to the avatar before the pill's buttons stop taking it:
     // in between it would fall to the nav bar (its pill flashed).
     // Only while Home is showing: a friend leaving while you're on their
     // profile mustn't pull focus to the page underneath.
-    if (_showing) (was == _meId ? _me : _friendNodes[was])?.requestFocus();
+    if (_showing && !phoneLayout) {
+      (was == _meId ? _me : _friendNodes[was])?.requestFocus();
+    }
     _goBack(() => _open = null);
   }
 
@@ -476,6 +489,7 @@ class PresenceState extends State<Presence> {
                               nodes: _statusNodes,
                               // The pod stays open (Back closes it).
                               onPick: _social.setStatus,
+                              onDownloads: widget.onDownloads,
                               onSettings: () async {
                                 await widget.onSettings();
                                 // Back from Settings: still open, there.
@@ -1022,9 +1036,11 @@ class _StatusButtons extends StatelessWidget {
     required this.nodes,
     required this.onPick,
     required this.onSettings,
+    this.onDownloads,
   });
 
   final HonuStatus mine;
+  final VoidCallback? onDownloads;
 
   /// One per status, then Settings.
   final List<FocusNode> nodes;
@@ -1076,6 +1092,12 @@ class _StatusButtons extends StatelessWidget {
             ),
           ),
         const Spacer(),
+        if (onDownloads case final open?)
+          PodButton(
+            icon: HonuIcons.download,
+            semanticLabel: 'Downloads',
+            onPressed: open,
+          ),
         PodButton(
           icon: HonuIcons.settings,
           semanticLabel: 'Settings',
