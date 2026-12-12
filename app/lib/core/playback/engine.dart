@@ -13,10 +13,13 @@ import '../log.dart';
 void setUpFvp({bool hardwareDecoding = true}) {
   fvp.registerWith(
     options: {
-      'platforms': ['linux', 'windows', 'macos'],
+      // Phones too: Apple's own player can't open MKV and most of a library.
+      'platforms': ['linux', 'windows', 'macos', 'ios', 'android'],
       // VAAPI is Linux's: asked for on Windows it crashed the first frame.
       'video.decoders': [
         if (hardwareDecoding && Platform.isLinux) 'VAAPI',
+        if (Platform.isIOS) 'VT',
+        if (Platform.isAndroid) 'AMediaCodec',
         'FFmpeg',
       ],
     },
