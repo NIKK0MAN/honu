@@ -35,7 +35,8 @@ List<int> _epub() {
   );
   add(
     'OEBPS/text/two.xhtml',
-    '<html><body><h1>Salt</h1><p>Second.</p></body></html>',
+    // XHTML's self-closed title (it swallowed the chapter once).
+    '<html><head><title/></head><body><h1>Salt</h1><p>Second.</p></body></html>',
   );
   return ZipEncoder().encode(a);
 }
@@ -49,5 +50,6 @@ void main() {
       (heading: 0, text: 'The river was lower.'),
       (heading: 0, text: 'Seven arches.'),
     ]);
+    expect(chapters.last.blocks.last, (heading: 0, text: 'Second.'));
   });
 }

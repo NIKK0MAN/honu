@@ -26,6 +26,8 @@ import '../../ui/pod_menu.dart';
 import '../../ui/sheet.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
+import '../../phone/phone_sort_sheet.dart';
+import '../../phone/phone_ui.dart';
 import '../onboarding/services.dart';
 import 'book_files.dart';
 import '../social/social.dart';
@@ -181,6 +183,9 @@ class _ReaderPageState extends State<ReaderPage>
   PdfDocument? _pdf;
   List<({String title, int page})> _outline = const [];
 
+  /// Pages turned at once: two (a spread), or one on a phone.
+  int get _step => phoneLayout ? 1 : 2;
+
   int get _pageCount => _isPdf ? (_chapters?.length ?? 0) : _laid.length;
 
   /// The chapter a page belongs to (a PDF's pages are its chapters).
@@ -197,7 +202,9 @@ class _ReaderPageState extends State<ReaderPage>
   /// The page that says where you are: the left one, unless a new chapter
   /// starts on the right.
   int get _anchor =>
-      _left + 1 < _pageCount && _chapterOf(_left + 1) != _chapterOf(_left)
+      !phoneLayout &&
+          _left + 1 < _pageCount &&
+          _chapterOf(_left + 1) != _chapterOf(_left)
       ? _left + 1
       : _left;
 
@@ -213,7 +220,7 @@ class _ReaderPageState extends State<ReaderPage>
   /// How much of the book is behind you, counting both pages showing.
   double get _done => _pageCount == 0
       ? 0
-      : (math.min(_left + 2, _pageCount) / _pageCount).clamp(0.0, 1.0);
+      : (math.min(_left + _step, _pageCount) / _pageCount).clamp(0.0, 1.0);
 
   void _savePlace() {
     if (_chapters == null || _pageCount == 0) return;
@@ -223,7 +230,7 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// The spread holding [page].
   void _show(int page, {bool animate = true}) {
-    final to = (page.clamp(0, math.max(0, _pageCount - 1)) ~/ 2) * 2;
+    final to = (page.clamp(0, math.max(0, _pageCount - 1)) ~/ _step) * _step;
     if (to == _left) return;
     if (animate) {
       setState(() {
@@ -242,7 +249,7 @@ class _ReaderPageState extends State<ReaderPage>
     _hide?.cancel();
     if (!_podShown) setState(() => _podShown = true);
     _hide = Timer(const Duration(seconds: 4), () {
-      if (mounted && _pageNode.hasFocus && !_menuOpen) {
+      if (mounted && (phoneLayout || _pageNode.hasFocus) && !_menuOpen) {
         setState(() => _podShown = false);
       }
     });
@@ -251,7 +258,7 @@ class _ReaderPageState extends State<ReaderPage>
   /// The previous or next spread.
   void _turnPage(int way) {
     _wake();
-    _show(_left + way * 2);
+    _show(_left + way * _step);
   }
 
   /// The previous or next chapter (the bumpers): its first page. Back from
@@ -266,9 +273,31 @@ class _ReaderPageState extends State<ReaderPage>
     if (to >= 0 && to < chapters.length) _show(_firstOf(to));
   }
 
+  /// The contents: a PDF's bookmarks, otherwise every chapter (or page).
+  List<({String title, int page})> get _entries => _outline.isNotEmpty
+      ? _outline
+      : [for (final (i, c) in _chapters!.indexed) (title: c.title, page: i)];
+
   void _contents() {
     final chapters = _chapters;
     if (chapters == null) return;
+    if (phoneLayout) {
+      _phoneSheet(
+        'Contents',
+        (sheet) => [
+          for (final (i, entry) in _entries.indexed)
+            PhoneSheetRow(
+              label: entry.title,
+              chosen: _here(i),
+              onTap: () {
+                Navigator.of(sheet).pop();
+                _show(_firstOf(entry.page), animate: false);
+              },
+            ),
+        ],
+      );
+      return;
+    }
     showHonuSheet<void>(
       context,
       Builder(
@@ -439,27 +468,34 @@ class _ReaderPageState extends State<ReaderPage>
   void _layOut(
     ({TextStyle body, TextStyle heading, TextStyle label}) styles,
     TextScaler scaler,
-    double textHeight,
-  ) {
+    double textHeight, [
+    double width = _textWidth,
+  ]) {
     final chapters = _chapters;
     if (chapters == null || _isPdf) {
       if (_goTo case final go?) {
-        _left = (go.chapter ~/ 2) * 2;
+        _left = (go.chapter ~/ _step) * _step;
         _goTo = null;
       }
       return;
     }
-    final key = (styles.body.fontSize, styles.body.height, scaler, textHeight);
+    final key = (
+      styles.body.fontSize,
+      styles.body.height,
+      scaler,
+      textHeight,
+      width,
+    );
     if (key == _laidFor) return;
     final keep = _goTo ?? (_laid.isEmpty ? null : _place);
-    _laid = _paginate(chapters, styles, scaler, textHeight);
+    _laid = _paginate(chapters, styles, scaler, textHeight, width);
     _laidFor = key;
     _goTo = null;
     if (keep != null) {
       final first = _firstOf(keep.chapter);
       final count = _laid.where((p) => p.chapter == keep.chapter).length;
       final page = first + (keep.at * count).floor();
-      _left = (page.clamp(0, math.max(0, _laid.length - 1)) ~/ 2) * 2;
+      _left = (page.clamp(0, math.max(0, _laid.length - 1)) ~/ _step) * _step;
     }
   }
 
@@ -479,6 +515,7 @@ class _ReaderPageState extends State<ReaderPage>
         const Color(0xFF7D7A72),
       ),
     };
+    if (phoneLayout) return _phone(context, s, page, ink, soft);
     final chapters = _chapters;
     final styles = _styles(s, ink, soft);
     final scaler = MediaQuery.textScalerOf(context);
@@ -765,6 +802,327 @@ class _ReaderPageState extends State<ReaderPage>
       ),
     );
   }
+
+  /// A phone sheet up from the bottom (Figma M17's plastic), titled
+  /// [title], with [rows] (given the sheet's context, to close it).
+  void _phoneSheet(String title, List<Widget> Function(BuildContext) rows) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: context.colors.overlayDim,
+      builder: (sheet) => PhoneSheet(
+        eyebrow: widget.book.name,
+        title: title,
+        children: rows(sheet),
+      ),
+    );
+  }
+
+  /// The text settings on a phone: a sheet of chips for each.
+  void _phoneText(HonuSettings s) {
+    String pct(double v) => '${(v * 100).round()}%';
+    Widget group(String label, List<Widget> chips) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 20, bottom: 10),
+          child: Text(
+            HonuText.label(label),
+            style: HonuPhoneText.label.copyWith(
+              color: context.colors.textSecondary,
+            ),
+          ),
+        ),
+        Wrap(spacing: 8, runSpacing: 8, children: chips),
+      ],
+    );
+    _phoneSheet(
+      'Text',
+      (_) => [
+        ListenableBuilder(
+          listenable: s,
+          builder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // A PDF's pages fill the screen: only the page colour to pick.
+              if (!_isPdf) ...[
+                group('Text size', [
+                  for (final v in _sizes)
+                    PhoneChip(
+                      label: pct(v),
+                      lit: (s.readerScale - v).abs() < 0.01,
+                      onPressed: () => s.readerScale = v,
+                    ),
+                ]),
+                group('Line spacing', [
+                  for (final v in ReaderSpacing.values)
+                    PhoneChip(
+                      label: v.label,
+                      lit: s.readerSpacing == v,
+                      onPressed: () => s.readerSpacing = v,
+                    ),
+                ]),
+              ],
+              group('Page', [
+                for (final v in ReaderPaper.values)
+                  PhoneChip(
+                    label: v.label,
+                    lit: s.readerPaper == v,
+                    onPressed: () => s.readerPaper = v,
+                  ),
+              ]),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The reader on a phone (Figma M12): one page at a time, Back and the
+  /// chapter at the top, the pod at the bottom (contents, the page arrows,
+  /// your place, text settings). Tap or swipe the sides to turn; tap the
+  /// middle to show or hide Back and the pod.
+  Widget _phone(
+    BuildContext context,
+    HonuSettings? s,
+    Color page,
+    Color ink,
+    Color soft,
+  ) {
+    final c = context.colors;
+    final size = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context);
+    final chapters = _chapters;
+    final tint = blurHashColour(widget.book.artBlurHash);
+    final styles = (
+      body: HonuPhoneText.body.copyWith(
+        color: ink,
+        fontSize: 17 * (s?.readerScale ?? 1),
+        height: s?.readerSpacing.height ?? 1.6,
+      ),
+      heading: HonuPhoneText.title.copyWith(color: ink, fontSize: 24),
+      label: HonuPhoneText.label.copyWith(color: soft),
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    const side = 30.0;
+    final width = size.width - 2 * side;
+    final backTop = pad.top + 8;
+    final textTop = backTop + 40 + 24;
+    final podBottom = pad.bottom > 0 ? pad.bottom : 16.0;
+    final podWidth = size.width - 48;
+    final podTop = size.height - podBottom - podWidth * 150 / 660;
+    final textHeight = podTop - 24 - textTop;
+    _layOut(styles, scaler, textHeight, width);
+    final shown = _podShown;
+
+    Widget pageAt(int i) {
+      Widget? content;
+      if (chapters != null && i >= 0 && i < _pageCount) {
+        if (_pdf case final pdf?) {
+          final p = pdf.pages[i];
+          content = Padding(
+            padding: EdgeInsets.fromLTRB(
+              12,
+              textTop - 12,
+              12,
+              size.height - podTop + 12,
+            ),
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: p.width / p.height,
+                child: PdfPageView(
+                  document: pdf,
+                  pageNumber: i + 1,
+                  backgroundColor: const Color(0xFFFFFFFF),
+                ),
+              ),
+            ),
+          );
+        } else {
+          final laid = _laid[i];
+          content = Stack(
+            children: [
+              Positioned(
+                left: side,
+                top: textTop,
+                width: width,
+                height: textHeight,
+                child: _PageText(
+                  chapter: chapters[laid.chapter],
+                  number: laid.chapter + 1,
+                  slices: laid.slices,
+                  styles: styles,
+                  width: width,
+                ),
+              ),
+            ],
+          );
+        }
+      }
+      return SizedBox.expand(
+        child: ColoredBox(color: page, child: content),
+      );
+    }
+
+    // The running head: the chapter you're in (a PDF: the book).
+    final head = chapters == null || _pageCount == 0
+        ? ''
+        : _isPdf
+        ? widget.book.name
+        : switch ((
+            'Chapter ${_chapterOf(_left) + 1}',
+            chapters[_chapterOf(_left)].title,
+          )) {
+            // A book whose chapters are only numbered says it once.
+            (final n, final title) when title == n => n,
+            (final n, final title) => '$n · $title',
+          };
+
+    Widget fading(Widget child) => IgnorePointer(
+      ignoring: !shown,
+      child: AnimatedOpacity(
+        opacity: shown ? 1 : 0,
+        duration: const Duration(milliseconds: 400),
+        child: child,
+      ),
+    );
+
+    return Scaffold(
+      backgroundColor: page,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_problem case final problem?)
+            // The TV's message, at phone size.
+            PhoneHalf(
+              size: size,
+              child: HonuMessage(
+                icon: HonuIcons.book,
+                title: 'Can’t open this book',
+                body: problem,
+              ),
+            )
+          else if (chapters == null)
+            const Center(child: CircularProgressIndicator())
+          else
+            Focus(
+              focusNode: _pageNode,
+              autofocus: true,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) {
+                  final x = d.localPosition.dx / size.width;
+                  if (x < 1 / 3) return _turnPage(-1);
+                  if (x > 2 / 3) return _turnPage(1);
+                  if (shown) {
+                    _hide?.cancel();
+                    setState(() => _podShown = false);
+                  } else {
+                    _wake();
+                  }
+                },
+                onHorizontalDragEnd: (d) {
+                  final v = d.primaryVelocity ?? 0;
+                  if (v.abs() > 200) _turnPage(v < 0 ? 1 : -1);
+                },
+                child: AnimatedBuilder(
+                  animation: _turn,
+                  builder: (context, _) => _Spread(
+                    single: true,
+                    left: _left,
+                    from: _turnFrom,
+                    t: Curves.easeOut.transform(_turn.value),
+                    page: pageAt,
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 76,
+            right: 76,
+            top: backTop + 20,
+            child: IgnorePointer(
+              child: FractionalTranslation(
+                translation: const Offset(0, -0.5),
+                child: Text(
+                  HonuText.label(head),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: styles.label,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            top: backTop,
+            child: fading(
+              PhoneIconButton(
+                icon: HonuIcons.back,
+                semanticLabel: 'Back',
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            bottom: podBottom,
+            child: fading(
+              PhonePod(
+                width: podWidth,
+                pod: HonuPod(
+                  tint: tint,
+                  circle: PodCircleButton(
+                    icon: HonuIcons.book,
+                    semanticLabel: 'Contents',
+                    onPressed: _contents,
+                  ),
+                  content: Row(
+                    spacing: 8,
+                    children: [
+                      PodButton(
+                        icon: HonuIcons.prev,
+                        semanticLabel: 'Previous page',
+                        onPressed: () => _turnPage(-1),
+                      ),
+                      PodButton(
+                        icon: HonuIcons.next,
+                        semanticLabel: 'Next page',
+                        onPressed: () => _turnPage(1),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            chapters == null || _pageCount == 0
+                                ? ''
+                                : 'Page ${_left + 1} · '
+                                      '${(_done * 100).round()}%',
+                            style: HonuText.labelStyle.copyWith(
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      PodButton(
+                        icon: HonuIcons.type,
+                        semanticLabel: 'Text settings',
+                        onPressed: () {
+                          if (s != null) _phoneText(s);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The EPUB's chapters laid out into pages [_textWidth] × [textHeight]:
@@ -775,6 +1133,7 @@ List<_Laid> _paginate(
   ({TextStyle body, TextStyle heading, TextStyle label}) styles,
   TextScaler scaler,
   double textHeight,
+  double width,
 ) {
   final out = <_Laid>[];
   for (final (ci, chapter) in chapters.indexed) {
@@ -786,7 +1145,7 @@ List<_Laid> _paginate(
       y = 0;
     }
 
-    final head = _headHeight(chapter, ci + 1, styles, scaler);
+    final head = _headHeight(chapter, ci + 1, styles, scaler, width);
     slices.add((block: -1, from: 0, to: head, gap: 0));
     y = head;
     final body = styles.body;
@@ -798,7 +1157,7 @@ List<_Laid> _paginate(
         textAlign: TextAlign.justify,
         textDirection: TextDirection.ltr,
         textScaler: scaler,
-      )..layout(maxWidth: _textWidth);
+      )..layout(maxWidth: width);
       final lines = painter.computeLineMetrics();
       painter.dispose();
       final before = b.heading > 0 ? body.fontSize! * 0.6 : 0.0;
@@ -850,13 +1209,14 @@ double _headHeight(
   int number,
   ({TextStyle body, TextStyle heading, TextStyle label}) styles,
   TextScaler scaler,
+  double width,
 ) {
   double height(String text, TextStyle style) {
     final p = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
-    )..layout(maxWidth: _textWidth);
+    )..layout(maxWidth: width);
     final h = p.height;
     p.dispose();
     return h;
@@ -877,8 +1237,10 @@ class _PageText extends StatelessWidget {
     required this.number,
     required this.slices,
     required this.styles,
+    this.width = _textWidth,
   });
 
+  final double width;
   final Chapter chapter;
   final int number;
   final List<_Slice> slices;
@@ -894,7 +1256,7 @@ class _PageText extends StatelessWidget {
           Padding(
             padding: EdgeInsets.only(top: s.gap),
             child: SizedBox(
-              width: _textWidth,
+              width: width,
               height: s.to - s.from,
               child: s.block < 0
                   ? Column(
@@ -917,7 +1279,11 @@ class _PageText extends StatelessWidget {
                           offset: Offset(0, -s.from),
                           child: Text(
                             blocks[s.block].text,
-                            textAlign: TextAlign.justify,
+                            // Justified on the TV's wide pages; ragged on a
+                            // phone's narrow one (justified, it gapes).
+                            textAlign: phoneLayout
+                                ? TextAlign.start
+                                : TextAlign.justify,
                             style: _blockStyle(blocks[s.block], styles.body),
                           ),
                         ),
@@ -938,7 +1304,11 @@ class _Spread extends StatelessWidget {
     required this.from,
     required this.t,
     required this.page,
+    this.single = false,
   });
+
+  /// One page at a time (a phone), not two.
+  final bool single;
 
   /// The spread to show (its left page), the one being turned from (null:
   /// not turning), and how far the turn is (0–1).
@@ -949,7 +1319,8 @@ class _Spread extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget spread(int at) => Row(children: [page(at), page(at + 1)]);
+    Widget spread(int at) =>
+        single ? page(at) : Row(children: [page(at), page(at + 1)]);
     final from = this.from;
     return Stack(
       fit: StackFit.expand,

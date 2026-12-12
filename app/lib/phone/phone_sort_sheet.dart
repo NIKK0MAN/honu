@@ -90,6 +90,103 @@ class _SheetState<S> extends State<_Sheet<S>> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    return PhoneSheet(
+      eyebrow: widget.eyebrow,
+      title: 'Sort and filter',
+      children: [
+        _chips('Sort by', const []),
+        for (final MapEntry(key: s, value: label) in widget.sorts.entries)
+          PhoneSheetRow(
+            label: label,
+            chosen: s == _c.sort,
+            onTap: () => _set((
+              sort: s,
+              only: _c.only,
+              genre: _c.genre,
+              decade: _c.decade,
+            )),
+          ),
+        if (widget.genres.isNotEmpty)
+          _chips('Genre', [
+            for (final g in widget.genres)
+              PhoneChip(
+                label: g,
+                lit: g == _c.genre,
+                onPressed: () => _set((
+                  sort: _c.sort,
+                  only: _c.only,
+                  genre: g == _c.genre ? null : g,
+                  decade: _c.decade,
+                )),
+              ),
+          ]),
+        if (widget.decades.isNotEmpty)
+          _chips('Decade', [
+            for (final d in widget.decades)
+              PhoneChip(
+                label: '${d}s',
+                lit: d == _c.decade,
+                onPressed: () => _set((
+                  sort: _c.sort,
+                  only: _c.only,
+                  genre: _c.genre,
+                  decade: d == _c.decade ? null : d,
+                )),
+              ),
+          ]),
+        if (widget.toggles.isNotEmpty)
+          _chips('Show', [
+            for (final t in widget.toggles)
+              PhoneChip(
+                label: t,
+                lit: _c.only.contains(t),
+                onPressed: () => _set((
+                  sort: _c.sort,
+                  only: _c.only.contains(t)
+                      ? ({..._c.only}..remove(t))
+                      : {..._c.only, t},
+                  genre: _c.genre,
+                  decade: _c.decade,
+                )),
+              ),
+          ]),
+        const SizedBox(height: 20),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _set(widget.reset),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                'Reset',
+                style: HonuPhoneText.body.copyWith(color: c.textSecondary),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The live sheet's plastic (an opened pod over a blur) at half size,
+/// floating clear of the screen's edges: a handle, [eyebrow] and [title],
+/// then [children], scrolling when tall.
+class PhoneSheet extends StatelessWidget {
+  const PhoneSheet({
+    super.key,
+    required this.eyebrow,
+    required this.title,
+    required this.children,
+  });
+  final String eyebrow;
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
     final bottom = MediaQuery.paddingOf(context).bottom;
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -142,93 +239,20 @@ class _SheetState<S> extends State<_Sheet<S>> {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      HonuText.label(widget.eyebrow),
+                      HonuText.label(eyebrow),
                       style: HonuPhoneText.label.copyWith(
                         color: c.textSecondary,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Sort and filter',
+                      title,
                       style: HonuPhoneText.title.copyWith(
                         fontSize: 24,
                         color: c.textPrimary,
                       ),
                     ),
-                    _chips('Sort by', const []),
-                    for (final MapEntry(key: s, value: label)
-                        in widget.sorts.entries)
-                      _SortRow(
-                        label: label,
-                        chosen: s == _c.sort,
-                        onTap: () => _set((
-                          sort: s,
-                          only: _c.only,
-                          genre: _c.genre,
-                          decade: _c.decade,
-                        )),
-                      ),
-                    if (widget.genres.isNotEmpty)
-                      _chips('Genre', [
-                        for (final g in widget.genres)
-                          PhoneChip(
-                            label: g,
-                            lit: g == _c.genre,
-                            onPressed: () => _set((
-                              sort: _c.sort,
-                              only: _c.only,
-                              genre: g == _c.genre ? null : g,
-                              decade: _c.decade,
-                            )),
-                          ),
-                      ]),
-                    if (widget.decades.isNotEmpty)
-                      _chips('Decade', [
-                        for (final d in widget.decades)
-                          PhoneChip(
-                            label: '${d}s',
-                            lit: d == _c.decade,
-                            onPressed: () => _set((
-                              sort: _c.sort,
-                              only: _c.only,
-                              genre: _c.genre,
-                              decade: d == _c.decade ? null : d,
-                            )),
-                          ),
-                      ]),
-                    if (widget.toggles.isNotEmpty)
-                      _chips('Show', [
-                        for (final t in widget.toggles)
-                          PhoneChip(
-                            label: t,
-                            lit: _c.only.contains(t),
-                            onPressed: () => _set((
-                              sort: _c.sort,
-                              only: _c.only.contains(t)
-                                  ? ({..._c.only}..remove(t))
-                                  : {..._c.only, t},
-                              genre: _c.genre,
-                              decade: _c.decade,
-                            )),
-                          ),
-                      ]),
-                    const SizedBox(height: 20),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _set(widget.reset),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Text(
-                            'Reset',
-                            style: HonuPhoneText.body.copyWith(
-                              color: c.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    ...children,
                   ],
                 ),
               ],
@@ -240,9 +264,10 @@ class _SheetState<S> extends State<_Sheet<S>> {
   }
 }
 
-/// A sort row: the chosen one is a cream face, its check on the left.
-class _SortRow extends StatelessWidget {
-  const _SortRow({
+/// A sheet row: the chosen one is a cream face, its check on the left.
+class PhoneSheetRow extends StatelessWidget {
+  const PhoneSheetRow({
+    super.key,
     required this.label,
     required this.chosen,
     required this.onTap,
