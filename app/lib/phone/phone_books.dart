@@ -80,14 +80,16 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> {
           ListView(
             padding: EdgeInsets.only(bottom: 140 + bottom),
             children: [
+              // As tall as a movie's art (420 under the status bar), the
+              // cover scaled up to fill it, 2:3.
               ColoredBox(
                 color: tint ?? c.surfaceGlass,
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(0, top + 60, 0, 32),
                   child: Center(
                     child: SizedBox(
-                      width: 170,
-                      height: 255,
+                      width: _coverHeight * 2 / 3,
+                      height: _coverHeight,
                       child: cover == null
                           ? null
                           : DecoratedBox(
@@ -104,7 +106,7 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> {
                                 jellyfin: _jf,
                                 item: book,
                                 image: cover,
-                                width: 170,
+                                width: _coverHeight * 2 / 3,
                               ),
                             ),
                     ),
@@ -223,3 +225,7 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> {
     );
   }
 }
+
+/// The cover's height: a movie's 420-tall art, less the room above (60)
+/// and below (32) it.
+const _coverHeight = 420.0 - 60 - 32;
