@@ -21,7 +21,10 @@ import 'phone_ui.dart';
 
 void openPhoneNowPlaying(BuildContext context, MusicPlayer music) =>
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => PhoneNowPlaying(music: music)),
+      MaterialPageRoute<void>(
+        fullscreenDialog: true, // up from the bottom; swipe down to close
+        builder: (_) => PhoneNowPlaying(music: music),
+      ),
     );
 
 String _time(Duration d) =>
@@ -79,172 +82,170 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying> {
       final total = value.duration;
       return Scaffold(
         backgroundColor: base,
-        body: LayoutBuilder(
-          builder: (context, box) {
-            final w = box.maxWidth;
-            final wheel = math.min(w - 80, box.maxHeight - w - 150 - bottom);
-            final wheelTop = box.maxHeight - bottom - 24 - wheel;
-            final cover = track.cover;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  width: w,
-                  height: w,
-                  child: cover == null
-                      ? ColoredBox(color: tint ?? c.surfaceGlass)
-                      : HonuImage(
-                          url: jf.imageUrl(cover, maxWidth: 1200),
-                          headers: jf.headers,
-                          width: 1200,
-                          blurHash: track.artBlurHash,
+        // No back button: a swipe down (anywhere but the wheel, which
+        // takes a finger going round it) closes it.
+        body: GestureDetector(
+          onVerticalDragEnd: (e) {
+            if (_menu == _Menu.closed && (e.primaryVelocity ?? 0) > 300) {
+              Navigator.of(context).maybePop();
+            }
+          },
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final w = box.maxWidth;
+              final wheel = math.min(w - 80, box.maxHeight - w - 150 - bottom);
+              final wheelTop = box.maxHeight - bottom - 24 - wheel;
+              final cover = track.cover;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    width: w,
+                    height: w,
+                    child: cover == null
+                        ? ColoredBox(color: tint ?? c.surfaceGlass)
+                        : HonuImage(
+                            url: jf.imageUrl(cover, maxWidth: 1200),
+                            headers: jf.headers,
+                            width: 1200,
+                            blurHash: track.artBlurHash,
+                          ),
+                  ),
+                  Positioned(
+                    left: 24,
+                    right: 24,
+                    top: w + 20,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 4,
+                            children: [
+                              Text(
+                                track.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: HonuPhoneText.title.copyWith(
+                                  fontSize: 24,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                HonuText.label(track.artist ?? ''),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: HonuPhoneText.label.copyWith(
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                ),
-                Positioned(
-                  left: 24,
-                  right: 24,
-                  top: w + 20,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 4,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          spacing: 8,
                           children: [
-                            Text(
-                              track.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: HonuPhoneText.title.copyWith(
-                                fontSize: 24,
-                                color: c.textPrimary,
+                            GestureDetector(
+                              onTap: () => _favourite(track),
+                              child: HonuIcon(
+                                track.isFavorite
+                                    ? HonuIcons.heartFilled
+                                    : HonuIcons.heart,
+                                size: 24,
+                                color: track.isFavorite
+                                    ? c.accentSage
+                                    : c.textPrimary,
                               ),
                             ),
                             Text(
-                              HonuText.label(track.artist ?? ''),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              '${_time(at)} / ${_time(total)}',
                               style: HonuPhoneText.label.copyWith(
                                 color: c.textSecondary,
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        spacing: 8,
-                        children: [
-                          GestureDetector(
-                            onTap: () => _favourite(track),
-                            child: HonuIcon(
-                              track.isFavorite
-                                  ? HonuIcons.heartFilled
-                                  : HonuIcons.heart,
-                              size: 24,
-                              color: track.isFavorite
-                                  ? c.accentSage
-                                  : c.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            '${_time(at)} / ${_time(total)}',
-                            style: HonuPhoneText.label.copyWith(
-                              color: c.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  left: (w - wheel) / 2,
-                  top: wheelTop,
-                  child: _ClickWheel(
-                    size: wheel,
-                    base: base,
-                    progress: total == Duration.zero
-                        ? 0
-                        : at.inMilliseconds / total.inMilliseconds,
-                    playing: _music.playing,
-                    onMenu: () => setState(() => _menu = _Menu.list),
-                    onPrevious: _music.previous,
-                    onNext: _music.next,
-                    onPlayPause: _music.toggle,
-                    onScrub: (turns) {
-                      // One turn round the wheel: a minute.
-                      final to =
-                          value.position +
-                          Duration(milliseconds: (turns * 60000).round());
-                      setState(
-                        () => _scrub = to < Duration.zero
-                            ? Duration.zero
-                            : to > total
-                            ? total
-                            : to,
-                      );
-                    },
-                    onScrubEnd: () {
-                      if (_scrub case final to?) _music.seekTo(to);
-                      setState(() => _scrub = null);
-                    },
-                  ),
-                ),
-                // MENU: the wheel grows up into a panel to the art; the
-                // queue grows it again, over the art.
-                AnimatedPositioned(
-                  duration: HonuPod.growTime,
-                  curve: HonuPod.growCurve,
-                  left: _menu == _Menu.closed ? (w - wheel) / 2 : 16,
-                  right: _menu == _Menu.closed ? (w - wheel) / 2 : 16,
-                  top: switch (_menu) {
-                    _Menu.closed => wheelTop,
-                    _Menu.list => w + 8,
-                    _Menu.queue => top + 8,
-                  },
-                  bottom: bottom + 24,
-                  child: IgnorePointer(
-                    ignoring: _menu == _Menu.closed,
-                    child: AnimatedOpacity(
-                      duration: HonuPod.growTime,
-                      opacity: _menu == _Menu.closed ? 0 : 1,
-                      child: _Panel(
-                        tint: tint,
-                        child: _menu == _Menu.queue
-                            ? _Queue(
-                                music: _music,
-                                onBack: () =>
-                                    setState(() => _menu = _Menu.list),
-                              )
-                            : _MenuList(
-                                music: _music,
-                                onQueue: () =>
-                                    setState(() => _menu = _Menu.queue),
-                                onClose: () =>
-                                    setState(() => _menu = _Menu.closed),
-                              ),
-                      ),
+                      ],
                     ),
                   ),
-                ),
-                // Under the grown wheel (it has its own way back).
-                if (_menu == _Menu.closed)
                   Positioned(
-                    left: 24,
-                    top: top + 8,
-                    child: PhoneIconButton(
-                      icon: HonuIcons.back,
-                      semanticLabel: 'Back',
-                      onPressed: () => Navigator.of(context).maybePop(),
+                    left: (w - wheel) / 2,
+                    top: wheelTop,
+                    child: _ClickWheel(
+                      size: wheel,
+                      base: base,
+                      progress: total == Duration.zero
+                          ? 0
+                          : at.inMilliseconds / total.inMilliseconds,
+                      playing: _music.playing,
+                      onMenu: () => setState(() => _menu = _Menu.list),
+                      onPrevious: _music.previous,
+                      onNext: _music.next,
+                      onPlayPause: _music.toggle,
+                      onScrub: (turns) {
+                        // One turn round the wheel: a minute.
+                        final to =
+                            value.position +
+                            Duration(milliseconds: (turns * 60000).round());
+                        setState(
+                          () => _scrub = to < Duration.zero
+                              ? Duration.zero
+                              : to > total
+                              ? total
+                              : to,
+                        );
+                      },
+                      onScrubEnd: () {
+                        if (_scrub case final to?) _music.seekTo(to);
+                        setState(() => _scrub = null);
+                      },
                     ),
                   ),
-              ],
-            );
-          },
+                  // MENU: the wheel grows up into a panel to the art; the
+                  // queue grows it again, over the art.
+                  AnimatedPositioned(
+                    duration: HonuPod.growTime,
+                    curve: HonuPod.growCurve,
+                    left: _menu == _Menu.closed ? (w - wheel) / 2 : 16,
+                    right: _menu == _Menu.closed ? (w - wheel) / 2 : 16,
+                    top: switch (_menu) {
+                      _Menu.closed => wheelTop,
+                      _Menu.list => w + 8,
+                      _Menu.queue => top + 8,
+                    },
+                    bottom: bottom + 24,
+                    child: IgnorePointer(
+                      ignoring: _menu == _Menu.closed,
+                      child: AnimatedOpacity(
+                        duration: HonuPod.growTime,
+                        opacity: _menu == _Menu.closed ? 0 : 1,
+                        child: _Panel(
+                          tint: tint,
+                          child: _menu == _Menu.queue
+                              ? _Queue(
+                                  music: _music,
+                                  onBack: () =>
+                                      setState(() => _menu = _Menu.list),
+                                )
+                              : _MenuList(
+                                  music: _music,
+                                  onQueue: () =>
+                                      setState(() => _menu = _Menu.queue),
+                                  onClose: () =>
+                                      setState(() => _menu = _Menu.closed),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       );
     },
