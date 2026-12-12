@@ -122,7 +122,15 @@ class PhoneButton extends StatelessWidget {
   }
 }
 
-/// A round plastic icon button (back, search): 40 across.
+/// Page controls (Figma "Soft · Page controls"): back and search
+/// buttons, the search bar and the tab bar are one height; their faces (a
+/// dome, or a groove) are 48/64 of it, as the TV's. 52 rather than half the
+/// TV's 69, so they stay big enough to tap.
+const phoneControl = 52.0;
+const phoneControlFace = phoneControl * 48 / 64;
+
+/// A round plastic icon button (back, search): a body [phoneControl]
+/// across with a raised face in it, like the TV's back button.
 class PhoneIconButton extends StatelessWidget {
   const PhoneIconButton({
     super.key,
@@ -141,8 +149,19 @@ class PhoneIconButton extends StatelessWidget {
     child: GestureDetector(
       onTap: onPressed,
       child: PhonePlastic(
-        size: const Size.square(40),
-        child: HonuIcon(icon, size: 20, color: context.colors.textPrimary),
+        size: const Size.square(phoneControl),
+        child: SizedBox.square(
+          dimension: phoneControlFace,
+          child: PhoneFace(
+            child: Center(
+              child: HonuIcon(
+                icon,
+                size: 20,
+                color: context.colors.textPrimary,
+              ),
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -476,8 +495,8 @@ class PhoneSearchBar extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
   final Widget? behind;
 
-  /// The bar's height, open.
-  static const height = 52.0;
+  /// Open or closed: it only grows sideways.
+  static const height = phoneControl;
 
   @override
   State<PhoneSearchBar> createState() => _PhoneSearchBarState();
@@ -534,8 +553,9 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
         animation: _t,
         builder: (context, _) {
           final t = _t.value;
-          final w = lerpDouble(40, box.maxWidth, t)!;
-          final h = lerpDouble(40, PhoneSearchBar.height, t)!;
+          final w = lerpDouble(phoneControl, box.maxWidth, t)!;
+          const h = phoneControl;
+          const inset = (phoneControl - phoneControlFace) / 2;
           final typing = t > 0.6; // room for the field
           final bar = SizedBox(
             width: w,
@@ -549,10 +569,18 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                 child: PhonePlastic(
                   size: Size(w, h),
                   child: Padding(
-                    // The groove sinks in 6 from the bar's edge.
-                    padding: EdgeInsets.all(6 * t),
+                    // The face: the button's dome, turning into the groove
+                    // the bar's search is typed in.
+                    padding: const EdgeInsets.all(inset),
                     child: Stack(
                       children: [
+                        if (t < 1)
+                          Positioned.fill(
+                            child: Opacity(
+                              opacity: 1 - t,
+                              child: const PhoneFace(child: SizedBox.expand()),
+                            ),
+                          ),
                         Positioned.fill(
                           child: Opacity(
                             opacity: t,
@@ -563,8 +591,14 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                           child: ClipRect(
                             child: Row(
                               children: [
-                                // Centred in the button; 14 into the groove.
-                                SizedBox(width: lerpDouble(10, 14, t)),
+                                // Centred in the face; 14 into the groove.
+                                SizedBox(
+                                  width: lerpDouble(
+                                    (phoneControlFace - 20) / 2,
+                                    14,
+                                    t,
+                                  ),
+                                ),
                                 HonuIcon(
                                   HonuIcons.search,
                                   size: 20,

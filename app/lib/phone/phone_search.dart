@@ -148,8 +148,8 @@ class _PhoneSearchState extends State<PhoneSearch> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              // The closed button lands where Home's is (centre top + 28).
-              padding: const EdgeInsets.fromLTRB(24, 2, 24, 0),
+              // The closed button lands where Home's is.
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
               child: PhoneSearchBar(
                 controller: _field,
                 open: _barOpen,
