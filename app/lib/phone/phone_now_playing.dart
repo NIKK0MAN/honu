@@ -749,41 +749,43 @@ class _WheelPainter extends CustomPainter {
     // channel between the ring and its socket, sunk (shaded from above)
     // and glowing in the art's colour.
     if (progress > 0) {
+      final socketR = 155 * s;
+      final mid = (ringR + socketR) / 2;
+      final band = Paint()
+        ..color = sage.withValues(alpha: 0.95)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = socketR - ringR
+        ..strokeCap = StrokeCap.butt;
+      void draw() {
+        canvas.drawArc(
+          Rect.fromCircle(center: o, radius: mid),
+          -math.pi / 2,
+          progress * 2 * math.pi,
+          false,
+          band,
+        );
+        inner(donut(o, socketR, ringR), 2, 3, _black.withValues(alpha: 0.45));
+      }
+
+      final all = Path()..addRect(Offset.zero & size);
       canvas.save();
       if (cover case final cover?) {
-        canvas.clipPath(
-          Path.combine(
-            PathOperation.difference,
-            Path()..addRect(Offset.zero & size),
-            cover,
-          ),
-        );
+        canvas.clipPath(Path.combine(PathOperation.difference, all, cover));
       }
-      final socketR = 155 * s;
-      final mid = (ringR + socketR) / 2, width = socketR - ringR;
-      final sweep = progress * 2 * math.pi;
-      final rect = Rect.fromCircle(center: o, radius: mid);
-      Paint band(Color c) => Paint()
-        ..color = c
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = width
-        ..strokeCap = StrokeCap.butt;
-      canvas.drawArc(
-        rect,
-        -math.pi / 2,
-        sweep,
-        false,
-        band(sage.withValues(alpha: 0.5))..maskFilter = blur(6),
-      );
-      canvas.drawArc(
-        rect,
-        -math.pi / 2,
-        sweep,
-        false,
-        band(sage.withValues(alpha: 0.95)),
-      );
-      inner(donut(o, socketR, ringR), 2, 3, _black.withValues(alpha: 0.45));
+      draw();
       canvas.restore();
+      // Under the tray it still shows, dimmed, as through its plastic.
+      if (cover case final cover?) {
+        canvas.save();
+        canvas.clipPath(cover);
+        canvas.saveLayer(
+          Offset.zero & size,
+          Paint()..color = _black.withValues(alpha: 0.4),
+        );
+        draw();
+        canvas.restore();
+        canvas.restore();
+      }
     }
   }
 
