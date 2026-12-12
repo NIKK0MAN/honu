@@ -93,15 +93,20 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying> {
           child: LayoutBuilder(
             builder: (context, box) {
               final w = box.maxWidth;
-              final wheel = math.min(w - 80, box.maxHeight - w - 150 - bottom);
-              final wheelTop = box.maxHeight - bottom - 24 - wheel;
+              // Layout C: the page's colour behind the clock and camera, the
+              // full square art below, the song on the art, the time in the
+              // wheel's hole, the wheel as big as the room left.
+              final artBottom = top + w;
+              final room = box.maxHeight - bottom - artBottom;
+              final wheel = math.min(w - 56, room - 32);
+              final wheelTop = artBottom + (room - wheel) / 2;
               final cover = track.cover;
               return Stack(
                 fit: StackFit.expand,
                 children: [
                   Positioned(
                     left: 0,
-                    top: 0,
+                    top: top,
                     width: w,
                     height: w,
                     child: cover == null
@@ -114,11 +119,28 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying> {
                           ),
                   ),
                   Positioned(
+                    left: 0,
+                    right: 0,
+                    top: artBottom - 150,
+                    height: 150,
+                    child: const IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x00000000), Color(0x99000000)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
                     left: 24,
                     right: 24,
-                    top: w + 20,
+                    bottom: box.maxHeight - artBottom + 20,
                     child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(
                           child: Column(
@@ -145,29 +167,17 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying> {
                             ],
                           ),
                         ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          spacing: 8,
-                          children: [
-                            GestureDetector(
-                              onTap: () => _favourite(track),
-                              child: HonuIcon(
-                                track.isFavorite
-                                    ? HonuIcons.heartFilled
-                                    : HonuIcons.heart,
-                                size: 24,
-                                color: track.isFavorite
-                                    ? c.accentSage
-                                    : c.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              '${_time(at)} / ${_time(total)}',
-                              style: HonuPhoneText.label.copyWith(
-                                color: c.textSecondary,
-                              ),
-                            ),
-                          ],
+                        GestureDetector(
+                          onTap: () => _favourite(track),
+                          child: HonuIcon(
+                            track.isFavorite
+                                ? HonuIcons.heartFilled
+                                : HonuIcons.heart,
+                            size: 24,
+                            color: track.isFavorite
+                                ? c.accentSage
+                                : c.textPrimary,
+                          ),
                         ),
                       ],
                     ),
@@ -205,6 +215,20 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying> {
                       },
                     ),
                   ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: wheelTop + wheel / 2 - 9,
+                    child: IgnorePointer(
+                      child: Text(
+                        '${_time(at)} / ${_time(total)}',
+                        textAlign: TextAlign.center,
+                        style: HonuPhoneText.label.copyWith(
+                          color: c.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
                   // MENU: the wheel grows up into a panel to the art; the
                   // queue grows it again, over the art.
                   AnimatedPositioned(
@@ -214,7 +238,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying> {
                     right: _menu == _Menu.closed ? (w - wheel) / 2 : 16,
                     top: switch (_menu) {
                       _Menu.closed => wheelTop,
-                      _Menu.list => w + 8,
+                      _Menu.list => artBottom + 8,
                       _Menu.queue => top + 8,
                     },
                     bottom: bottom + 24,
@@ -289,7 +313,7 @@ class _ClickWheelState extends State<_ClickWheel> {
 
   void _tap(Offset at) {
     final d = at - _centre;
-    if (d.distance < widget.size * 0.28) return widget.onPlayPause();
+    if (d.distance < widget.size * 0.26) return widget.onPlayPause();
     final a = math.atan2(d.dy, d.dx); // 0 = right, π/2 = down
     if (a.abs() < math.pi / 4) return widget.onNext();
     if (a.abs() > math.pi * 3 / 4) return widget.onPrevious();
@@ -379,69 +403,125 @@ class _WheelPainter extends CustomPainter {
   static const _black = Color(0xFF000000);
   static const _white = Color(0xFFFFFFFF);
 
+  // Figma's wheel (M07, "Click wheel"): a translucent plastic donut in a
+  // socket, the base showing through its hole. Sizes are Figma's (310
+  // with the socket), scaled. Figma's background blur is left out: only
+  // the flat base is behind it, so it would not show.
   @override
   void paint(Canvas canvas, Size size) {
+    final s = size.width / 310;
     final o = size.center(Offset.zero);
-    final socket = size.width / 2;
-    final ring = socket - 7;
-    final hole = ring * 0.54;
-    final blur = MaskFilter.blur(BlurStyle.normal, 10);
+    final ringR = 148 * s;
+    final holeR = ringR * 0.55;
+    final ridgeR = 139 * s;
 
-    // The socket: pressed into the base.
-    canvas.drawCircle(
-      o,
-      socket,
-      Paint()..color = _black.withValues(alpha: 0.22),
+    Path donut(Offset c, double outer, double inner) => Path()
+      ..fillType = PathFillType.evenOdd
+      ..addOval(Rect.fromCircle(center: c, radius: outer))
+      ..addOval(Rect.fromCircle(center: c, radius: inner));
+    Path disc(Offset c, double r) =>
+        Path()..addOval(Rect.fromCircle(center: c, radius: r));
+    // Figma's blur radius is about twice Flutter's sigma.
+    MaskFilter blur(double r) => MaskFilter.blur(BlurStyle.normal, r * s / 2);
+    void inner(Path shape, double dy, double r, Color c) {
+      canvas.save();
+      canvas.clipPath(shape);
+      final out = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(shape.getBounds().inflate(60 * s))
+        ..addPath(shape, Offset.zero);
+      canvas.drawPath(
+        out.shift(Offset(0, dy * s)),
+        Paint()
+          ..color = c
+          ..maskFilter = blur(r),
+      );
+      canvas.restore();
+    }
+
+    // Socket, pressed into the base, a hairline of light on its lower lip.
+    final socket = disc(o, 155 * s);
+    canvas.drawPath(
+      socket.shift(Offset(0, s)),
+      Paint()..color = _white.withValues(alpha: 0.07),
     );
-    // The ring's shadow, then the ring: lit from the top left.
-    canvas.drawCircle(
-      o.translate(0, 8),
+    canvas.drawPath(socket, Paint()..color = _black.withValues(alpha: 0.14));
+    inner(socket, 3, 8, _black.withValues(alpha: 0.35));
+
+    // The ring: drop shadow, tinted plastic at 85 %, a light-to-dark sheen,
+    // lit inside from above and shaded from below.
+    final ring = donut(o, ringR, holeR);
+    canvas.drawPath(
+      ring.shift(Offset(0, 14 * s)),
+      Paint()
+        ..color = _black.withValues(alpha: 0.32)
+        ..maskFilter = blur(30),
+    );
+    canvas.drawPath(
       ring,
       Paint()
-        ..color = _black.withValues(alpha: 0.4)
-        ..maskFilter = blur,
+        ..color = Color.alphaBlend(
+          _white.withValues(alpha: 0.06),
+          base,
+        ).withValues(alpha: 0.85),
     );
-    canvas.drawCircle(
-      o,
+    canvas.drawPath(
       ring,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.alphaBlend(_white.withValues(alpha: 0.14), base),
-            Color.alphaBlend(_black.withValues(alpha: 0.12), base),
-          ],
-        ).createShader(Rect.fromCircle(center: o, radius: ring)),
-    );
-    // The hole: the base again, its top edge in shade (it sits lower).
-    canvas.drawCircle(
-      o,
-      hole + 6,
-      Paint()..color = _black.withValues(alpha: 0.18),
-    );
-    canvas.drawCircle(
-      o,
-      hole,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color.alphaBlend(_black.withValues(alpha: 0.2), base), base],
-        ).createShader(Rect.fromCircle(center: o, radius: hole)),
+          colors: [
+            _white.withValues(alpha: 0.16),
+            _black.withValues(alpha: 0.34),
+          ],
+        ).createShader(Rect.fromCircle(center: o, radius: ringR)),
     );
-    // The song's progress round the edge.
+    inner(ring, 6, 11, _white.withValues(alpha: 0.16));
+    inner(ring, -4, 18, _black.withValues(alpha: 0.32));
+
+    // The raised ridge and its soft shade.
+    canvas.drawPath(
+      donut(o.translate(0, 4 * s), ridgeR, ridgeR * 0.65),
+      Paint()
+        ..color = _black.withValues(alpha: 0.28)
+        ..maskFilter = blur(10),
+    );
+    canvas.drawPath(
+      donut(o, ridgeR, ridgeR * 0.65),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            _white.withValues(alpha: 0.2),
+            _white.withValues(alpha: 0.05),
+          ],
+        ).createShader(Rect.fromCircle(center: o, radius: ridgeR))
+        ..maskFilter = blur(4),
+    );
+
+    // The hole: the base shows through, sunk, a hairline of light above.
+    final hole = disc(o, holeR);
+    canvas.drawPath(
+      hole.shift(Offset(0, -s)),
+      Paint()..color = _white.withValues(alpha: 0.1),
+    );
+    canvas.drawPath(hole, Paint()..color = _black.withValues(alpha: 0.06));
+    inner(hole, 4, 10, _black.withValues(alpha: 0.35));
+
+    // The song's progress, a thin band on the ring's outer edge.
     if (progress > 0) {
+      final band = ringR * 0.025;
       canvas.drawArc(
-        Rect.fromCircle(center: o, radius: ring - 3),
+        Rect.fromCircle(center: o, radius: ringR - band / 2),
         -math.pi / 2,
         progress * 2 * math.pi,
         false,
         Paint()
           ..color = sage
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 4
-          ..strokeCap = StrokeCap.round,
+          ..strokeWidth = band,
       );
     }
   }
