@@ -1,4 +1,4 @@
-// A phone library (Figma M02, M10): title and count, the Sort chip, then a
+// A phone library (Figma M02, M10): title, the Sort chip, then a
 // 3-column poster grid that loads as you scroll. Movies and TV filter by
 // genre, decade, Unwatched and Favourites; Books by genre and Favourites.
 // Filters live in the sort sheet, never on the page.
@@ -180,25 +180,9 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 16,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    spacing: 12,
-                    children: [
-                      Text(
-                        widget.title,
-                        style: HonuPhoneText.title.copyWith(
-                          color: c.textPrimary,
-                        ),
-                      ),
-                      if (_total != null)
-                        Text(
-                          '$_total',
-                          style: HonuPhoneText.meta.copyWith(
-                            color: c.textTertiary,
-                          ),
-                        ),
-                    ],
+                  Text(
+                    widget.title,
+                    style: HonuPhoneText.title.copyWith(color: c.textPrimary),
                   ),
                   Align(
                     alignment: Alignment.centerLeft,

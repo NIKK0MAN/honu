@@ -5,6 +5,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../ui/icons.dart';
+import '../ui/plastic.dart';
+import '../ui/pod.dart' show plasticBase;
 import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -93,112 +95,145 @@ class _SheetState<S> extends State<_Sheet<S>> {
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          // Opaque: the page mustn't show through the sheet.
-          color: Color.alphaBlend(c.surfaceGlassStrong, c.ground),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          border: Border(top: BorderSide(color: c.borderHairline)),
-        ),
-        child: ListView(
-          shrinkWrap: true,
-          padding: EdgeInsets.fromLTRB(24, 10, 24, bottom + 16),
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: c.textTertiary,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+      // The live sheet's plastic (an opened pod over a blur) at half size,
+      // floating clear of the screen's edges.
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(8, 0, 8, bottom > 0 ? bottom : 8),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x52000000),
+                offset: Offset(0, 13),
+                blurRadius: 25,
               ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              HonuText.label(widget.eyebrow),
-              style: HonuPhoneText.label.copyWith(color: c.textSecondary),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Sort and filter',
-              style: HonuPhoneText.title.copyWith(
-                fontSize: 24,
-                color: c.textPrimary,
-              ),
-            ),
-            _chips('Sort by', const []),
-            for (final MapEntry(key: s, value: label) in widget.sorts.entries)
-              _SortRow(
-                label: label,
-                chosen: s == _c.sort,
-                onTap: () => _set((
-                  sort: s,
-                  only: _c.only,
-                  genre: _c.genre,
-                  decade: _c.decade,
-                )),
-              ),
-            if (widget.genres.isNotEmpty)
-              _chips('Genre', [
-                for (final g in widget.genres)
-                  PhoneChip(
-                    label: g,
-                    lit: g == _c.genre,
-                    onPressed: () => _set((
-                      sort: _c.sort,
-                      only: _c.only,
-                      genre: g == _c.genre ? null : g,
-                      decade: _c.decade,
-                    )),
-                  ),
-              ]),
-            if (widget.decades.isNotEmpty)
-              _chips('Decade', [
-                for (final d in widget.decades)
-                  PhoneChip(
-                    label: '${d}s',
-                    lit: d == _c.decade,
-                    onPressed: () => _set((
-                      sort: _c.sort,
-                      only: _c.only,
-                      genre: _c.genre,
-                      decade: d == _c.decade ? null : d,
-                    )),
-                  ),
-              ]),
-            if (widget.toggles.isNotEmpty)
-              _chips('Show', [
-                for (final t in widget.toggles)
-                  PhoneChip(
-                    label: t,
-                    lit: _c.only.contains(t),
-                    onPressed: () => _set((
-                      sort: _c.sort,
-                      only: _c.only.contains(t)
-                          ? ({..._c.only}..remove(t))
-                          : {..._c.only, t},
-                      genre: _c.genre,
-                      decade: _c.decade,
-                    )),
-                  ),
-              ]),
-            const SizedBox(height: 20),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _set(widget.reset),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
-                    'Reset',
-                    style: HonuPhoneText.body.copyWith(color: c.textSecondary),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: LayoutBuilder(
+                    builder: (context, box) => PhoneHalf(
+                      size: box.biggest,
+                      child: PlasticPill(
+                        base: plasticBase(context, null),
+                        radius: 56,
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(24, 10, 24, 16),
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: c.textTertiary,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      HonuText.label(widget.eyebrow),
+                      style: HonuPhoneText.label.copyWith(
+                        color: c.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Sort and filter',
+                      style: HonuPhoneText.title.copyWith(
+                        fontSize: 24,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    _chips('Sort by', const []),
+                    for (final MapEntry(key: s, value: label)
+                        in widget.sorts.entries)
+                      _SortRow(
+                        label: label,
+                        chosen: s == _c.sort,
+                        onTap: () => _set((
+                          sort: s,
+                          only: _c.only,
+                          genre: _c.genre,
+                          decade: _c.decade,
+                        )),
+                      ),
+                    if (widget.genres.isNotEmpty)
+                      _chips('Genre', [
+                        for (final g in widget.genres)
+                          PhoneChip(
+                            label: g,
+                            lit: g == _c.genre,
+                            onPressed: () => _set((
+                              sort: _c.sort,
+                              only: _c.only,
+                              genre: g == _c.genre ? null : g,
+                              decade: _c.decade,
+                            )),
+                          ),
+                      ]),
+                    if (widget.decades.isNotEmpty)
+                      _chips('Decade', [
+                        for (final d in widget.decades)
+                          PhoneChip(
+                            label: '${d}s',
+                            lit: d == _c.decade,
+                            onPressed: () => _set((
+                              sort: _c.sort,
+                              only: _c.only,
+                              genre: _c.genre,
+                              decade: d == _c.decade ? null : d,
+                            )),
+                          ),
+                      ]),
+                    if (widget.toggles.isNotEmpty)
+                      _chips('Show', [
+                        for (final t in widget.toggles)
+                          PhoneChip(
+                            label: t,
+                            lit: _c.only.contains(t),
+                            onPressed: () => _set((
+                              sort: _c.sort,
+                              only: _c.only.contains(t)
+                                  ? ({..._c.only}..remove(t))
+                                  : {..._c.only, t},
+                              genre: _c.genre,
+                              decade: _c.decade,
+                            )),
+                          ),
+                      ]),
+                    const SizedBox(height: 20),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _set(widget.reset),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Text(
+                            'Reset',
+                            style: HonuPhoneText.body.copyWith(
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

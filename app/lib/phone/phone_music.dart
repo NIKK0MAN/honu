@@ -1,5 +1,5 @@
-// Phone Music (Figma M06, "For you"): Recently played, Recently added and
-// Your playlists as rows of square covers. Browsing albums and artists
+// Phone Music (Figma M06, "For you"): Recently played, Recently added,
+// Your playlists and Something different as rows of square covers. Browsing albums and artists
 // (with the Sort chip) comes later.
 import 'package:material_ui/material_ui.dart';
 
@@ -33,6 +33,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
         jf.recentlyPlayedAlbums(),
         jf.latestAlbums(widget.library.id),
         jf.playlists(),
+        jf.randomAlbums(widget.library.id),
       ]);
       if (!mounted) return;
       setState(
@@ -40,6 +41,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
           ('Recently played', r[0]),
           ('Recently added', r[1]),
           ('Your playlists', r[2]),
+          ('Something different', r[3]),
         ].where((row) => row.$2.isNotEmpty).toList(),
       );
     } on JellyfinException {
