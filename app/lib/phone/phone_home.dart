@@ -1,0 +1,319 @@
+// Phone Home (Figma M01): a hero of suggestions you swipe through (art
+// fading into the ground, title, meta, page dots), then rows: Continue
+// watching and Next up as wide cards with progress, Recently added as
+// posters.
+import 'package:material_ui/material_ui.dart';
+
+import '../core/jellyfin/jellyfin_client.dart';
+import '../features/home/home_page.dart' show itemMeta;
+import '../ui/blurhash.dart';
+import '../ui/theme.dart';
+import '../ui/tokens.dart';
+import 'phone_ui.dart';
+
+class PhoneHome extends StatefulWidget {
+  const PhoneHome({super.key, required this.jellyfin});
+  final Jellyfin jellyfin;
+
+  @override
+  State<PhoneHome> createState() => _PhoneHomeState();
+}
+
+typedef _Row = ({String title, List<MediaItem> items, bool wide});
+
+class _PhoneHomeState extends State<PhoneHome> {
+  Jellyfin get _jf => widget.jellyfin;
+  List<MediaItem> _hero = [];
+  int _heroIndex = 0;
+  List<_Row> _rows = [];
+  bool _loaded = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _failed = false);
+    try {
+      final libraries = await _jf.libraries();
+      final shown = [
+        for (final l in libraries)
+          if (l.collectionType == 'movies' || l.collectionType == 'tvshows') l,
+      ];
+      final r = await Future.wait([
+        _jf.suggestions(),
+        _jf.continueWatching(),
+        _jf.nextUp(),
+        for (final l in shown) _jf.latest(l.id),
+      ]);
+      if (!mounted) return;
+      // Next up without what's already in Continue watching.
+      final resumed = {for (final i in r[1]) i.seriesId ?? i.id};
+      setState(() {
+        _hero = r[0].where((i) => i.backdrop != null).take(6).toList();
+        _rows = <_Row>[
+          (title: 'Continue watching', items: r[1], wide: true),
+          (
+            title: 'Next up',
+            items: [
+              for (final i in r[2])
+                if (!resumed.contains(i.seriesId ?? i.id)) i,
+            ],
+            wide: true,
+          ),
+          for (final (i, l) in shown.indexed)
+            (title: 'Recently added · ${l.name}', items: r[3 + i], wide: false),
+        ].where((row) => row.items.isNotEmpty).toList();
+        _loaded = true;
+      });
+    } on JellyfinException {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    if (_failed) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 16,
+            children: [
+              Text(
+                'Can’t reach the server.',
+                style: HonuPhoneText.body.copyWith(color: c.textSecondary),
+              ),
+              PhoneButton(label: 'Try again', onPressed: _load),
+            ],
+          ),
+        ),
+      );
+    }
+    if (!_loaded) return const SizedBox.expand();
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 120),
+        children: [
+          if (_hero.isNotEmpty) _heroView(c) else const SizedBox(height: 60),
+          for (final row in _rows) ...[
+            PhoneHeading(row.title),
+            SizedBox(
+              height: row.wide ? 160 : 210,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                itemCount: row.items.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (_, i) => row.wide
+                    ? _WideCard(jellyfin: _jf, item: row.items[i])
+                    : _PosterCard(jellyfin: _jf, item: row.items[i]),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _heroView(HonuColors c) {
+    final top = MediaQuery.paddingOf(context).top;
+    final item = _hero[_heroIndex];
+    return SizedBox(
+      height: 420 + top,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PageView.builder(
+            itemCount: _hero.length,
+            onPageChanged: (i) => setState(() => _heroIndex = i),
+            itemBuilder: (_, i) => HonuImage(
+              url: _jf.imageUrl(_hero[i].backdrop!, maxWidth: 1600),
+              headers: _jf.headers,
+              width: 1600,
+              blurHash: _hero[i].blurHash(_hero[i].backdrop),
+            ),
+          ),
+          // Art fades into the ground at the bottom (two stops).
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: const Alignment(0, -0.1),
+                  end: Alignment.bottomCenter,
+                  colors: [c.ground.withValues(alpha: 0), c.ground],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            right: 24,
+            bottom: 8,
+            child: IgnorePointer(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: HonuPhoneText.title.copyWith(
+                      fontSize: 38,
+                      height: 1.05,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          itemMeta(item).take(3).join(' · '),
+                          style: HonuPhoneText.body.copyWith(
+                            fontSize: 13,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (_hero.length > 1)
+                        Row(
+                          spacing: 6,
+                          children: [
+                            for (var i = 0; i < _hero.length; i++)
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: i == _heroIndex
+                                      ? c.textPrimary
+                                      : c.textTertiary,
+                                ),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Figma M01 "Continue watching": wide art with a sage progress line, the
+/// title and S1 · E4 under it.
+class _WideCard extends StatelessWidget {
+  const _WideCard({required this.jellyfin, required this.item});
+  final Jellyfin jellyfin;
+  final MediaItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final progress = item.progress;
+    final episode = item.isEpisode
+        ? 'S${item.parentIndexNumber ?? '?'} · E${item.indexNumber ?? '?'}'
+        : null;
+    return SizedBox(
+      width: 220,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 124,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                PhoneArt(
+                  jellyfin: jellyfin,
+                  item: item,
+                  image: item.wideImage,
+                  width: 220,
+                ),
+                if (progress != null)
+                  Align(
+                    alignment: Alignment.bottomLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: progress.clamp(0.0, 1.0),
+                      child: Container(height: 3, color: c.accentSage),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: HonuPhoneText.body.copyWith(
+                    fontSize: 13,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+              if (episode != null)
+                Text(
+                  episode,
+                  style: HonuPhoneText.label.copyWith(
+                    letterSpacing: 0,
+                    color: c.textTertiary,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A poster with its title under it (Recently added).
+class _PosterCard extends StatelessWidget {
+  const _PosterCard({required this.jellyfin, required this.item});
+  final Jellyfin jellyfin;
+  final MediaItem item;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 110,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 165,
+          child: PhoneArt(
+            jellyfin: jellyfin,
+            item: item,
+            image: item.poster,
+            width: 110,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          item.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: HonuPhoneText.body.copyWith(
+            fontSize: 13,
+            color: context.colors.textPrimary,
+          ),
+        ),
+      ],
+    ),
+  );
+}
