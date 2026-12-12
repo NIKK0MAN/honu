@@ -1,4 +1,4 @@
-// Honu: a Jellyfin client for TV and desktop.
+// Honu: a Jellyfin client for TV, desktop and phones.
 import 'dart:async';
 import 'dart:io';
 
@@ -16,6 +16,7 @@ import 'core/session/profiles.dart';
 import 'core/session/settings.dart';
 import 'core/updates.dart';
 import 'features/home/home_page.dart';
+import 'phone/phone_shell.dart';
 import 'ui/layout.dart';
 
 void main() {
@@ -28,7 +29,8 @@ void main() {
   };
   final store = ProfileStore.standard();
   final settings = HonuSettings(store.dir);
-  desktopLayout = decideLayout(settings.layout);
+  phoneLayout = isPhone;
+  desktopLayout = phoneLayout || decideLayout(settings.layout);
   // Every desktop: no video surface per song (fast skipping crashed it).
   soundOnlyMusic = Platform.isLinux || Platform.isMacOS || Platform.isWindows;
   desktopBridge = true;
@@ -57,7 +59,8 @@ void main() {
     HonuApp(
       store: store,
       settings: settings,
-      homeBuilder: (jf) => HomePage(jellyfin: jf),
+      homeBuilder: (jf) =>
+          phoneLayout ? PhoneShell(jellyfin: jf) : HomePage(jellyfin: jf),
     ),
   );
 }

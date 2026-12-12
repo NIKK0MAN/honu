@@ -172,6 +172,31 @@ abstract final class HonuText {
   static String label(String text) => text.toUpperCase();
 }
 
+/// Phone type (Figma "Visual — Mobile"): phones draw at their real size,
+/// not on the TV canvas, so they have their own scale.
+abstract final class HonuPhoneText {
+  static final title = HonuText._style(
+    HonuText._sans,
+    32,
+    FontWeight.w500,
+    tracking: -0.02,
+  );
+  static final button = HonuText._style(HonuText._sans, 16, FontWeight.w500);
+  static final body = HonuText._style(HonuText._sans, 15, FontWeight.w400);
+  static final bodyMedium = HonuText._style(
+    HonuText._sans,
+    15,
+    FontWeight.w500,
+  );
+  static final meta = HonuText._style(HonuText._mono, 13, FontWeight.w400);
+  static final label = HonuText._style(
+    HonuText._mono,
+    11,
+    FontWeight.w400,
+    tracking: 0.08,
+  );
+}
+
 /// Shadows and blurs (Figma effect styles). Figma blur radius ≈ 2× sigma.
 abstract final class HonuEffects {
   static List<BoxShadow> lift(HonuColors c) => [

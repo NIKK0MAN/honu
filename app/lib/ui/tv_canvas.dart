@@ -4,6 +4,8 @@
 // taller canvas rather than black bars.
 import 'package:material_ui/material_ui.dart';
 
+import 'layout.dart';
+
 const designWidth = 1920.0;
 
 class TvCanvas extends StatelessWidget {
@@ -12,6 +14,8 @@ class TvCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Phones draw at their real size (their own Figma screens).
+    if (phoneLayout) return child;
     return LayoutBuilder(
       builder: (context, box) {
         if (!box.hasBoundedWidth || box.maxWidth == 0) return child;

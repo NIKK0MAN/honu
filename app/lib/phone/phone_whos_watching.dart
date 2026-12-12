@@ -1,0 +1,156 @@
+// Who's watching on a phone (Figma M16): the profiles signed in on this
+// phone, two to a row, then Add profile. A profile whose sign-in is gone
+// goes back through sign-in on its server.
+import 'package:material_ui/material_ui.dart';
+
+import '../core/session/profiles.dart';
+import '../features/onboarding/services.dart';
+import '../ui/icons.dart';
+import '../ui/theme.dart';
+import '../ui/tokens.dart';
+import '../ui/user_face.dart';
+import 'phone_sign_in.dart';
+import 'phone_ui.dart';
+
+class PhoneWhosWatchingPage extends StatelessWidget {
+  const PhoneWhosWatchingPage({super.key});
+
+  Future<void> _open(BuildContext context, Profile p) async {
+    final services = HonuServices.of(context);
+    final jf = await services.store.open(p);
+    if (!context.mounted) return;
+    if (jf != null) return services.goHome(context, jf);
+    await _signIn(context, address: p.addresses.first, username: p.userName);
+  }
+
+  Future<void> _signIn(
+    BuildContext context, {
+    String? address,
+    String username = '',
+  }) => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => PhoneSignInPage(address: address, username: username),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final services = HonuServices.of(context);
+    // The profile used last comes first.
+    final recent = services.settings.recentUsers;
+    int rank(String id) {
+      final i = recent.indexOf(id);
+      return i < 0 ? recent.length : i;
+    }
+
+    final profiles = [...services.store.profiles]
+      ..sort((a, b) => rank(a.userId).compareTo(rank(b.userId)));
+    // Profiles on more than one server: say whose is where.
+    final servers = {for (final p in profiles) p.serverId ?? p.serverUrl};
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 72, 24, 32),
+          children: [
+            Text(
+              'Who’s watching?',
+              textAlign: TextAlign.center,
+              style: HonuPhoneText.title.copyWith(color: c.textPrimary),
+            ),
+            const SizedBox(height: 56),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 12,
+              runSpacing: 28,
+              children: [
+                for (final p in profiles)
+                  _Profile(
+                    name: p.userName,
+                    server: servers.length > 1 ? p.serverName : null,
+                    // Profile pictures are public on Jellyfin: no sign-in.
+                    picture:
+                        '${p.serverUrl}/Users/${p.userId}/Images/Primary'
+                        '?maxWidth=248&quality=90',
+                    onTap: () => _open(context, p),
+                  ),
+                _Profile(name: 'Add profile', onTap: () => _signIn(context)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Profile extends StatelessWidget {
+  const _Profile({
+    required this.name,
+    required this.onTap,
+    this.picture,
+    this.server,
+  });
+
+  final String name;
+  final String? picture;
+  final String? server;
+  final VoidCallback onTap;
+
+  bool get _add => picture == null;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      button: true,
+      label: name,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 146,
+          child: Column(
+            children: [
+              _add
+                  ? PhonePlastic(
+                      size: const Size.square(124),
+                      blur: false,
+                      child: HonuIcon(
+                        HonuIcons.plus,
+                        size: 30,
+                        color: c.textSecondary,
+                      ),
+                    )
+                  : SizedBox.square(
+                      dimension: 124,
+                      // Their tone while the picture loads, or without one.
+                      child: ClipOval(
+                        child: UserFace(url: picture!, name: name),
+                      ),
+                    ),
+              const SizedBox(height: 12),
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: (_add ? HonuPhoneText.body : HonuPhoneText.button)
+                    .copyWith(color: _add ? c.textSecondary : c.textPrimary),
+              ),
+              if (server case final s?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(
+                    HonuText.label(s),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: HonuPhoneText.label.copyWith(color: c.textSecondary),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

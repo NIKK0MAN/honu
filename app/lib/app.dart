@@ -15,6 +15,8 @@ import 'features/music/mini_player.dart';
 import 'features/onboarding/services.dart';
 import 'features/onboarding/welcome_page.dart';
 import 'features/onboarding/whos_watching_page.dart';
+import 'phone/phone_sign_in.dart';
+import 'phone/phone_whos_watching.dart';
 import 'ui/focusable.dart';
 import 'core/log.dart';
 import 'ui/layout.dart';
@@ -145,9 +147,12 @@ class _HonuAppState extends State<HonuApp> {
             ),
           ),
         ),
-        home: widget.store.profiles.isEmpty
-            ? const WelcomePage()
-            : const WhosWatchingPage(),
+        home: switch ((phoneLayout, widget.store.profiles.isEmpty)) {
+          (true, true) => const PhoneSignInPage(),
+          (true, false) => const PhoneWhosWatchingPage(),
+          (false, true) => const WelcomePage(),
+          (false, false) => const WhosWatchingPage(),
+        },
       ),
     );
   }
