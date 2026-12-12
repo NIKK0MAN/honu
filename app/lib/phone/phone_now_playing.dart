@@ -73,8 +73,17 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
     duration: HonuPod.growTime * 2.5,
   );
 
+  /// Playing on, risen over the queue (null: down).
+  PlayingOnPage? _playingOn;
+
+  /// When a pull down at a list's top last did something.
+  DateTime _pulled = DateTime(0);
+
   void _setMenu(_Menu m) {
-    setState(() => _menu = m);
+    setState(() {
+      _menu = m;
+      if (m == _Menu.closed) _playingOn = null;
+    });
     m == _Menu.closed ? _grow.reverse() : _grow.forward();
   }
 
@@ -181,6 +190,8 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
         body: GestureDetector(
           onVerticalDragEnd: (e) {
             if ((e.primaryVelocity ?? 0) <= 300) return;
+            // Playing on goes down first, then the tray, then the page.
+            if (_playingOn != null) return setState(() => _playingOn = null);
             _menu == _Menu.closed
                 ? Navigator.of(context).maybePop()
                 : _setMenu(_Menu.closed);
@@ -441,25 +452,39 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           ignoring: _menu == _Menu.closed,
                           child: Opacity(
                             opacity: ((t - 0.7) / 0.3).clamp(0.0, 1.0),
-                            child:
-                                NotificationListener<ScrollUpdateNotification>(
-                                  onNotification: (n) {
-                                    if (n.metrics.pixels < -80 &&
-                                        _menu != _Menu.closed) {
-                                      _setMenu(_Menu.closed);
-                                    }
-                                    return false;
-                                  },
-                                  child: _Tray(
-                                    music: _music,
-                                    tint: tint,
-                                    accent: artAccent(context, tint),
-                                    tab: _tab,
-                                    onTab: (t) => setState(() => _tab = t),
-                                    lyrics: _lyrics,
-                                    position: at,
-                                  ),
-                                ),
+                            child: NotificationListener<OverscrollNotification>(
+                              // A finger pulling down at a list's top
+                              // (the app doesn't bounce): Playing on
+                              // goes down, else the tray.
+                              onNotification: (n) {
+                                final now = DateTime.now();
+                                if (n.overscroll < -4 &&
+                                    n.dragDetails != null &&
+                                    _menu != _Menu.closed &&
+                                    // One step per pull, not one per
+                                    // report of it.
+                                    now.difference(_pulled) >
+                                        const Duration(milliseconds: 700)) {
+                                  _pulled = now;
+                                  _playingOn != null
+                                      ? setState(() => _playingOn = null)
+                                      : _setMenu(_Menu.closed);
+                                }
+                                return false;
+                              },
+                              child: _Tray(
+                                music: _music,
+                                tint: tint,
+                                accent: artAccent(context, tint),
+                                tab: _tab,
+                                onTab: (t) => setState(() => _tab = t),
+                                lyrics: _lyrics,
+                                position: at,
+                                playingOn: _playingOn,
+                                onPlayingOn: (p) =>
+                                    setState(() => _playingOn = p),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -480,14 +505,14 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           _TrayButton(
                             icon: HonuIcons.devices,
                             label: 'Playing on',
-                            onPressed: () {
-                              // This phone's music, even when the page
-                              // shows another device's.
-                              final here = HonuServices.maybeOf(context)?.music;
-                              if (here != null) {
-                                showPhonePlayingOn(context, here);
-                              }
-                            },
+                            on: _playingOn != null,
+                            // Raises the tray's colour over the queue with
+                            // the devices; again lowers it.
+                            onPressed: () => setState(
+                              () => _playingOn = _playingOn == null
+                                  ? PlayingOnPage.devices
+                                  : null,
+                            ),
                           ),
                         ),
                         (
@@ -989,9 +1014,13 @@ class _Tray extends StatelessWidget {
     required this.onTab,
     required this.lyrics,
     required this.position,
+    required this.playingOn,
+    required this.onPlayingOn,
   });
   final MusicPlayer music;
   final Color? tint;
+  final PlayingOnPage? playingOn;
+  final ValueChanged<PlayingOnPage?> onPlayingOn;
   final Color accent;
   final _Tab tab;
   final ValueChanged<_Tab> onTab;
@@ -999,18 +1028,35 @@ class _Tray extends StatelessWidget {
   final Duration position;
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      const SizedBox(height: 4),
-      _Tabs(tint: tint, tab: tab, onTab: onTab),
-      const SizedBox(height: 12),
-      Expanded(
-        child: tab == _Tab.queue
-            ? _QueueList(music: music, accent: accent)
-            : _Lyrics(lines: lyrics, position: position),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    // This phone's music, even when the page shows another device's.
+    final here = HonuServices.maybeOf(context)?.music;
+    // Playing on and the jam take the queue's place in the tray.
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: playingOn != null && here != null
+          ? PhonePlayingOn(
+              key: const ValueKey('playing on'),
+              music: here,
+              page: playingOn!,
+              onPage: onPlayingOn,
+              onClose: () => onPlayingOn(null),
+            )
+          : Column(
+              key: const ValueKey('queue'),
+              children: [
+                const SizedBox(height: 4),
+                _Tabs(tint: tint, tab: tab, onTab: onTab),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: tab == _Tab.queue
+                      ? _QueueList(music: music, accent: accent)
+                      : _Lyrics(lines: lyrics, position: position),
+                ),
+              ],
+            ),
+    );
+  }
 }
 
 /// Queue | Lyrics, as the desktop's tabs: a plastic pill in the art's
