@@ -3,6 +3,8 @@
 // wide where the TV's are 660), with the phone's own type on top.
 import 'package:material_ui/material_ui.dart';
 
+import '../core/jellyfin/jellyfin_client.dart';
+import '../ui/blurhash.dart';
 import '../ui/icons.dart';
 import '../ui/plastic.dart';
 import '../ui/theme.dart';
@@ -290,5 +292,129 @@ class PhoneFace extends StatelessWidget {
       ),
       child,
     ],
+  );
+}
+
+/// A plastic chip (Figma M02 "Sort · Recently added", M17 genres): 36
+/// tall, cream when [lit].
+class PhoneChip extends StatelessWidget {
+  const PhoneChip({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.lit = false,
+    this.icon,
+  });
+  final String label;
+  final VoidCallback onPressed;
+  final bool lit;
+  final HonuIcons? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final color = lit ? c.focusOn : c.textPrimary;
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          if (icon != null) HonuIcon(icon!, size: 16, color: color),
+          Text(
+            label,
+            style: HonuPhoneText.meta.copyWith(
+              fontFamily: HonuPhoneText.body.fontFamily,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      button: true,
+      selected: lit,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: SizedBox(
+          height: 36,
+          child: lit
+              ? PhoneFace(
+                  lit: true,
+                  child: Center(widthFactor: 1, child: content),
+                )
+              : _PlasticBehind(child: content),
+        ),
+      ),
+    );
+  }
+}
+
+/// Glass A plastic sized to [child] (chips, whose width comes from text).
+class _PlasticBehind extends StatelessWidget {
+  const _PlasticBehind({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    children: [
+      Positioned.fill(
+        child: LayoutBuilder(
+          builder: (context, box) =>
+              PhonePlastic(size: box.biggest, blur: false),
+        ),
+      ),
+      child,
+    ],
+  );
+}
+
+/// An item's art, or a quiet block while there's none (Figma tiles).
+class PhoneArt extends StatelessWidget {
+  const PhoneArt({
+    super.key,
+    required this.jellyfin,
+    required this.item,
+    required this.image,
+    required this.width,
+  });
+  final Jellyfin jellyfin;
+  final MediaItem item;
+  final (String, String, String)? image;
+
+  /// Laid-out width; decoded at 3× for sharp phone screens.
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(4),
+    child: image == null
+        ? ColoredBox(color: context.colors.surfaceGlass)
+        : HonuImage(
+            url: jellyfin.imageUrl(image!, maxWidth: (width * 3).round()),
+            headers: jellyfin.headers,
+            width: (width * 3).round(),
+            blurHash: item.blurHash(image),
+          ),
+  );
+}
+
+/// A row heading (Figma "Continue watching").
+class PhoneHeading extends StatelessWidget {
+  const PhoneHeading(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 28, 24, 12),
+    child: Text(
+      text,
+      style: HonuPhoneText.title.copyWith(
+        fontSize: 19,
+        color: context.colors.textPrimary,
+      ),
+    ),
   );
 }

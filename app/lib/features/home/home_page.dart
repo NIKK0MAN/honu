@@ -985,7 +985,7 @@ class _HomeSkeleton extends StatelessWidget {
 }
 
 /// "2024 · 1h 48m · Documentary · ★ 8.2"
-List<String> _meta(MediaItem item) {
+List<String> itemMeta(MediaItem item) {
   final runtime = item.runtime;
   return [
     if (item.year != null) '${item.year}',
@@ -1222,7 +1222,7 @@ class _HeroInfo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final meta = _meta(item);
+    final meta = itemMeta(item);
     // Anchored at the bottom: the dots at the foot, as in Figma. The text
     // column is 760 wide; only the title may run wider.
     return Align(

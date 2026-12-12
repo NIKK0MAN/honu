@@ -1,0 +1,134 @@
+// Phone Music (Figma M06, "For you"): Recently played, Recently added and
+// Your playlists as rows of square covers. Browsing albums and artists
+// (with the Sort chip) comes later.
+import 'package:material_ui/material_ui.dart';
+
+import '../core/jellyfin/jellyfin_client.dart';
+import '../ui/theme.dart';
+import '../ui/tokens.dart';
+import 'phone_ui.dart';
+
+class PhoneMusic extends StatefulWidget {
+  const PhoneMusic({super.key, required this.jellyfin, required this.library});
+  final Jellyfin jellyfin;
+  final Library library;
+
+  @override
+  State<PhoneMusic> createState() => _PhoneMusicState();
+}
+
+class _PhoneMusicState extends State<PhoneMusic> {
+  List<(String, List<MediaItem>)>? _rows;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final jf = widget.jellyfin;
+    try {
+      final r = await Future.wait([
+        jf.recentlyPlayedAlbums(),
+        jf.latestAlbums(widget.library.id),
+        jf.playlists(),
+      ]);
+      if (!mounted) return;
+      setState(
+        () => _rows = [
+          ('Recently played', r[0]),
+          ('Recently added', r[1]),
+          ('Your playlists', r[2]),
+        ].where((row) => row.$2.isNotEmpty).toList(),
+      );
+    } on JellyfinException {
+      if (mounted) setState(() => _rows = const []);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final rows = _rows;
+    return SafeArea(
+      bottom: false,
+      child: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.only(top: 16, bottom: 120),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                'Music',
+                style: HonuPhoneText.title.copyWith(color: c.textPrimary),
+              ),
+            ),
+            if (rows != null && rows.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Nothing in ${widget.library.name} yet.',
+                  style: HonuPhoneText.body.copyWith(color: c.textSecondary),
+                ),
+              ),
+            for (final (title, items)
+                in rows ?? const <(String, List<MediaItem>)>[]) ...[
+              PhoneHeading(title),
+              SizedBox(
+                height: 162,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (_, i) {
+                    final item = items[i];
+                    return SizedBox(
+                      width: 112,
+                      child: Column(
+                        spacing: 2,
+                        children: [
+                          SizedBox.square(
+                            dimension: 112,
+                            child: PhoneArt(
+                              jellyfin: widget.jellyfin,
+                              item: item,
+                              image: item.poster,
+                              width: 112,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: HonuPhoneText.body.copyWith(
+                              fontSize: 13,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          if (item.artist != null)
+                            Text(
+                              item.artist!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: HonuPhoneText.label.copyWith(
+                                letterSpacing: 0,
+                                color: c.textTertiary,
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

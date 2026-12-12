@@ -1,11 +1,13 @@
 // The phone's signed-in shell (Figma M01): the five sections under a
-// floating plastic tab bar (Glass A) at the bottom. The sections' own
-// screens come in the next build steps; for now each shows its name.
+// floating plastic tab bar (Glass A) at the bottom.
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_home.dart';
+import 'phone_library.dart';
+import 'phone_music.dart';
 import 'phone_ui.dart';
 
 class PhoneShell extends StatefulWidget {
@@ -20,6 +22,54 @@ class _PhoneShellState extends State<PhoneShell> {
   static const tabs = ['Home', 'Movies', 'TV', 'Music', 'Books'];
   int _tab = 0;
 
+  /// The server's libraries; a tab shows the first of its kind.
+  List<Library>? _libraries;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.jellyfin.libraries().then(
+      (l) => mounted ? setState(() => _libraries = l) : null,
+      onError: (_) => mounted ? setState(() => _libraries = const []) : null,
+    );
+  }
+
+  Widget _section(String title, String type, HonuColors c) {
+    final libraries = _libraries;
+    if (libraries == null) return const SizedBox.expand();
+    final library = libraries
+        .where((l) => l.collectionType == type)
+        .firstOrNull;
+    if (library == null) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              Text(
+                title,
+                style: HonuPhoneText.title.copyWith(color: c.textPrimary),
+              ),
+              Text(
+                'This server has no ${title == 'TV' ? 'TV' : title.toLowerCase()} library.',
+                style: HonuPhoneText.body.copyWith(color: c.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return type == 'music'
+        ? PhoneMusic(jellyfin: widget.jellyfin, library: library)
+        : PhoneLibraryPage(
+            jellyfin: widget.jellyfin,
+            library: library,
+            title: title,
+          );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -31,29 +81,14 @@ class _PhoneShellState extends State<PhoneShell> {
           IndexedStack(
             index: _tab,
             children: [
-              for (final t in tabs)
-                SafeArea(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 120),
-                    children: [
-                      Text(
-                        t,
-                        style: HonuPhoneText.title.copyWith(
-                          color: c.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        t == 'Home'
-                            ? 'Signed in as ${widget.jellyfin.userName ?? ''}.'
-                            : 'Coming in the next build step.',
-                        style: HonuPhoneText.body.copyWith(
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              PhoneHome(jellyfin: widget.jellyfin),
+              for (final (t, type) in [
+                ('Movies', 'movies'),
+                ('TV', 'tvshows'),
+                ('Music', 'music'),
+                ('Books', 'books'),
+              ])
+                _section(t, type, c),
             ],
           ),
           Positioned(
