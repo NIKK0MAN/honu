@@ -740,9 +740,11 @@ class _ImagesState extends State<_Images> {
                     // As tall as the phone's other nav bars (52), in the
                     // panel's scaled-down canvas.
                     SizedBox(
-                      width: double.infinity,
                       height: phoneControl / SidePanel.phoneScale,
-                      child: FittedBox(child: segmented),
+                      child: FittedBox(
+                        alignment: Alignment.centerLeft,
+                        child: segmented,
+                      ),
                     )
                   else
                     segmented,

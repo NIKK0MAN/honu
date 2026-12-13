@@ -374,7 +374,6 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
               padding: const EdgeInsets.only(top: 16),
               sliver: SliverToBoxAdapter(
                 child: PhoneTabsPill(
-                  center: true,
                   tabs: [for (final v in _BookView.values) (v.name, v.label)],
                   chosen: _bookView.name,
                   onChoose: (id) => _showBooks(
