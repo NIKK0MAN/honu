@@ -17,6 +17,7 @@ import '../ui/icons.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_artist.dart';
 import 'phone_downloads.dart';
 import 'phone_now_playing.dart';
 import 'phone_ui.dart';
@@ -130,16 +131,21 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
                       album.name,
                       style: HonuPhoneText.title.copyWith(color: c.textPrimary),
                     ),
-                    Text(
-                      HonuText.label(
-                        [
-                          ?album.artist,
-                          if (album.year != null) '${album.year}',
-                          if (length.isNotEmpty) length,
-                        ].join(' · '),
-                      ),
-                      style: HonuPhoneText.meta.copyWith(
-                        color: c.textSecondary,
+                    // The artist's name opens their page.
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => openPhoneArtistOf(context, _jf, album),
+                      child: Text(
+                        HonuText.label(
+                          [
+                            ?album.artist,
+                            if (album.year != null) '${album.year}',
+                            if (length.isNotEmpty) length,
+                          ].join(' · '),
+                        ),
+                        style: HonuPhoneText.meta.copyWith(
+                          color: c.textSecondary,
+                        ),
                       ),
                     ),
                   ],
