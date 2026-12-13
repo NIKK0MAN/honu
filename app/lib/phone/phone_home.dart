@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../ui/logo.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
-import '../features/home/home_page.dart' show itemMeta;
 import '../ui/blurhash.dart';
 import '../ui/layout.dart' show podSize;
 import '../ui/icons.dart';
@@ -296,22 +295,37 @@ class _PhoneHomeState extends State<PhoneHome> {
             // Up into the art a little, off the fade's darkest part.
             bottom: 36,
             child: IgnorePointer(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 6,
+              // The title (its logo) with the slide dots on the right,
+              // their bottoms level; no line under it.
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                spacing: 16,
                 children: [
-                  // Its logo artwork, as the desktop's hero; the title as
-                  // text without one.
-                  switch (item.logo) {
-                    final logo? => Semantics(
-                      label: item.title,
-                      child: HonuLogo(
-                        key: ValueKey(item.id),
-                        url: _jf.imageUrl(logo, maxWidth: 900),
-                        headers: _jf.headers,
-                        width: 260,
-                        height: 96,
-                        fallback: Text(
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: switch (item.logo) {
+                        final logo? => Semantics(
+                          label: item.title,
+                          child: HonuLogo(
+                            key: ValueKey(item.id),
+                            url: _jf.imageUrl(logo, maxWidth: 900),
+                            headers: _jf.headers,
+                            width: 260,
+                            height: 96,
+                            fallback: Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: HonuPhoneText.title.copyWith(
+                                fontSize: 38,
+                                height: 1.05,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        null => Text(
                           item.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -321,49 +335,26 @@ class _PhoneHomeState extends State<PhoneHome> {
                             color: c.textPrimary,
                           ),
                         ),
-                      ),
+                      },
                     ),
-                    null => Text(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: HonuPhoneText.title.copyWith(
-                        fontSize: 38,
-                        height: 1.05,
-                        color: c.textPrimary,
-                      ),
-                    ),
-                  },
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          itemMeta(item).take(3).join(' · '),
-                          style: HonuPhoneText.body.copyWith(
-                            fontSize: 13,
-                            color: c.textSecondary,
-                          ),
-                        ),
-                      ),
-                      if (_hero.length > 1)
-                        Row(
-                          spacing: 6,
-                          children: [
-                            for (var i = 0; i < _hero.length; i++)
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: i == _heroIndex
-                                      ? c.textPrimary
-                                      : c.textTertiary,
-                                ),
-                              ),
-                          ],
-                        ),
-                    ],
                   ),
+                  if (_hero.length > 1)
+                    Row(
+                      spacing: 6,
+                      children: [
+                        for (var i = 0; i < _hero.length; i++)
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: i == _heroIndex
+                                  ? c.textPrimary
+                                  : c.textTertiary,
+                            ),
+                          ),
+                      ],
+                    ),
                 ],
               ),
             ),

@@ -3,6 +3,8 @@
 // season tabs and its episodes; then cast and More like this. The TV's pod
 // floats at the bottom: Play in the circle, favourite and the line
 // ("2h 1m · 4K HDR", "S2 · E4 · 32 min") in the pill, tinted by the art.
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -181,6 +183,18 @@ class _PhoneDetailsState extends State<PhoneDetails> {
   int? _audio, _subtitle;
   bool _library = false, _canFind = false;
   final _scroll = ScrollController();
+
+  /// The first screen's height (art to episodes), once laid out: where
+  /// Friends starts. A swipe goes between the top and there.
+  final _first = GlobalKey();
+  double? _firstHeight;
+
+  void _measureFirst() {
+    final h = _first.currentContext?.size?.height;
+    if (h != null && h != _firstHeight && mounted) {
+      setState(() => _firstHeight = h);
+    }
+  }
 
   /// Inside the page's [PanelHost]: sheets opened from here are panels.
   final _body = GlobalKey();
@@ -435,6 +449,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
   Widget build(BuildContext context) => ArtGround(tint: _tint, builder: _page);
 
   Widget _page(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureFirst());
     final c = context.colors;
     final item = _item;
     final top = MediaQuery.paddingOf(context).top;
@@ -467,11 +482,20 @@ class _PhoneDetailsState extends State<PhoneDetails> {
             children: [
               ListView(
                 controller: _scroll,
+                physics: _FriendsStop(
+                  // Friends' heading just under the back button.
+                  stop: _firstHeight == null || _firstHeight! > screen + 1
+                      ? null
+                      : _firstHeight! - (top + 48),
+                  parent: ScrollConfiguration.of(context)
+                      .getScrollPhysics(context),
+                ),
                 padding: EdgeInsets.only(bottom: 140 + bottom),
                 children: [
                   // The first screen: art, title, about and episodes;
                   // Friends and the rest start below the pod.
                   ConstrainedBox(
+                    key: _first,
                     constraints: BoxConstraints(
                       minHeight: screen - (bottom > 0 ? bottom : 16),
                     ),
@@ -626,71 +650,90 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                       ],
                     ),
                   ),
-                  if (_reviews case final reviews?) ...[
-                    PhoneHeading(reviewsTitle(reviews)),
-                    // The desktop's cards, at a phone's size.
-                    FittedBox(
-                      fit: BoxFit.fitWidth,
-                      child: SizedBox(
-                        width:
-                            MediaQuery.sizeOf(context).width /
-                            SidePanel.phoneScale,
-                        child: ReviewCards(
-                          jellyfin: _jf,
-                          item: item,
-                          reviews: reviews,
-                          tint: _tint,
-                          inset: 24 / SidePanel.phoneScale,
-                          onChanged: _loadReviews,
-                        ),
-                      ),
+                  // The second screen: at least as tall as the phone
+                  // under the back button, so Friends can reach the top.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: screen - (top + 48) - 140 - bottom,
                     ),
-                  ],
-                  if (cast.isNotEmpty) ...[
-                    const PhoneHeading('Cast'),
-                    SizedBox(
-                      height: 116,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        itemCount: cast.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 14),
-                        itemBuilder: (_, i) => GestureDetector(
-                          onTap: () => openPhonePerson(context, _jf, cast[i]),
-                          child: _Person(jellyfin: _jf, person: cast[i]),
-                        ),
-                      ),
-                    ),
-                  ],
-                  if (_similar.isNotEmpty) ...[
-                    const PhoneHeading('More like this'),
-                    SizedBox(
-                      height: 165,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        itemCount: _similar.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 12),
-                        itemBuilder: (_, i) {
-                          final s = _similar[i];
-                          return GestureDetector(
-                            onTap: () => openPhoneItem(context, _jf, s),
-                            onLongPress: () =>
-                                showPhoneHoldMenu(context, _jf, s),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_reviews case final reviews?) ...[
+                          PhoneHeading(reviewsTitle(reviews)),
+                          // The desktop's cards, at a phone's size.
+                          FittedBox(
+                            fit: BoxFit.fitWidth,
                             child: SizedBox(
-                              width: 110,
-                              child: PhoneArt(
+                              width:
+                                  MediaQuery.sizeOf(context).width /
+                                  SidePanel.phoneScale,
+                              child: ReviewCards(
                                 jellyfin: _jf,
-                                item: s,
-                                image: s.poster,
-                                width: 110,
+                                item: item,
+                                reviews: reviews,
+                                tint: _tint,
+                                inset: 24 / SidePanel.phoneScale,
+                                onChanged: _loadReviews,
                               ),
                             ),
-                          );
-                        },
-                      ),
+                          ),
+                        ],
+                        if (cast.isNotEmpty) ...[
+                          const PhoneHeading('Cast'),
+                          SizedBox(
+                            height: 116,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                              ),
+                              itemCount: cast.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 14),
+                              itemBuilder: (_, i) => GestureDetector(
+                                onTap: () =>
+                                    openPhonePerson(context, _jf, cast[i]),
+                                child: _Person(jellyfin: _jf, person: cast[i]),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (_similar.isNotEmpty) ...[
+                          const PhoneHeading('More like this'),
+                          SizedBox(
+                            height: 165,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                              ),
+                              itemCount: _similar.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 12),
+                              itemBuilder: (_, i) {
+                                final s = _similar[i];
+                                return GestureDetector(
+                                  onTap: () => openPhoneItem(context, _jf, s),
+                                  onLongPress: () =>
+                                      showPhoneHoldMenu(context, _jf, s),
+                                  child: SizedBox(
+                                    width: 110,
+                                    child: PhoneArt(
+                                      jellyfin: _jf,
+                                      item: s,
+                                      image: s.poster,
+                                      width: 110,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
+                  ),
                 ],
               ),
               const PhoneBackButton(),
@@ -1084,4 +1127,63 @@ class _Person extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The desktop's two screens on a phone: from the top, a swipe goes to
+/// [stop] (Friends at the top) and from there, up, back to the top; below
+/// it the page scrolls freely, and a fling up stops at [stop] first. Null
+/// [stop]: plain scrolling (a long first screen, a series' episodes).
+class _FriendsStop extends ScrollPhysics {
+  const _FriendsStop({required this.stop, super.parent});
+  final double? stop;
+
+  @override
+  _FriendsStop applyTo(ScrollPhysics? ancestor) =>
+      _FriendsStop(stop: stop, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    final plain = super.createBallisticSimulation(position, velocity);
+    final at = stop?.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (at == null || at <= position.minScrollExtent) return plain;
+    final x = position.pixels;
+    final t = toleranceFor(position);
+    // Out past either end: the platform's bounce back.
+    if (x < position.minScrollExtent || x > position.maxScrollExtent) {
+      return plain;
+    }
+    if (x < at - t.distance || (x <= at + t.distance && velocity < 0)) {
+      // In the first screen: to Friends or the top, by the swipe's way
+      // (a slow let-go: the nearer).
+      final to = velocity > t.velocity
+          ? at
+          : velocity < -t.velocity
+          ? position.minScrollExtent
+          : (x > at / 2 ? at : position.minScrollExtent);
+      if ((to - x).abs() <= t.distance) return plain;
+      return ScrollSpringSimulation(spring, x, to, velocity, tolerance: t);
+    }
+    // Below Friends: a fling up stops at Friends.
+    if (velocity < 0 && plain != null) return _StopAt(plain, at);
+    return plain;
+  }
+}
+
+/// [inner], but ending at [floor] when it would pass it going up.
+class _StopAt extends Simulation {
+  _StopAt(this.inner, this.floor);
+  final Simulation inner;
+  final double floor;
+
+  @override
+  double x(double time) => math.max(inner.x(time), floor);
+
+  @override
+  double dx(double time) => inner.x(time) <= floor ? 0 : inner.dx(time);
+
+  @override
+  bool isDone(double time) => inner.x(time) <= floor || inner.isDone(time);
 }
