@@ -368,7 +368,7 @@ class PhoneChip extends StatelessWidget {
   final HonuIcons? icon;
 
   /// A page control (Sort, Figma "Soft · Page controls"): as tall as the
-  /// back button, a plastic body with a raised face in it.
+  /// back button, the tab pills' plastic.
   final bool control;
 
   @override
@@ -407,6 +407,8 @@ class PhoneChip extends StatelessWidget {
         child: control
             ? SizedBox(
                 height: phoneControl,
+                // The tab pills' plastic (the desktop's Explore and Sort
+                // match its tabs); a face in it only when lit.
                 child: _PlasticBehind(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -414,10 +416,12 @@ class PhoneChip extends StatelessWidget {
                     ),
                     child: SizedBox(
                       height: phoneControlFace,
-                      child: PhoneFace(
-                        lit: lit,
-                        child: Center(widthFactor: 1, child: content),
-                      ),
+                      child: lit
+                          ? PhoneFace(
+                              lit: true,
+                              child: Center(widthFactor: 1, child: content),
+                            )
+                          : Center(widthFactor: 1, child: content),
                     ),
                   ),
                 ),
