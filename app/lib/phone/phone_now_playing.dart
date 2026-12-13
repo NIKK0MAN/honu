@@ -35,8 +35,8 @@ void openPhoneNowPlaying(BuildContext context, MusicPlayer music) =>
       ),
     );
 
-/// Leaves Now Playing for the page of item [id] (the song's album or
-/// artist), once it's in; offline, stays.
+/// Opens the page of item [id] (the song's album or artist) over Now
+/// Playing, once it's in, so back comes back here; offline, stays.
 Future<void> _leaveFor(
   BuildContext context,
   Jellyfin jf,
@@ -52,7 +52,6 @@ Future<void> _leaveFor(
     return;
   }
   if (!nav.mounted) return;
-  nav.pop();
   nav.push(MaterialPageRoute<void>(builder: (_) => page(jf, item)));
 }
 
