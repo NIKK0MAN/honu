@@ -852,19 +852,30 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                             ),
                           ],
                         ),
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 160),
-                          child: PhoneSettingsPanel(
-                            key: ValueKey(shown),
-                            tint: _tint,
-                            eyebrow: switch (shown) {
-                              _Settings.root || _Settings.version => item.title,
-                              _ => 'Settings',
-                            },
-                            title: shown.label,
-                            rows: _menuRows(shown),
-                            onBack: _menuBack,
-                            onClose: () => _openMenu(null),
+                        // Turning back upright from the player, the page is
+                        // briefly sideways and this a sliver: laid out at a
+                        // usable height and clipped, not crushed.
+                        child: ClipRect(
+                          child: OverflowBox(
+                            alignment: Alignment.topCenter,
+                            minHeight: 0,
+                            maxHeight: math.max(screen - artBottom, 320),
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 160),
+                              child: PhoneSettingsPanel(
+                                key: ValueKey(shown),
+                                tint: _tint,
+                                eyebrow: switch (shown) {
+                                  _Settings.root ||
+                                  _Settings.version => item.title,
+                                  _ => 'Settings',
+                                },
+                                title: shown.label,
+                                rows: _menuRows(shown),
+                                onBack: _menuBack,
+                                onClose: () => _openMenu(null),
+                              ),
+                            ),
                           ),
                         ),
                       ),
