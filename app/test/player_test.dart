@@ -65,6 +65,8 @@ class _FakeVideo extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   @override
   Future<void> setLooping(int playerId, bool looping) async {}
   @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+  @override
   Future<void> setVolume(int playerId, double volume) async {}
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}

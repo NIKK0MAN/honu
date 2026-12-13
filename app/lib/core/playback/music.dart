@@ -463,8 +463,19 @@ VideoPlayerController _song(
 }) => soundOnlyMusic
     ? SoundOnlyController(uri, httpHeaders: httpHeaders)
     : uri.isScheme('file')
-    ? VideoPlayerController.file(File(uri.toFilePath()))
-    : VideoPlayerController.networkUrl(uri, httpHeaders: httpHeaders);
+    ? VideoPlayerController.file(
+        File(uri.toFilePath()),
+        videoPlayerOptions: _background,
+      )
+    : VideoPlayerController.networkUrl(
+        uri,
+        httpHeaders: httpHeaders,
+        videoPlayerOptions: _background,
+      );
+
+/// Music plays on with the phone locked or in another app (the player
+/// pauses itself in the background otherwise; films still do).
+final _background = VideoPlayerOptions(allowBackgroundPlayback: true);
 
 /// A song's saved copy on this device, else the server's file.
 Uri _songUri(Jellyfin jf, MediaItem track) =>
