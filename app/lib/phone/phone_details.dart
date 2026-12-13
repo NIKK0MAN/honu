@@ -26,6 +26,7 @@ import '../features/player/player_page.dart'
     show honuDrawsSubtitle, videoQualities;
 import '../ui/pod_menu.dart' show PodMenuRow;
 import '../ui/sheet.dart' show PanelHost;
+import 'phone_person.dart';
 import 'phone_ui.dart';
 
 /// Opens [item]'s page: a book's, or a film's, series' or episode's.
@@ -555,8 +556,10 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                         padding: const EdgeInsets.symmetric(horizontal: 24),
                         itemCount: cast.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 14),
-                        itemBuilder: (_, i) =>
-                            _Person(jellyfin: _jf, person: cast[i]),
+                        itemBuilder: (_, i) => GestureDetector(
+                          onTap: () => openPhonePerson(context, _jf, cast[i]),
+                          child: _Person(jellyfin: _jf, person: cast[i]),
+                        ),
                       ),
                     ),
                   ],
