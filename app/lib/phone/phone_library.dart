@@ -11,6 +11,7 @@ import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
 import '../features/onboarding/services.dart';
 import '../features/library/explore_page.dart';
+import '../ui/icons.dart';
 import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -428,6 +429,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                     spacing: 10,
                     children: [
                       PhoneChip(
+                        icon: HonuIcons.layers,
                         label: sortLabel(_sorts[_choice.sort]!, n),
                         lit: n > 0,
                         control: true,
@@ -435,6 +437,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                       ),
                       PhoneChip(
                         label: 'Explore',
+                        icon: HonuIcons.grid,
                         control: true,
                         onPressed: _explore,
                       ),
