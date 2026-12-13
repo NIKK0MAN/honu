@@ -217,7 +217,7 @@ class _PhoneFriendState extends State<PhoneFriend> {
   Widget _row(List<MediaItem> items) {
     final albums = items.every((i) => i.isAlbum);
     return SizedBox(
-      height: albums ? 172 : 222,
+      height: albums ? 178 : 222,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -238,7 +238,7 @@ class _PhoneFriendState extends State<PhoneFriend> {
             behavior: HitTestBehavior.opaque,
             onTap: () => _open(item),
             onLongPress: () => showPhoneHoldMenu(context, _jf, item),
-            child: _Poster(
+            child: PhonePoster(
               jellyfin: _jf,
               item: item,
               // Out of five, as the stars show it.
@@ -249,57 +249,6 @@ class _PhoneFriendState extends State<PhoneFriend> {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-/// A poster with its title and one line under it.
-class _Poster extends StatelessWidget {
-  const _Poster({required this.jellyfin, required this.item, this.under});
-  final Jellyfin jellyfin;
-  final MediaItem item;
-  final String? under;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return SizedBox(
-      width: 110,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 2,
-        children: [
-          SizedBox(
-            height: 165,
-            child: PhoneArt(
-              jellyfin: jellyfin,
-              item: item,
-              image: item.poster,
-              width: 110,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            item.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: HonuPhoneText.body.copyWith(
-              fontSize: 13,
-              color: c.textPrimary,
-            ),
-          ),
-          if (under != null)
-            Text(
-              under!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: HonuPhoneText.label.copyWith(
-                letterSpacing: 0,
-                color: c.textTertiary,
-              ),
-            ),
-        ],
       ),
     );
   }

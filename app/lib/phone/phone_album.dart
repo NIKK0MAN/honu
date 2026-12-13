@@ -42,9 +42,6 @@ class PhoneAlbum extends StatefulWidget {
 }
 
 class _PhoneAlbumState extends State<PhoneAlbum> {
-  /// The art tapped: back hidden, to see it whole; tapped again, back.
-  bool _bare = false;
-
   Jellyfin get _jf => widget.jellyfin;
   late final MediaItem _album = widget.album;
   List<MediaItem>? _tracks;
@@ -120,8 +117,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
               // The page's colour behind the clock and camera.
               SizedBox(height: top),
               LayoutBuilder(
-                builder: (context, box) => GestureDetector(
-                  onTap: () => setState(() => _bare = !_bare),
+                builder: (context, box) => PhoneArtTap(
                   child: SizedBox.square(
                     dimension: box.maxWidth,
                     child: cover == null
@@ -201,7 +197,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
               ),
             ],
           ),
-          PhoneBackButton(hidden: _bare),
+          const PhoneBackButton(),
           Positioned(
             left: 24,
             right: 24,

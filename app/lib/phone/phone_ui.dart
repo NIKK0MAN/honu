@@ -171,30 +171,47 @@ class PhoneIconButton extends StatelessWidget {
   );
 }
 
+/// The art tapped on any page: back (and Now Playing's song) hidden, to
+/// see it whole, on every page until the art is tapped again.
+final phoneArtBare = ValueNotifier(false);
+
+/// A page's art, which hides or shows back (and the song) when tapped.
+class PhoneArtTap extends StatelessWidget {
+  const PhoneArtTap({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: () => phoneArtBare.value = !phoneArtBare.value,
+    child: child,
+  );
+}
+
 /// Back on a page's art (an album, film, show or book): small, in its top
 /// left, as far in from the art's top as from the screen's side (the pod's
 /// margin). A [Stack]'s child.
 class PhoneBackButton extends StatelessWidget {
-  const PhoneBackButton({super.key, this.hidden = false});
-
-  /// Faded out (the art tapped, to see it whole).
-  final bool hidden;
+  const PhoneBackButton({super.key});
 
   @override
   Widget build(BuildContext context) => Positioned(
     left: 24,
     top: MediaQuery.paddingOf(context).top + 24,
-    child: IgnorePointer(
-      ignoring: hidden,
-      child: AnimatedOpacity(
-        opacity: hidden ? 0 : 1,
-        duration: const Duration(milliseconds: 200),
-        child: PhoneIconButton(
-          icon: HonuIcons.back,
-          semanticLabel: 'Back',
-          size: 40,
-          onPressed: () => Navigator.of(context).maybePop(),
+    child: ValueListenableBuilder(
+      valueListenable: phoneArtBare,
+      builder: (context, hidden, child) => IgnorePointer(
+        ignoring: hidden,
+        child: AnimatedOpacity(
+          opacity: hidden ? 0 : 1,
+          duration: const Duration(milliseconds: 200),
+          child: child,
         ),
+      ),
+      child: PhoneIconButton(
+        icon: HonuIcons.back,
+        semanticLabel: 'Back',
+        size: 40,
+        onPressed: () => Navigator.of(context).maybePop(),
       ),
     ),
   );
@@ -819,6 +836,62 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// A poster with its title and one line under it.
+class PhonePoster extends StatelessWidget {
+  const PhonePoster({
+    super.key,
+    required this.jellyfin,
+    required this.item,
+    this.under,
+  });
+  final Jellyfin jellyfin;
+  final MediaItem item;
+  final String? under;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return SizedBox(
+      width: 110,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 2,
+        children: [
+          SizedBox(
+            height: 165,
+            child: PhoneArt(
+              jellyfin: jellyfin,
+              item: item,
+              image: item.poster,
+              width: 110,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            item.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: HonuPhoneText.body.copyWith(
+              fontSize: 13,
+              color: c.textPrimary,
+            ),
+          ),
+          if (under != null)
+            Text(
+              under!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: HonuPhoneText.label.copyWith(
+                letterSpacing: 0,
+                color: c.textTertiary,
+              ),
+            ),
+        ],
       ),
     );
   }
