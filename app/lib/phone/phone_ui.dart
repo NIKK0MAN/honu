@@ -196,10 +196,13 @@ class PhoneArtTap extends StatelessWidget {
 /// left, as far in from the art's top as from the screen's side (the pod's
 /// margin). A [Stack]'s child.
 class PhoneBackButton extends StatelessWidget {
-  const PhoneBackButton({super.key, this.tint});
+  const PhoneBackButton({super.key, this.tint, this.always = false});
 
   /// The page's art colour, as its pod.
   final Color? tint;
+
+  /// Shown even while the art's tapped away (a page with no art to see).
+  final bool always;
 
   @override
   Widget build(BuildContext context) => Positioned(
@@ -207,14 +210,17 @@ class PhoneBackButton extends StatelessWidget {
     top: MediaQuery.paddingOf(context).top + 24,
     child: ValueListenableBuilder(
       valueListenable: phoneArtBare,
-      builder: (context, hidden, child) => IgnorePointer(
-        ignoring: hidden,
-        child: AnimatedOpacity(
-          opacity: hidden ? 0 : 1,
-          duration: const Duration(milliseconds: 200),
-          child: child,
-        ),
-      ),
+      builder: (context, bare, child) {
+        final hidden = bare && !always;
+        return IgnorePointer(
+          ignoring: hidden,
+          child: AnimatedOpacity(
+            opacity: hidden ? 0 : 1,
+            duration: const Duration(milliseconds: 200),
+            child: child,
+          ),
+        );
+      },
       child: PhoneIconButton(
         icon: HonuIcons.back,
         semanticLabel: 'Back',

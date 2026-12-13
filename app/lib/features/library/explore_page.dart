@@ -519,7 +519,7 @@ class _ExplorePageState extends State<ExplorePage>
                       ),
                     ),
                   if (phoneLayout) ...[
-                    const PhoneBackButton(),
+                    const PhoneBackButton(always: true),
                     // Where you are, beside back.
                     Positioned(
                       left: 80,
