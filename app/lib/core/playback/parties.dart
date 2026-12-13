@@ -30,6 +30,10 @@ class Parties extends ChangeNotifier {
   /// In a SyncPlay group: the player follows the party.
   bool get inParty => sync?.groupId != null;
 
+  /// The player that set [watching]: one closing after a newer one took
+  /// over (the next episode, a swap) leaves it be.
+  Object? watcher;
+
   /// What the player here shows (set while it's open). Closing it shows
   /// the party's pod (on a phone), so listeners hear of it, a moment later
   /// (it changes while the player is built and torn down).
