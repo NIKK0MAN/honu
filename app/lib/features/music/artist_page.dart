@@ -1,5 +1,5 @@
 // An artist (Figma 10c): their picture fills the left half; on the right,
-// their album and song counts, name, albums and the albums they appear on;
+// their album and song counts, name, your top songs by them, albums and the albums they appear on;
 // the pod plays all their
 // songs, shuffles them, or adds the artist to favourites.
 import 'dart:math' as math;
@@ -23,6 +23,8 @@ import '../library/edit_item.dart';
 import '../onboarding/services.dart';
 import 'album_menu.dart';
 import 'album_page.dart';
+import 'song_menu.dart';
+import 'top_songs.dart';
 
 class ArtistPage extends StatefulWidget {
   const ArtistPage({super.key, required this.jellyfin, required this.artist});
@@ -41,6 +43,8 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
   List<MediaItem> _albums = const [];
   List<MediaItem> _songs = const [];
   List<MediaItem> _appearsOn = const [];
+  List<MediaItem> _top = const []; // your most played, up to 20
+  final _topNodes = List.generate(20, (_) => FocusNode());
   final _scroll = ScrollController();
   final _playNode = FocusNode();
   final _firstAlbum = FocusNode(); // Up / Down from the pod lands here
@@ -52,6 +56,9 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
     _scroll.dispose();
     _playNode.dispose();
     _firstAlbum.dispose();
+    for (final n in _topNodes) {
+      n.dispose();
+    }
     super.dispose();
   }
 
@@ -65,17 +72,19 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
 
   Future<void> _load() async {
     try {
-      final (artist, albums, songs, appearsOn) = await (
+      final (artist, albums, songs, appearsOn, top) = await (
         _jf.item(widget.artist.id),
         _jf.artistAlbums(widget.artist.id),
         _jf.artistSongs(widget.artist.id),
         _jf.appearsOn(widget.artist.id),
+        _jf.artistTopSongs(widget.artist.id, limit: _topNodes.length),
       ).wait;
       if (mounted) {
         setState(() {
           _artist = artist;
           _albums = albums;
           _songs = songs;
+          _top = top;
           final own = {for (final a in albums) a.id};
           _appearsOn = [
             for (final a in appearsOn)
@@ -87,7 +96,7 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
         if (!_landed && albums.isNotEmpty) {
           _landed = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && _playNode.hasFocus) _firstAlbum.requestFocus();
+            if (mounted && _playNode.hasFocus) _landing.requestFocus();
           });
         }
       }
@@ -102,6 +111,69 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
       _jf,
       shuffle ? (List.of(_songs)..shuffle(math.Random())) : _songs,
     );
+  }
+
+  /// Where the page lands, and Up/Down from the pod: the first top song,
+  /// or the first album without them.
+  FocusNode get _landing => _top.isNotEmpty ? _topNodes.first : _firstAlbum;
+
+  /// A top song: your top songs from it on, the rest of the 20 queued.
+  void _playTop(int i) =>
+      HonuServices.maybeOf(context)?.music?.play(_jf, _top, start: i);
+
+  /// Your most played songs by them, in the queue's rows.
+  List<Widget> _topSongs(HonuColors c) {
+    final music = HonuServices.maybeOf(context)?.music;
+    final current = music?.current;
+    return [
+      Text(
+        HonuText.label('Top songs'),
+        style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+      ),
+      const SizedBox(height: 8),
+      TopSongsPager(
+        count: _top.length,
+        rowHeight: TrackRow.tallHeight,
+        focusNodes: _topNodes,
+        dot: 8,
+        row: (i) {
+          final song = _top[i];
+          return TrackRow(
+            focusNode: _topNodes[i],
+            number: i + 1,
+            title: song.name,
+            length: song.runtime,
+            playing: current?.id == song.id,
+            paused: !(music?.playing ?? false),
+            accent: artAccent(context, blurHashColour(current?.artBlurHash)),
+            artFirst: true,
+            cover: song.cover == null
+                ? null
+                : HonuImage(
+                    url: _jf.imageUrl(song.cover!, maxWidth: 120),
+                    headers: _jf.headers,
+                    width: 120,
+                    blurHash: song.artBlurHash,
+                  ),
+            // The artist is the page's; every row two lines tall.
+            subtitle: song.album ?? '',
+            onSelect: () => _playTop(i),
+            onMenu: () {
+              if (music != null) {
+                showSongMenu(
+                  context,
+                  _jf,
+                  music,
+                  song,
+                  onPlayNow: () => _playTop(i),
+                );
+              }
+            },
+          );
+        },
+      ),
+      const SizedBox(height: 40),
+    ];
   }
 
   // Beside the art, the page takes its colour.
@@ -200,6 +272,19 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                               // the panel's edge, not against the album.
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                // Rebuilt as songs play (the playing one's
+                                // bars).
+                                if (_top.isNotEmpty)
+                                  ListenableBuilder(
+                                    listenable: Listenable.merge([
+                                      HonuServices.maybeOf(context)?.music,
+                                    ]),
+                                    builder: (context, _) => Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: _topSongs(c),
+                                    ),
+                                  ),
                                 for (final (title, albums) in [
                                   ('Albums', _albums),
                                   // Other artists' albums they're on (Play covers
@@ -244,7 +329,7 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                   Positioned(
                     right: podRight(context),
                     bottom: 50,
-                    // Up or Down from the pod: the first album, not the nearest.
+                    // Up or Down from the pod: the first top song (or album), not the nearest.
                     child: Actions(
                       actions: {
                         DirectionalFocusIntent:
@@ -256,9 +341,8 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                                   // Along the pod only (albums scrolled out of
                                   // sight sit at its height).
                                   moveAlongPod(d);
-                                } else if (_firstAlbum.context?.mounted ??
-                                    false) {
-                                  _firstAlbum.requestFocus();
+                                } else if (_landing.context?.mounted ?? false) {
+                                  _landing.requestFocus();
                                 } else {
                                   FocusManager.instance.primaryFocus
                                       ?.focusInDirection(d);

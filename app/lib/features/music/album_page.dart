@@ -775,7 +775,7 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                                         ),
                                                   ),
                                                 ),
-                                              _TrackRow(
+                                              TrackRow(
                                                 key: ValueKey((_tab, i)),
                                                 focusNode: _rowNode(i),
                                                 number:
@@ -1144,8 +1144,8 @@ class _PlayerPod extends StatelessWidget {
 }
 
 /// A song: number (or the equaliser while playing), name, length.
-class _TrackRow extends StatelessWidget {
-  const _TrackRow({
+class TrackRow extends StatelessWidget {
+  const TrackRow({
     super.key,
     required this.focusNode,
     required this.number,
@@ -1158,8 +1158,16 @@ class _TrackRow extends StatelessWidget {
     this.cover,
     this.subtitle,
     this.showArt = false,
+    this.artFirst = false,
     this.accent,
   });
+
+  /// A row's height with its second line.
+  static const tallHeight = _tallRow;
+
+  /// The art at the row's left edge (no number column), the playing bars
+  /// over it: rows lined up with the page's margin (an artist's top songs).
+  final bool artFirst;
 
   /// The equaliser's colour (the playing song's art).
   final Color? accent;
@@ -1189,9 +1197,13 @@ class _TrackRow extends StatelessWidget {
         builder: (context, focused) {
           final ink = focused ? c.focusOn : c.textPrimary;
           final dim = focused ? c.focusOn : c.textTertiary;
+          final bars = MusicEqualiser(
+            moving: !paused,
+            color: focused ? c.focusOn : accent ?? c.accentSage,
+          );
           return Container(
             height: subtitle == null ? _rowHeight : _tallRow,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: EdgeInsets.fromLTRB(artFirst ? 0 : 16, 0, 16, 0),
             decoration: BoxDecoration(color: focused ? c.focusFill : null),
             foregroundDecoration: focused
                 ? null
@@ -1201,26 +1213,41 @@ class _TrackRow extends StatelessWidget {
             child: Row(
               spacing: 18,
               children: [
-                SizedBox(
-                  width: 30,
-                  child: playing
-                      ? MusicEqualiser(
-                          moving: !paused,
-                          color: focused ? c.focusOn : accent ?? c.accentSage,
-                        )
-                      : showArt
-                      ? null
-                      : Text(
-                          number.toString().padLeft(2, '0'),
-                          style: HonuText.labelStyle.copyWith(color: dim),
-                        ),
-                ),
-                if (showArt)
+                if (!artFirst)
+                  SizedBox(
+                    width: 30,
+                    child: playing
+                        ? bars
+                        : showArt
+                        ? null
+                        : Text(
+                            number.toString().padLeft(2, '0'),
+                            style: HonuText.labelStyle.copyWith(color: dim),
+                          ),
+                  ),
+                if (showArt || artFirst)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
                     child: SizedBox.square(
                       dimension: 48,
-                      child: ColoredBox(color: c.surfaceGlass, child: cover),
+                      child: ColoredBox(
+                        color: c.surfaceGlass,
+                        child: artFirst && playing
+                            ? Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  ?cover,
+                                  ColoredBox(
+                                    color: const Color(0x99000000),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(9),
+                                      child: bars,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : cover,
+                      ),
                     ),
                   ),
                 Expanded(

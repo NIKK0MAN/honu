@@ -283,7 +283,7 @@ void main() {
         .widgetList<Container>(
           find.descendant(
             of: find.byWidgetPredicate(
-              (w) => w.runtimeType.toString() == '_TrackRow',
+              (w) => w.runtimeType.toString() == 'TrackRow',
             ),
             matching: find.byType(Container),
           ),

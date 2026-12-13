@@ -1,6 +1,6 @@
 // An artist on a phone, laid out as an album is (Figma M08): their colour
 // behind the clock, their picture square below, then their name, album and
-// song counts, and their albums and the albums they appear on, in rows of
+// song counts, your top songs by them, and their albums and the albums they appear on, in rows of
 // covers. The pod (as the desktop's, Figma 10c): play all their songs in
 // the circle; shuffle, favourite and the song count in the pill.
 import 'dart:math' as math;
@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
+import '../features/music/top_songs.dart';
 import '../features/onboarding/services.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
@@ -19,6 +20,7 @@ import 'phone_album.dart';
 import 'phone_menu.dart';
 import 'phone_music.dart' show PhoneMusicTile;
 import 'phone_now_playing.dart';
+import 'phone_song_menu.dart';
 import 'phone_ui.dart';
 
 void openPhoneArtist(BuildContext context, Jellyfin jf, MediaItem artist) =>
@@ -58,6 +60,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
   Jellyfin get _jf => widget.jellyfin;
   late MediaItem _artist = widget.artist;
   List<MediaItem> _albums = const [], _songs = const [], _appearsOn = const [];
+  List<MediaItem> _top = const []; // your most played, up to 20
 
   @override
   void initState() {
@@ -68,11 +71,12 @@ class _PhoneArtistState extends State<PhoneArtist> {
   Future<void> _load() async {
     final id = widget.artist.id;
     try {
-      final (artist, albums, songs, appearsOn) = await (
+      final (artist, albums, songs, appearsOn, top) = await (
         _jf.item(id),
         _jf.artistAlbums(id),
         _jf.artistSongs(id),
         _jf.appearsOn(id),
+        _jf.artistTopSongs(id, limit: 20),
       ).wait;
       if (!mounted) return;
       final own = {for (final a in albums) a.id};
@@ -80,6 +84,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
         _artist = artist;
         _albums = albums;
         _songs = songs;
+        _top = top;
         _appearsOn = [
           for (final a in appearsOn)
             if (!own.contains(a.id)) a,
@@ -97,6 +102,14 @@ class _PhoneArtistState extends State<PhoneArtist> {
       _jf,
       shuffle ? (List.of(_songs)..shuffle(math.Random())) : _songs,
     );
+    if (mounted) openPhoneNowPlaying(context, music);
+  }
+
+  /// A top song: your top songs from it on, the rest of the 20 queued.
+  Future<void> _playTop(int i) async {
+    final music = HonuServices.maybeOf(context)?.music;
+    if (music == null) return;
+    await music.play(_jf, _top, start: i);
     if (mounted) openPhoneNowPlaying(context, music);
   }
 
@@ -168,6 +181,42 @@ class _PhoneArtistState extends State<PhoneArtist> {
                   ],
                 ),
               ),
+              // Your most played songs by them, in the queue's rows.
+              if (_top.isNotEmpty) ...[
+                PhoneHeading('Top songs'),
+                ListenableBuilder(
+                  // Rebuilt as songs play (the playing one's bars).
+                  listenable: Listenable.merge([
+                    HonuServices.maybeOf(context)?.music,
+                  ]),
+                  builder: (context, _) {
+                    final music = HonuServices.maybeOf(context)?.music;
+                    return TopSongsPager(
+                      count: _top.length,
+                      rowHeight: 60,
+                      dotsInset: 24,
+                      row: (i) {
+                        final song = _top[i];
+                        return PhoneQueueRow(
+                          track: song,
+                          jf: _jf,
+                          artFirst: true,
+                          playing: music?.current?.id == song.id,
+                          paused: !(music?.playing ?? false),
+                          subtitle: song.album, // the artist is the page's
+                          onTap: () => _playTop(i),
+                          onHold: () => showPhoneSongMenu(
+                            context,
+                            _jf,
+                            song,
+                            onPlayNow: () => _playTop(i),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ],
               for (final (title, row) in [
                 ('Albums', _albums),
                 // Other artists' albums they're on (Play covers these

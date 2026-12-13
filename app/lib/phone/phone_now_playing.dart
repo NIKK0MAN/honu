@@ -1215,7 +1215,7 @@ class _QueueList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (now >= 0 && now < q.length)
-          _Row(
+          PhoneQueueRow(
             track: q[now],
             jf: music.jellyfin,
             playing: true,
@@ -1261,7 +1261,7 @@ class _QueueList extends StatelessWidget {
                 i += by;
               }
             },
-            itemBuilder: (_, i) => _Row(
+            itemBuilder: (_, i) => PhoneQueueRow(
               key: ValueKey((q[next + i].id, next + i)),
               track: q[next + i],
               jf: music.jellyfin,
@@ -1274,8 +1274,9 @@ class _QueueList extends StatelessWidget {
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row({
+/// A song as the queue lists it: art, name, artist, length.
+class PhoneQueueRow extends StatelessWidget {
+  const PhoneQueueRow({
     super.key,
     required this.track,
     required this.jf,
@@ -1283,10 +1284,23 @@ class _Row extends StatelessWidget {
     this.playing = false,
     this.paused = false,
     this.accent,
+    this.onHold,
+    this.subtitle,
+    this.artFirst = false,
   });
+
+  /// The art at the margin (no bars column), the playing bars over it: an
+  /// artist's top songs.
+  final bool artFirst;
+
+  /// Under the name; its artist if null.
+  final String? subtitle;
   final MediaItem track;
   final Jellyfin? jf;
   final VoidCallback onTap;
+
+  /// Holding the song (its menu), where the row isn't dragged to reorder.
+  final VoidCallback? onHold;
   final bool playing, paused;
   final Color? accent;
 
@@ -1294,9 +1308,11 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final cover = track.cover;
+    final bars = MusicEqualiser(moving: !paused, color: accent ?? c.accentSage);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      onLongPress: onHold,
       child: Container(
         height: 60,
         margin: const EdgeInsets.symmetric(horizontal: 24),
@@ -1306,29 +1322,33 @@ class _Row extends StatelessWidget {
         child: Row(
           spacing: 12,
           children: [
-            SizedBox(
-              width: 26,
-              child: playing
-                  ? MusicEqualiser(
-                      moving: !paused,
-                      color: accent ?? c.accentSage,
-                    )
-                  : null,
-            ),
+            if (!artFirst) SizedBox(width: 26, child: playing ? bars : null),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: SizedBox.square(
                 dimension: 40,
                 child: ColoredBox(
                   color: c.surfaceGlass,
-                  child: cover == null || jf == null
-                      ? null
-                      : HonuImage(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (cover != null && jf != null)
+                        HonuImage(
                           url: jf!.imageUrl(cover, maxWidth: 120),
                           headers: jf!.headers,
                           width: 120,
                           blurHash: track.artBlurHash,
                         ),
+                      if (artFirst && playing)
+                        ColoredBox(
+                          color: const Color(0x99000000),
+                          child: Padding(
+                            padding: const EdgeInsets.all(7),
+                            child: bars,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1347,9 +1367,9 @@ class _Row extends StatelessWidget {
                                 : HonuPhoneText.body)
                             .copyWith(color: c.textPrimary),
                   ),
-                  if (track.artist != null)
+                  if (subtitle ?? track.artist case final under?)
                     Text(
-                      HonuText.label(track.artist!),
+                      HonuText.label(under),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: HonuPhoneText.label.copyWith(
