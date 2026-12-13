@@ -5,7 +5,6 @@
 // songs with the Sort chip, as the libraries have it.
 import 'package:material_ui/material_ui.dart';
 
-import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
 import '../ui/icons.dart';
@@ -17,8 +16,8 @@ import 'phone_album.dart';
 import 'phone_artist.dart';
 import 'phone_details.dart' show PhoneTabsPill;
 import 'phone_now_playing.dart';
-import 'phone_playing_on.dart' show showPhoneRows;
 import 'phone_search.dart';
+import 'phone_menu.dart';
 import 'phone_song_menu.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_ui.dart';
@@ -210,23 +209,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
       : _play(item);
 
   /// Holding an album or playlist: download it to this phone.
-  void _hold(MediaItem item) => showPhoneRows(
-    context,
-    eyebrow: item.name,
-    title: item.isAlbum ? 'Album' : 'Playlist',
-    rows: [
-      (
-        'Download to this phone',
-        () async {
-          try {
-            downloads.add(_jf, await _jf.tracks(item));
-          } on JellyfinException {
-            // Offline: nothing to save.
-          }
-        },
-      ),
-    ],
-  );
+  void _hold(MediaItem item) => showPhoneAlbumMenu(context, _jf, item);
 
   @override
   Widget build(BuildContext context) {

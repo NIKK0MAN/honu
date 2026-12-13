@@ -12,6 +12,7 @@ import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_details.dart';
+import 'phone_menu.dart';
 import 'phone_search.dart';
 import '../features/settings/settings_page.dart';
 import '../features/social/presence.dart';
@@ -159,6 +160,8 @@ class _PhoneHomeState extends State<PhoneHome> {
                     itemBuilder: (_, i) => GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => openPhoneItem(context, _jf, row.items[i]),
+                      onLongPress: () =>
+                          showPhoneHoldMenu(context, _jf, row.items[i]),
                       child: row.wide
                           ? _WideCard(jellyfin: _jf, item: row.items[i])
                           : _PosterCard(jellyfin: _jf, item: row.items[i]),
@@ -248,6 +251,7 @@ class _PhoneHomeState extends State<PhoneHome> {
             onPageChanged: (i) => setState(() => _heroIndex = i),
             itemBuilder: (_, i) => GestureDetector(
               onTap: () => openPhoneItem(context, _jf, _hero[i]),
+              onLongPress: () => showPhoneHoldMenu(context, _jf, _hero[i]),
               child: HonuImage(
                 url: _jf.imageUrl(_hero[i].backdrop!, maxWidth: 1600),
                 headers: _jf.headers,

@@ -14,6 +14,7 @@ import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_details.dart';
+import 'phone_menu.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_ui.dart';
 
@@ -282,6 +283,12 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => openPhoneItem(context, _jf, item),
+      onLongPress: () => showPhoneHoldMenu(
+        context,
+        _jf,
+        item,
+        onChanged: () => setState(() {}),
+      ),
       child: Column(
         spacing: 2,
         children: [

@@ -3,13 +3,13 @@
 // phone, go to its artist or album.
 import 'package:material_ui/material_ui.dart';
 
-import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/playback/jams.dart';
 import '../features/onboarding/services.dart';
 import 'phone_album.dart';
 import 'phone_artist.dart';
-import 'phone_playing_on.dart' show showPhoneRows;
+import '../ui/icons.dart';
+import 'phone_menu.dart';
 
 Future<void> showPhoneSongMenu(
   BuildContext context,
@@ -25,21 +25,31 @@ Future<void> showPhoneSongMenu(
 }) {
   final music = HonuServices.maybeOf(context)?.music;
   final albumId = track.albumId;
-  return showPhoneRows(
+  return showPhoneMenu(
     context,
-    eyebrow: track.artist ?? 'Song',
+    eyebrow: ['Song', ?track.artist].join(' · '),
     title: track.name,
-    rows: [
+    items: [
       if (jams.joined != null && !(music?.active ?? false))
-        ('Add to jam', () => jams.add([track]))
+        PhoneMenuItem(HonuIcons.plus, 'Add to jam', () => jams.add([track]))
       else ...[
-        ('Play now', onPlayNow),
+        PhoneMenuItem(HonuIcons.play, 'Play now', onPlayNow),
         if (music != null) ...[
-          ('Play next', () => music.playNext(jf, [track])),
-          ('Add to queue', () => music.addToQueue(jf, [track])),
+          PhoneMenuItem(
+            HonuIcons.next,
+            'Play next',
+            () => music.playNext(jf, [track]),
+          ),
+          PhoneMenuItem(
+            HonuIcons.plus,
+            'Add to queue',
+            () => music.addToQueue(jf, [track]),
+          ),
         ],
       ],
-      (
+      null,
+      PhoneMenuItem(
+        HonuIcons.heart,
         track.isFavorite ? 'Remove from favourites' : 'Add to favourites',
         () async {
           final on = !track.isFavorite;
@@ -52,21 +62,24 @@ Future<void> showPhoneSongMenu(
           onChanged?.call();
         },
       ),
-      ('Download to this phone', () => downloads.add(jf, [track])),
-      if (track.artistRef != null)
-        ('Go to artist', () => openPhoneArtistOf(context, jf, track)),
-      if (albumId != null && albumId != hereAlbumId)
-        (
-          'Go to album',
-          () async {
-            try {
-              final album = await jf.item(albumId);
-              if (context.mounted) openPhoneAlbum(context, jf, album);
-            } on JellyfinException {
-              // Offline: stay here.
-            }
-          },
+      phoneDownloadRow(jf, [track]),
+      null,
+      if (track.artistRef case final artist?)
+        PhoneMenuItem(
+          HonuIcons.user,
+          'Go to artist',
+          () => openPhoneArtistOf(context, jf, track),
+          value: artist.name,
         ),
+      if (albumId != null && albumId != hereAlbumId)
+        PhoneMenuItem(HonuIcons.layers, 'Go to album', () async {
+          try {
+            final album = await jf.item(albumId);
+            if (context.mounted) openPhoneAlbum(context, jf, album);
+          } on JellyfinException {
+            // Offline: stay here.
+          }
+        }, value: track.album),
     ],
   );
 }

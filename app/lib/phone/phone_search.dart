@@ -15,6 +15,7 @@ import 'phone_album.dart';
 import 'phone_artist.dart';
 import 'phone_song_menu.dart';
 import 'phone_details.dart';
+import 'phone_menu.dart';
 import 'phone_now_playing.dart';
 import 'phone_ui.dart';
 
@@ -259,7 +260,7 @@ class _PhoneSearchState extends State<PhoneSearch> {
                                       item,
                                       onPlayNow: () => _play(item),
                                     )
-                                  : null,
+                                  : () => showPhoneHoldMenu(context, _jf, item),
                             ),
                         ],
                       ),
