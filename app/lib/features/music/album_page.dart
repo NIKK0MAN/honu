@@ -1158,16 +1158,15 @@ class TrackRow extends StatelessWidget {
     this.cover,
     this.subtitle,
     this.showArt = false,
-    this.artFirst = false,
+    this.numbered = false,
     this.accent,
   });
 
   /// A row's height with its second line.
   static const tallHeight = _tallRow;
 
-  /// The art at the row's left edge (no number column), the playing bars
-  /// over it: rows lined up with the page's margin (an artist's top songs).
-  final bool artFirst;
+  /// An artist's top songs: the number beside square art.
+  final bool numbered;
 
   /// The equaliser's colour (the playing song's art).
   final Color? accent;
@@ -1213,41 +1212,23 @@ class TrackRow extends StatelessWidget {
             child: Row(
               spacing: 18,
               children: [
-                if (!artFirst)
-                  SizedBox(
-                    width: 30,
-                    child: playing
-                        ? bars
-                        : showArt
-                        ? null
-                        : Text(
-                            number.toString().padLeft(2, '0'),
-                            style: HonuText.labelStyle.copyWith(color: dim),
-                          ),
-                  ),
-                if (showArt || artFirst)
+                SizedBox(
+                  width: 30,
+                  child: playing
+                      ? bars
+                      : showArt && !numbered
+                      ? null
+                      : Text(
+                          number.toString().padLeft(2, '0'),
+                          style: HonuText.labelStyle.copyWith(color: dim),
+                        ),
+                ),
+                if (showArt || numbered)
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(numbered ? 0 : 6),
                     child: SizedBox.square(
                       dimension: 48,
-                      child: ColoredBox(
-                        color: c.surfaceGlass,
-                        child: artFirst && playing
-                            ? Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  ?cover,
-                                  ColoredBox(
-                                    color: const Color(0x99000000),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(9),
-                                      child: bars,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : cover,
-                      ),
+                      child: ColoredBox(color: c.surfaceGlass, child: cover),
                     ),
                   ),
                 Expanded(

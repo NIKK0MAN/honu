@@ -1286,12 +1286,12 @@ class PhoneQueueRow extends StatelessWidget {
     this.accent,
     this.onHold,
     this.subtitle,
-    this.artFirst = false,
+    this.number,
   });
 
-  /// The art at the margin (no bars column), the playing bars over it: an
-  /// artist's top songs.
-  final bool artFirst;
+  /// Its place in a numbered list (an artist's top songs): shown in the
+  /// bars' column, beside square art.
+  final int? number;
 
   /// Under the name; its artist if null.
   final String? subtitle;
@@ -1322,9 +1322,21 @@ class PhoneQueueRow extends StatelessWidget {
         child: Row(
           spacing: 12,
           children: [
-            if (!artFirst) SizedBox(width: 26, child: playing ? bars : null),
+            SizedBox(
+              width: 26,
+              child: playing
+                  ? bars
+                  : number == null
+                  ? null
+                  : Text(
+                      '$number',
+                      style: HonuPhoneText.label.copyWith(
+                        color: c.textTertiary,
+                      ),
+                    ),
+            ),
             ClipRRect(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(number == null ? 4 : 0),
               child: SizedBox.square(
                 dimension: 40,
                 child: ColoredBox(
@@ -1338,14 +1350,6 @@ class PhoneQueueRow extends StatelessWidget {
                           headers: jf!.headers,
                           width: 120,
                           blurHash: track.artBlurHash,
-                        ),
-                      if (artFirst && playing)
-                        ColoredBox(
-                          color: const Color(0x99000000),
-                          child: Padding(
-                            padding: const EdgeInsets.all(7),
-                            child: bars,
-                          ),
                         ),
                     ],
                   ),

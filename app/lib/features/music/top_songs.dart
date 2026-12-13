@@ -5,7 +5,19 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/playback/devices.dart';
+import '../../core/playback/music.dart';
 import '../../ui/theme.dart';
+
+/// The song playing (here, or on the device the music went to) and whether
+/// it's paused: which top song shows the equaliser.
+({MediaItem? song, bool paused}) topSongPlaying(MusicPlayer? music) {
+  final there = music?.active ?? false ? null : devices.elsewhere;
+  return there == null
+      ? (song: music?.current, paused: !(music?.playing ?? false))
+      : (song: there.playing, paused: devices.pausedOf(there));
+}
 
 class TopSongsPager extends StatefulWidget {
   const TopSongsPager({

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/playback/devices.dart';
 import '../../ui/nav.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/back_to_top.dart';
@@ -119,13 +120,27 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
   FocusNode get _landing => _top.isNotEmpty ? _topNodes.first : _firstAlbum;
 
   /// A top song: your top songs from it on, the rest of the 20 queued.
-  void _playTop(int i) =>
-      HonuServices.maybeOf(context)?.music?.play(_jf, _top, start: i);
+  /// Plays the top songs from [i] and opens Now Playing on it.
+  void _playTop(int i) {
+    final music = HonuServices.maybeOf(context)?.music;
+    if (music == null) return;
+    music.play(_jf, _top, start: i);
+    final song = _top[i];
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AlbumPage(
+          jellyfin: _jf,
+          album: MediaItem({'Id': song.id, 'Type': 'Audio', 'Name': song.name}),
+          queueOnly: true,
+        ),
+      ),
+    );
+  }
 
   /// Your most played songs by them, in the queue's rows.
   List<Widget> _topSongs(HonuColors c) {
     final music = HonuServices.maybeOf(context)?.music;
-    final current = music?.current;
+    final now = topSongPlaying(music);
     return [
       Text(
         HonuText.label('Top songs'),
@@ -152,13 +167,13 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                 number: i + 1,
                 title: song.name,
                 length: song.runtime,
-                playing: current?.id == song.id,
-                paused: !(music?.playing ?? false),
+                playing: now.song?.id == song.id,
+                paused: now.paused,
                 accent: artAccent(
                   context,
-                  blurHashColour(current?.artBlurHash),
+                  blurHashColour(now.song?.artBlurHash),
                 ),
-                artFirst: true,
+                numbered: true,
                 cover: song.cover == null
                     ? null
                     : HonuImage(
@@ -304,6 +319,7 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                                     if (_top.isNotEmpty)
                                       ListenableBuilder(
                                         listenable: Listenable.merge([
+                                          devices,
                                           HonuServices.maybeOf(context)?.music,
                                         ]),
                                         builder: (context, _) => Column(
