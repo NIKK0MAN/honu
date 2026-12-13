@@ -17,6 +17,7 @@ import '../ui/icons.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_friend.dart';
 import 'phone_books.dart';
 import '../core/downloads.dart';
 import 'phone_downloads.dart';
@@ -675,6 +676,8 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                                 tint: _tint,
                                 inset: 24 / SidePanel.phoneScale,
                                 onChanged: _loadReviews,
+                                onFriend: (id) =>
+                                    openPhoneProfile(context, _jf, id),
                               ),
                             ),
                           ),
