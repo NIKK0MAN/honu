@@ -35,8 +35,13 @@ void main() {
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   }
   desktopLayout = phoneLayout || decideLayout(settings.layout);
-  // Every desktop: no video surface per song (fast skipping crashed it).
-  soundOnlyMusic = Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  // Every desktop and the iPhone: no video surface per song (fast skipping
+  // crashed it; a locked iPhone stuttered).
+  soundOnlyMusic =
+      Platform.isLinux ||
+      Platform.isMacOS ||
+      Platform.isWindows ||
+      Platform.isIOS;
   desktopBridge = true;
   // The volume as you left it, saved a moment after it stops changing.
   appVolume.value = settings.volume;
