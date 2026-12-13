@@ -4,6 +4,8 @@
 // songs · time, and the songs in the queue's rows. The TV's pod in the
 // album's colour: play in the circle; favourite, its length and download in
 // the pill.
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
@@ -65,10 +67,15 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
 
   MusicPlayer? get _music => HonuServices.maybeOf(context)?.music;
 
-  Future<void> _play([int start = 0]) async {
+  Future<void> _play([int start = 0, bool shuffle = false]) async {
     final music = _music, tracks = _tracks;
     if (music == null || tracks == null || tracks.isEmpty) return;
-    await music.play(_jf, tracks, start: start, from: _album);
+    await music.play(
+      _jf,
+      shuffle ? (List.of(tracks)..shuffle(math.Random())) : tracks,
+      start: start,
+      from: _album,
+    );
     if (mounted) openPhoneNowPlaying(context, music);
   }
 
@@ -207,6 +214,12 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
                   content: Row(
                     spacing: 8,
                     children: [
+                      // As the desktop's: shuffle, then favourite.
+                      PodButton(
+                        icon: HonuIcons.shuffle,
+                        semanticLabel: 'Shuffle',
+                        onPressed: () => _play(0, true),
+                      ),
                       PodButton(
                         icon: HonuIcons.heart,
                         semanticLabel: album.isFavorite
