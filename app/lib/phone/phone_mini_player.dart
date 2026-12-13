@@ -15,6 +15,10 @@ import '../ui/tokens.dart';
 import 'phone_now_playing.dart';
 import 'phone_ui.dart';
 
+/// The music the mini player shows (the shell's pick: this phone's, or
+/// another device's), for the disc on other pages' pods.
+final phoneMiniMusic = ValueNotifier<MusicPlayer?>(null);
+
 class PhoneMiniPlayer extends StatefulWidget {
   const PhoneMiniPlayer({super.key, required this.music});
   final MusicPlayer music;
@@ -23,48 +27,7 @@ class PhoneMiniPlayer extends StatefulWidget {
   State<PhoneMiniPlayer> createState() => _PhoneMiniPlayerState();
 }
 
-class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
-    with SingleTickerProviderStateMixin {
-  late final _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 6),
-  );
-  final _discFocus = FocusNode(skipTraversal: true);
-
-  @override
-  void initState() {
-    super.initState();
-    widget.music.addListener(_changed);
-    _changed();
-  }
-
-  @override
-  void didUpdateWidget(PhoneMiniPlayer old) {
-    super.didUpdateWidget(old);
-    // This phone's music, or another device's (Playing on).
-    if (old.music == widget.music) return;
-    old.music.removeListener(_changed);
-    widget.music.addListener(_changed);
-    _changed();
-  }
-
-  void _changed() {
-    // A film's poster stays still; only a record spins.
-    if (widget.music.playing && widget.music is! RemoteFilm) {
-      if (!_spin.isAnimating) _spin.repeat();
-    } else {
-      _spin.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.music.removeListener(_changed);
-    _spin.dispose();
-    _discFocus.dispose();
-    super.dispose();
-  }
-
+class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
   void _open() => openPhoneNowPlaying(context, widget.music);
 
   @override
@@ -86,16 +49,7 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer>
             tint: tint,
             circle: SizedBox.square(
               dimension: 130,
-              child: film != null
-                  ? _Poster(film: film, onTap: _open)
-                  : MusicDisc(
-                      music: music,
-                      remote: null,
-                      spin: _spin,
-                      focusNode: _discFocus,
-                      nested: false,
-                      onSelect: _open,
-                    ),
+              child: PhoneMiniDisc(music: music),
             ),
             content: Row(
               spacing: 8,
@@ -203,6 +157,82 @@ class _Poster extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The mini player's circle: the album as a spinning disc (a film on the
+/// box: its poster, still). The same disc sits on other pages' pods
+/// ([PhonePod.nest]) and flies between them. A tap opens Now Playing.
+class PhoneMiniDisc extends StatefulWidget {
+  const PhoneMiniDisc({super.key, required this.music, this.nested = false});
+  final MusicPlayer music;
+
+  /// Perched on a page's pod.
+  final bool nested;
+
+  @override
+  State<PhoneMiniDisc> createState() => _PhoneMiniDiscState();
+}
+
+class _PhoneMiniDiscState extends State<PhoneMiniDisc>
+    with SingleTickerProviderStateMixin {
+  late final _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 6),
+  );
+  final _focus = FocusNode(skipTraversal: true);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.music.addListener(_changed);
+    _changed();
+  }
+
+  @override
+  void didUpdateWidget(PhoneMiniDisc old) {
+    super.didUpdateWidget(old);
+    if (old.music == widget.music) return;
+    old.music.removeListener(_changed);
+    widget.music.addListener(_changed);
+    _changed();
+  }
+
+  void _changed() {
+    // A film's poster stays still; only a record spins.
+    if (widget.music.playing && widget.music is! RemoteFilm) {
+      if (!_spin.isAnimating) _spin.repeat();
+    } else {
+      _spin.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.music.removeListener(_changed);
+    _spin.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _open() => openPhoneNowPlaying(context, widget.music);
+
+  @override
+  Widget build(BuildContext context) {
+    final music = widget.music;
+    return Hero(
+      tag: phoneMiniMusic,
+      child: music is RemoteFilm
+          ? _Poster(film: music, onTap: _open)
+          : MusicDisc(
+              music: music,
+              remote: null,
+              spin: _spin,
+              focusNode: _focus,
+              nested: widget.nested,
+              onSelect: _open,
+            ),
     );
   }
 }

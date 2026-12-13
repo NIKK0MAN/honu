@@ -16,6 +16,7 @@ import '../ui/tokens.dart';
 import 'phone_books.dart';
 import '../core/downloads.dart';
 import 'phone_downloads.dart';
+import 'phone_menu.dart';
 import 'phone_ui.dart';
 
 /// Opens [item]'s page: a book's, or a film's, series' or episode's.
@@ -255,6 +256,14 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                     jellyfin: _jf,
                     episode: e,
                     picked: _picking?.contains(e.id),
+                    onHold: _picking == null
+                        ? () => showPhoneItemMenu(
+                            context,
+                            _jf,
+                            e,
+                            onChanged: () => setState(() {}),
+                          )
+                        : null,
                     onTap: _picking == null
                         ? () => _play(e)
                         : () => setState(
@@ -291,6 +300,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                       final s = _similar[i];
                       return GestureDetector(
                         onTap: () => openPhoneItem(context, _jf, s),
+                        onLongPress: () => showPhoneHoldMenu(context, _jf, s),
                         child: SizedBox(
                           width: 110,
                           child: PhoneArt(
@@ -338,6 +348,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
               child: LayoutBuilder(
                 builder: (context, box) => PhonePod(
                   width: box.maxWidth,
+                  nest: true,
                   pod: HonuPod(
                     tint: _tint,
                     circle: PodCircleButton(
@@ -475,11 +486,13 @@ class _EpisodeRow extends StatelessWidget {
     required this.jellyfin,
     required this.episode,
     required this.onTap,
+    this.onHold,
     this.picked,
   });
   final Jellyfin jellyfin;
   final MediaItem episode;
   final VoidCallback onTap;
+  final VoidCallback? onHold;
 
   /// Choosing episodes to download: whether this one is chosen.
   final bool? picked;
@@ -491,6 +504,7 @@ class _EpisodeRow extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      onLongPress: onHold,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 6, 24, 6),
         child: Row(

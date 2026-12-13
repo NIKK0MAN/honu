@@ -16,6 +16,7 @@ import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_album.dart';
+import 'phone_menu.dart';
 import 'phone_music.dart' show PhoneMusicTile;
 import 'phone_now_playing.dart';
 import 'phone_ui.dart';
@@ -187,6 +188,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
                         item: row[i],
                         width: 112,
                         onTap: () => openPhoneAlbum(context, _jf, row[i]),
+                        onHold: () => showPhoneAlbumMenu(context, _jf, row[i]),
                       ),
                     ),
                   ),
@@ -201,6 +203,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
             child: LayoutBuilder(
               builder: (context, box) => PhonePod(
                 width: box.maxWidth,
+                nest: true,
                 pod: HonuPod(
                   tint: tint,
                   circle: PodCircleButton(

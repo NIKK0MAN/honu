@@ -13,7 +13,7 @@ import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_details.dart';
 import 'phone_now_playing.dart';
-import 'phone_playing_on.dart' show showPhoneRows;
+import 'phone_menu.dart';
 import '../ui/pod.dart';
 import 'phone_ui.dart';
 import '../features/onboarding/services.dart';
@@ -277,13 +277,15 @@ class _Row extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       // Held: its menu, as everywhere (Figma M02c).
-      onLongPress: () => showPhoneRows(
+      onLongPress: () => showPhoneMenu(
         context,
         eyebrow: arriving ? 'Downloading' : line,
         title: title,
-        rows: [
+        art: item.isTrack ? item.artBlurHash : item.blurHash(image),
+        items: [
           if (!arriving)
-            (
+            PhoneMenuItem(
+              item.isBook ? HonuIcons.book : HonuIcons.play,
               item.isBook
                   ? 'Read'
                   : items.length > 1 && item.isEpisode
@@ -291,14 +293,8 @@ class _Row extends StatelessWidget {
                   : 'Play',
               onTap,
             ),
-          (
-            arriving ? 'Stop downloading' : 'Delete from this phone',
-            () {
-              for (final x in items) {
-                downloads.remove(x.item.id);
-              }
-            },
-          ),
+          null,
+          phoneDownloadRow(jellyfin, [for (final x in items) x.item]),
         ],
       ),
       child: Padding(
@@ -396,20 +392,14 @@ class PhoneDownloadButton extends StatelessWidget {
               if (!here && !coming) {
                 return downloads.add(jellyfin, items);
               }
-              showPhoneRows(
+              showPhoneMenu(
                 context,
                 eyebrow: items.first.title,
                 title: here ? 'On this phone' : 'Downloading',
-                rows: [
-                  (
-                    here ? 'Delete from this phone' : 'Stop downloading',
-                    () {
-                      for (final i in items) {
-                        downloads.remove(i.id);
-                      }
-                    },
-                  ),
-                ],
+                art: items.first.isTrack
+                    ? items.first.artBlurHash
+                    : items.first.blurHash(items.first.poster),
+                items: [phoneDownloadRow(jellyfin, items)],
               );
             },
       );

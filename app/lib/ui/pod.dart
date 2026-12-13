@@ -342,6 +342,7 @@ class HonuPod extends StatefulWidget {
     this.nest,
     this.nestCount,
     this.nestChanges,
+    this.disc,
   });
 
   /// How many sit on the pill (each 60 px along, right to left; the pill
@@ -349,6 +350,10 @@ class HonuPod extends StatefulWidget {
   /// its page (an open status pod). And what tells when that changes.
   final int Function()? nestCount;
   final Listenable? nestChanges;
+
+  /// Grows the mini player's disc perch, whatever the page (the phone's
+  /// pages, which have no [PodPage]); null: as the page nests.
+  final bool? disc;
 
   /// Sits on the pill's top edge at its right (a jam's people, Figma 11j,
   /// 11m), as avatars nest on an open status pod. Rides up with a menu,
@@ -430,7 +435,7 @@ class _HonuPodState extends State<HonuPod> {
     final faces = [
       for (var k = 0; k < (widget.nestCount?.call() ?? 0); k++) 580.0 - 60 * k,
     ];
-    final disc = podPageNests(context) && perchedDisc.value;
+    final disc = widget.disc ?? (podPageNests(context) && perchedDisc.value);
     if (faces.isNotEmpty) _faces = faces;
     return TweenAnimationBuilder<double>(
       tween: Tween(end: faces.isEmpty ? 0.0 : 1.0),

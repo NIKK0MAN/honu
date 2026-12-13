@@ -213,9 +213,8 @@ class _JamState extends State<_Jam> {
             label('In the jam'),
             if (jam.members.isEmpty) note('No one yet.'),
             for (final m in jam.members)
-              PhoneSheetRow(
+              PhoneMenuRow(
                 label: m.name,
-                chosen: false,
                 value: 'Remove',
                 onTap: () => jams.remove(m.id),
               ),
@@ -282,31 +281,3 @@ class _Toggle extends StatelessWidget {
     );
   }
 }
-
-/// A phone sheet of plain rows ([label], what it does); a row closes it.
-Future<void> showPhoneRows(
-  BuildContext context, {
-  required String eyebrow,
-  required String title,
-  required List<(String, VoidCallback)> rows,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  backgroundColor: Colors.transparent,
-  barrierColor: context.colors.overlayDim,
-  builder: (sheet) => PhoneSheet(
-    eyebrow: eyebrow,
-    title: title,
-    children: [
-      for (final (label, onTap) in rows)
-        PhoneSheetRow(
-          label: label,
-          chosen: false,
-          onTap: () {
-            Navigator.of(sheet).pop();
-            onTap();
-          },
-        ),
-    ],
-  ),
-);

@@ -13,7 +13,9 @@ import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_album.dart';
 import 'phone_artist.dart';
+import 'phone_song_menu.dart';
 import 'phone_details.dart';
+import 'phone_menu.dart';
 import 'phone_now_playing.dart';
 import 'phone_ui.dart';
 
@@ -251,6 +253,14 @@ class _PhoneSearchState extends State<PhoneSearch> {
                                   : item.isTrack
                                   ? () => _play(item)
                                   : () => _open(item),
+                              onHold: item.isTrack
+                                  ? () => showPhoneSongMenu(
+                                      context,
+                                      _jf,
+                                      item,
+                                      onPlayNow: () => _play(item),
+                                    )
+                                  : () => showPhoneHoldMenu(context, _jf, item),
                             ),
                         ],
                       ),
@@ -321,10 +331,12 @@ class _Result extends StatelessWidget {
     required this.jellyfin,
     required this.item,
     required this.onTap,
+    this.onHold,
   });
   final Jellyfin jellyfin;
   final MediaItem item;
   final VoidCallback onTap;
+  final VoidCallback? onHold;
 
   @override
   Widget build(BuildContext context) {
@@ -353,6 +365,7 @@ class _Result extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      onLongPress: onHold,
       child: SizedBox(
         width: item.isArtist ? width + 12 : width,
         child: Column(
