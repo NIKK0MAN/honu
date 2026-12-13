@@ -1381,6 +1381,21 @@ class Jellyfin {
     ),
   );
 
+  /// Your most played songs by [artistId], most first: only ones you've
+  /// played, so empty for an artist you haven't.
+  Future<List<MediaItem>> artistTopSongs(
+    String artistId, {
+    int limit = 5,
+  }) async => parseItems(
+    await _send(
+      'GET',
+      '/Items?userId=$userId&recursive=true&includeItemTypes=Audio'
+          '&artistIds=$artistId&filters=IsPlayed'
+          '&sortBy=PlayCount,SortName&sortOrder=Descending,Ascending'
+          '&limit=$limit&$_fields',
+    ),
+  );
+
   /// A station of songs like [itemId] (a song, album or artist).
   Future<List<MediaItem>> instantMix(String itemId) async => parseItems(
     await _send(

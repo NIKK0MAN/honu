@@ -775,7 +775,7 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                                         ),
                                                   ),
                                                 ),
-                                              _TrackRow(
+                                              TrackRow(
                                                 key: ValueKey((_tab, i)),
                                                 focusNode: _rowNode(i),
                                                 number:
@@ -1144,8 +1144,8 @@ class _PlayerPod extends StatelessWidget {
 }
 
 /// A song: number (or the equaliser while playing), name, length.
-class _TrackRow extends StatelessWidget {
-  const _TrackRow({
+class TrackRow extends StatelessWidget {
+  const TrackRow({
     super.key,
     required this.focusNode,
     required this.number,

@@ -5,6 +5,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- Artist pages: your top songs, up to five of your most played by that artist (on this server), in the queue's rows above their albums; on desktop, TV and phone. Hidden for artists you haven't played.
+- Phone app (iPhone and Android): its own layout of the same app, from Figma's mobile page.
+  - Sign in (address, password or Quick Connect), Who's watching, and a tab bar for Home, Movies, TV, Music and Books.
+  - Home with the rotating hero (title logos), Continue watching, Next up and Recently added; Movies, TV, Music and Books with one Sort and filter sheet; Search.
+  - Movie, series, episode and book details: the art, the pod (Play, Trailer, favourite, download, Settings), friends' reviews, cast (tap for the person's page with their other films) and More like this. A swipe goes between the top and Friends, as the desktop's two screens.
+  - Settings, Find subtitles and the library tools (Edit details, Images, Identify, Refresh metadata) rise from the bottom in the art's colour, as the desktop's panel.
+  - The video player sideways; the book reader; Now Playing with the click wheel, Queue and Lyrics, the tray and a mini player.
+  - Album, playlist and artist pages; hold menus on songs, albums and items.
+  - The phone as a remote for Honu on the TV; downloads to watch and listen offline.
+
+## [0.5.0] - 2026-12-10
+
+### Added
 - Updates: Honu checks GitHub on launch, downloads a newer version in the background and shows "Update ready" with Restart on Home. Settings › About shows the version, the update state and what's new.
 - Install guide in the README, including adding Honu to Steam as a non-Steam game on a Steam Deck.
 - Tagged releases: pushing a `vX.Y.Z` tag builds the Linux AppImage, Windows installer, macOS DMG (Apple Silicon and Intel) and the Honu Social plugin, and publishes them as the latest GitHub release. The app's version comes from the tag.
