@@ -732,7 +732,6 @@ class PhoneTabsPill extends StatelessWidget {
     required this.chosen,
     required this.onChoose,
     this.fill = false,
-    this.margin = 24,
   });
   final List<(String, String)> tabs; // id, label
   final String? chosen;
@@ -741,9 +740,6 @@ class PhoneTabsPill extends StatelessWidget {
   /// Across the page's margins, the tabs sharing it (Music's five), instead
   /// of as wide as its labels (scrolling past the edge when too wide).
   final bool fill;
-
-  /// Its side margins (0: inside a panel that has its own).
-  final double margin;
 
   @override
   Widget build(BuildContext context) {
@@ -768,12 +764,12 @@ class PhoneTabsPill extends StatelessWidget {
     );
     return fill
         ? Padding(
-            padding: EdgeInsets.symmetric(horizontal: margin),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: pill,
           )
         : SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.symmetric(horizontal: margin),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: IntrinsicWidth(child: pill),
           );
   }
