@@ -89,7 +89,24 @@ class _PhoneShellState extends State<PhoneShell> {
               PlayerPage(jellyfin: widget.jellyfin, item: item, startAt: at),
         ),
       );
+    parties.addListener(_partyChanged);
     _social.start();
+  }
+
+  /// What the player showed when last heard: closing it in a watch party
+  /// comes back to Home, where the party's pod has Rejoin (Figma M20b).
+  String? _wasWatching;
+  void _partyChanged() {
+    final now = parties.watching;
+    if (_wasWatching != null &&
+        now == null &&
+        parties.current != null &&
+        mounted) {
+      final shell = ModalRoute.of(context);
+      Navigator.of(context).popUntil((r) => r == shell);
+      setState(() => _tab = 0);
+    }
+    _wasWatching = now;
   }
 
   @override
@@ -98,7 +115,9 @@ class _PhoneShellState extends State<PhoneShell> {
     _social.dispose();
     devices.detach();
     jams.detach();
-    parties.detach();
+    parties
+      ..removeListener(_partyChanged)
+      ..detach();
     _remoteMusic?.dispose();
     _remoteFilm?.dispose();
     super.dispose();
