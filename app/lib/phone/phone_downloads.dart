@@ -210,6 +210,7 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
               ),
               const SizedBox(height: 20),
               PhoneTabsPill(
+                center: true,
                 tabs: const [
                   ('all', 'All'),
                   ('video', 'Video'),
