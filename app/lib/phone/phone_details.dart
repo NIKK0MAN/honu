@@ -4,6 +4,7 @@
 // floats at the bottom: Play in the circle, favourite and the line
 // ("2h 1m · 4K HDR", "S2 · E4 · 32 min") in the pill, tinted by the art.
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/music/cover_tint.dart';
@@ -150,14 +151,23 @@ class _PhoneDetailsState extends State<PhoneDetails> {
     _load(); // positions and the next episode changed
   }
 
-  /// Its own trailer file, in the player (as the desktop's). A web trailer
-  /// needs yt-dlp, which a phone can't run.
+  /// Its own trailer file, in the player (as the desktop's); else the web
+  /// trailer in the YouTube app (the desktop's yt-dlp can't run on a
+  /// phone), or the browser without it.
   Future<void> _trailer() async {
-    try {
-      final own = await _jf.localTrailers(_item.id);
-      if (own.isNotEmpty && mounted) await playItem(context, _jf, own.first);
-    } on JellyfinException {
-      // Offline: stay on the page.
+    if (_item.hasLocalTrailer) {
+      try {
+        final own = await _jf.localTrailers(_item.id);
+        if (own.isNotEmpty && mounted) {
+          await playItem(context, _jf, own.first);
+          return;
+        }
+      } on JellyfinException {
+        // Fall back to the web trailer.
+      }
+    }
+    if (_item.remoteTrailer case final url?) {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     }
   }
 
@@ -684,7 +694,8 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                         content: Row(
                           spacing: 8,
                           children: [
-                            if (item.hasLocalTrailer)
+                            if (item.hasLocalTrailer ||
+                                item.remoteTrailer != null)
                               PodButton(
                                 icon: HonuIcons.film,
                                 semanticLabel: 'Trailer',

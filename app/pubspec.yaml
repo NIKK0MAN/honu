@@ -48,6 +48,7 @@ dependencies:
   wakelock_plus: ^1.8.2
   file_selector: ^1.1.0
   dbus: ^0.8.1
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:
