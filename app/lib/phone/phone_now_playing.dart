@@ -1286,7 +1286,12 @@ class PhoneQueueRow extends StatelessWidget {
     this.accent,
     this.onHold,
     this.subtitle,
+    this.artFirst = false,
   });
+
+  /// The art at the margin (no bars column), the playing bars over it: an
+  /// artist's top songs.
+  final bool artFirst;
 
   /// Under the name; its artist if null.
   final String? subtitle;
@@ -1303,6 +1308,7 @@ class PhoneQueueRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final cover = track.cover;
+    final bars = MusicEqualiser(moving: !paused, color: accent ?? c.accentSage);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -1316,29 +1322,33 @@ class PhoneQueueRow extends StatelessWidget {
         child: Row(
           spacing: 12,
           children: [
-            SizedBox(
-              width: 26,
-              child: playing
-                  ? MusicEqualiser(
-                      moving: !paused,
-                      color: accent ?? c.accentSage,
-                    )
-                  : null,
-            ),
+            if (!artFirst) SizedBox(width: 26, child: playing ? bars : null),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: SizedBox.square(
                 dimension: 40,
                 child: ColoredBox(
                   color: c.surfaceGlass,
-                  child: cover == null || jf == null
-                      ? null
-                      : HonuImage(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (cover != null && jf != null)
+                        HonuImage(
                           url: jf!.imageUrl(cover, maxWidth: 120),
                           headers: jf!.headers,
                           width: 120,
                           blurHash: track.artBlurHash,
                         ),
+                      if (artFirst && playing)
+                        ColoredBox(
+                          color: const Color(0x99000000),
+                          child: Padding(
+                            padding: const EdgeInsets.all(7),
+                            child: bars,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),

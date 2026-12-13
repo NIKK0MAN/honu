@@ -5,7 +5,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
-- Artist pages: your top songs, up to five of your most played by that artist (on this server), in the queue's rows above their albums; on desktop, TV and phone. Hidden for artists you haven't played.
+- Artist pages: your top 20 songs by that artist (your most played on this server), five at a time in the queue's rows above their albums; swipe (or Left/Right) for the next five, dots show the page. Playing one queues the rest of the 20. On desktop, TV and phone; hidden for artists you haven't played.
 - Phone app (iPhone and Android): its own layout of the same app, from Figma's mobile page.
   - Sign in (address, password or Quick Connect), Who's watching, and a tab bar for Home, Movies, TV, Music and Books.
   - Home with the rotating hero (title logos), Continue watching, Next up and Recently added; Movies, TV, Music and Books with one Sort and filter sheet; Search.

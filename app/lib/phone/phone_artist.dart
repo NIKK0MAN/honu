@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
+import '../features/music/top_songs.dart';
 import '../features/onboarding/services.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
@@ -59,7 +60,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
   Jellyfin get _jf => widget.jellyfin;
   late MediaItem _artist = widget.artist;
   List<MediaItem> _albums = const [], _songs = const [], _appearsOn = const [];
-  List<MediaItem> _top = const []; // your most played, up to 5
+  List<MediaItem> _top = const []; // your most played, up to 20
 
   @override
   void initState() {
@@ -75,7 +76,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
         _jf.artistAlbums(id),
         _jf.artistSongs(id),
         _jf.appearsOn(id),
-        _jf.artistTopSongs(id),
+        _jf.artistTopSongs(id, limit: 20),
       ).wait;
       if (!mounted) return;
       final own = {for (final a in albums) a.id};
@@ -104,7 +105,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
     if (mounted) openPhoneNowPlaying(context, music);
   }
 
-  /// A top song: your top songs from it on.
+  /// A top song: your top songs from it on, the rest of the 20 queued.
   Future<void> _playTop(int i) async {
     final music = HonuServices.maybeOf(context)?.music;
     if (music == null) return;
@@ -183,19 +184,38 @@ class _PhoneArtistState extends State<PhoneArtist> {
               // Your most played songs by them, in the queue's rows.
               if (_top.isNotEmpty) ...[
                 PhoneHeading('Top songs'),
-                for (final (i, song) in _top.indexed)
-                  PhoneQueueRow(
-                    track: song,
-                    jf: _jf,
-                    subtitle: song.album, // the artist is the page's
-                    onTap: () => _playTop(i),
-                    onHold: () => showPhoneSongMenu(
-                      context,
-                      _jf,
-                      song,
-                      onPlayNow: () => _playTop(i),
-                    ),
-                  ),
+                ListenableBuilder(
+                  // Rebuilt as songs play (the playing one's bars).
+                  listenable: Listenable.merge([
+                    HonuServices.maybeOf(context)?.music,
+                  ]),
+                  builder: (context, _) {
+                    final music = HonuServices.maybeOf(context)?.music;
+                    return TopSongsPager(
+                      count: _top.length,
+                      rowHeight: 60,
+                      dotsInset: 24,
+                      row: (i) {
+                        final song = _top[i];
+                        return PhoneQueueRow(
+                          track: song,
+                          jf: _jf,
+                          artFirst: true,
+                          playing: music?.current?.id == song.id,
+                          paused: !(music?.playing ?? false),
+                          subtitle: song.album, // the artist is the page's
+                          onTap: () => _playTop(i),
+                          onHold: () => showPhoneSongMenu(
+                            context,
+                            _jf,
+                            song,
+                            onPlayNow: () => _playTop(i),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
               ],
               for (final (title, row) in [
                 ('Albums', _albums),
