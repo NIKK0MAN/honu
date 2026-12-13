@@ -14,6 +14,7 @@ import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../features/onboarding/services.dart';
 import 'phone_album.dart';
+import 'phone_artist.dart';
 import 'phone_details.dart' show PhoneTabsPill;
 import 'phone_now_playing.dart';
 import 'phone_playing_on.dart' show showPhoneRows;
@@ -203,6 +204,8 @@ class _PhoneMusicState extends State<PhoneMusic> {
 
   void _open(MediaItem item) => item.isAlbum || item.isPlaylist
       ? openPhoneAlbum(context, _jf, item)
+      : item.isArtist
+      ? openPhoneArtist(context, _jf, item)
       : _play(item);
 
   /// Holding an album or playlist: download it to this phone.
@@ -332,7 +335,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 12),
-                  itemBuilder: (_, i) => _Tile(
+                  itemBuilder: (_, i) => PhoneMusicTile(
                     jellyfin: _jf,
                     item: items[i],
                     width: 112,
@@ -369,7 +372,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
                 WidgetsBinding.instance.addPostFrameCallback((_) => _more());
               }
               final item = _items[i];
-              return _Tile(
+              return PhoneMusicTile(
                 jellyfin: _jf,
                 item: item,
                 width: w,
@@ -459,8 +462,9 @@ class _PhoneMusicState extends State<PhoneMusic> {
 
 /// A square cover (a circle for an artist), its name and, for albums, the
 /// artist under it.
-class _Tile extends StatelessWidget {
-  const _Tile({
+class PhoneMusicTile extends StatelessWidget {
+  const PhoneMusicTile({
+    super.key,
     required this.jellyfin,
     required this.item,
     required this.width,

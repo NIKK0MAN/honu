@@ -12,6 +12,7 @@ import '../ui/nav.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_album.dart';
+import 'phone_artist.dart';
 import 'phone_details.dart';
 import 'phone_now_playing.dart';
 import 'phone_ui.dart';
@@ -242,7 +243,12 @@ class _PhoneSearchState extends State<PhoneSearch> {
                               item: item,
                               onTap: item.isAlbum
                                   ? () => openPhoneAlbum(context, _jf, item)
-                                  : item.isArtist || item.isTrack
+                                  : item.isArtist
+                                  ? () {
+                                      _remember();
+                                      openPhoneArtist(context, _jf, item);
+                                    }
+                                  : item.isTrack
                                   ? () => _play(item)
                                   : () => _open(item),
                             ),
