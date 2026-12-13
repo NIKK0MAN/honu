@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/playback/devices.dart';
 import '../features/music/top_songs.dart';
 import '../features/onboarding/services.dart';
 import '../ui/blurhash.dart';
@@ -187,10 +188,12 @@ class _PhoneArtistState extends State<PhoneArtist> {
                 ListenableBuilder(
                   // Rebuilt as songs play (the playing one's bars).
                   listenable: Listenable.merge([
+                    devices,
                     HonuServices.maybeOf(context)?.music,
                   ]),
                   builder: (context, _) {
                     final music = HonuServices.maybeOf(context)?.music;
+                    final now = topSongPlaying(music);
                     return TopSongsPager(
                       count: _top.length,
                       rowHeight: 60,
@@ -200,9 +203,13 @@ class _PhoneArtistState extends State<PhoneArtist> {
                         return PhoneQueueRow(
                           track: song,
                           jf: _jf,
-                          artFirst: true,
-                          playing: music?.current?.id == song.id,
-                          paused: !(music?.playing ?? false),
+                          number: i + 1,
+                          playing: now.song?.id == song.id,
+                          accent: artAccent(
+                            context,
+                            blurHashColour(now.song?.artBlurHash),
+                          ),
+                          paused: now.paused,
                           subtitle: song.album, // the artist is the page's
                           onTap: () => _playTop(i),
                           onHold: () => showPhoneSongMenu(
@@ -258,7 +265,9 @@ class _PhoneArtistState extends State<PhoneArtist> {
                   circle: PodCircleButton(
                     icon: HonuIcons.play,
                     semanticLabel: 'Play',
-                    onPressed: _play,
+                    // Your top songs and Now Playing; all their songs if
+                    // you haven't played any.
+                    onPressed: () => _top.isEmpty ? _play() : _playTop(0),
                   ),
                   content: Row(
                     spacing: 8,

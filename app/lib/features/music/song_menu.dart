@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/music.dart';
+import '../../ui/focusable.dart' show menuAt;
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
 import '../../ui/sheet.dart';
@@ -31,10 +32,14 @@ Future<void> showSongMenu(
 }) async {
   void go(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  // Opened by a right-click: kept for after the wait, so it still opens at
+  // the pointer (as an album's does), not as the TV sheet.
+  final at = menuAt;
   // Admins can edit the song (asked once per server session).
   final admin = await canEditLibrary(jf);
   if (!context.mounted) return;
-  return showHonuSheet<void>(
+  menuAt = at;
+  final shown = showHonuSheet<void>(
     context,
     Builder(
       builder: (sheet) {
@@ -171,4 +176,6 @@ Future<void> showSongMenu(
       },
     ),
   );
+  menuAt = null;
+  return shown;
 }
