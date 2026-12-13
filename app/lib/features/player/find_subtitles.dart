@@ -6,6 +6,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/log.dart';
 import '../../phone/phone_sort_sheet.dart'
     show PhoneMenuRow, PhoneSheet, PhoneSheetRow;
 import '../../ui/icons.dart';
@@ -18,9 +19,19 @@ import '../../ui/tokens.dart';
 /// asked once per server session.
 final _allowed = Expando<Future<bool>>();
 
-Future<bool> canFindSubtitles(Jellyfin jf) => _allowed[jf] ??= jf
-    .subtitleRights()
-    .then((r) => r.allowed, onError: (Object _) => false);
+Future<bool> canFindSubtitles(Jellyfin jf) =>
+    _allowed[jf] ??= jf.subtitleRights().then(
+      (r) {
+        if (!r.allowed) log('[subtitles] finding not allowed for this user');
+        return r.allowed;
+      },
+      onError: (Object e) {
+        // A failed ask isn't a no: ask again next time.
+        log('[subtitles] rights: $e');
+        _allowed[jf] = null;
+        return false;
+      },
+    );
 
 /// Opens the sheet for [item]; true once a subtitle was downloaded.
 Future<bool> findSubtitles(
