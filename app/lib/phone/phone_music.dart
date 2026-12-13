@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
+import '../features/library/explore_page.dart';
 import '../ui/icons.dart';
 import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
@@ -202,6 +203,27 @@ class _PhoneMusicState extends State<PhoneMusic> {
     if (mounted) openPhoneNowPlaying(context, music);
   }
 
+  /// Explore (as the desktop's): every album as an endless wall, following
+  /// the Albums sort and filters.
+  void _explore() {
+    final c = _choice(MusicKind.albums);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ExplorePage.music(
+          jellyfin: _jf,
+          libraryId: widget.library.id,
+          query: (
+            sort: c.sort,
+            favourites: c.only.contains('Favourites'),
+            genre: c.genre,
+            decade: c.decade,
+          ),
+          onOpen: _open,
+        ),
+      ),
+    );
+  }
+
   void _open(MediaItem item) => item.isAlbum || item.isPlaylist
       ? openPhoneAlbum(context, _jf, item)
       : item.isArtist
@@ -261,19 +283,31 @@ class _PhoneMusicState extends State<PhoneMusic> {
                       onChoose: (id) =>
                           _show(_View.values.firstWhere((v) => v.name == id)),
                     ),
-                    if (kind != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: PhoneChip(
-                          label: sortLabel(
-                            _choice(kind).sort.label,
-                            filtersOn(_choice(kind)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Row(
+                        spacing: 10,
+                        children: [
+                          if (kind != null)
+                            PhoneChip(
+                              icon: HonuIcons.layers,
+                              label: sortLabel(
+                                _choice(kind).sort.label,
+                                filtersOn(_choice(kind)),
+                              ),
+                              lit: filtersOn(_choice(kind)) > 0,
+                              control: true,
+                              onPressed: () => _openSort(kind),
+                            ),
+                          PhoneChip(
+                            label: 'Explore',
+                            icon: HonuIcons.grid,
+                            control: true,
+                            onPressed: _explore,
                           ),
-                          lit: filtersOn(_choice(kind)) > 0,
-                          control: true,
-                          onPressed: () => _openSort(kind),
-                        ),
+                        ],
                       ),
+                    ),
                   ],
                 ),
               ),

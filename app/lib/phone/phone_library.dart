@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
 import '../features/onboarding/services.dart';
+import '../features/library/explore_page.dart';
+import '../ui/icons.dart';
 import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -197,6 +199,41 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
       ),
       start: start,
       search: _search,
+    );
+  }
+
+  /// Explore (as the desktop's): the library as an endless wall of
+  /// covers, following its sort and filters.
+  void _explore() {
+    final c = _choice;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => switch (c.sort) {
+          final BookSort sort => ExplorePage.books(
+            jellyfin: _jf,
+            libraryId: widget.library.id,
+            choice: (
+              sort: sort,
+              only: c.only,
+              genre: c.genre,
+              decade: c.decade,
+            ),
+            onOpen: (item) => openPhoneItem(context, _jf, item),
+          ),
+          _ => ExplorePage.library(
+            jellyfin: _jf,
+            library: widget.library,
+            query: (
+              sort: c.sort as LibrarySort,
+              unwatched: c.only.contains('Unwatched'),
+              favourites: c.only.contains('Favourites'),
+              genre: c.genre,
+              decade: c.decade,
+            ),
+            onOpen: (item) => openPhoneItem(context, _jf, item),
+          ),
+        },
+      ),
     );
   }
 
@@ -388,14 +425,23 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: PhoneChip(
-                      label: sortLabel(_sorts[_choice.sort]!, n),
-                      lit: n > 0,
-                      control: true,
-                      onPressed: _openSort,
-                    ),
+                  Row(
+                    spacing: 10,
+                    children: [
+                      PhoneChip(
+                        icon: HonuIcons.layers,
+                        label: sortLabel(_sorts[_choice.sort]!, n),
+                        lit: n > 0,
+                        control: true,
+                        onPressed: _openSort,
+                      ),
+                      PhoneChip(
+                        label: 'Explore',
+                        icon: HonuIcons.grid,
+                        control: true,
+                        onPressed: _explore,
+                      ),
+                    ],
                   ),
                 ],
               ),
