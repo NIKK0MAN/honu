@@ -1330,6 +1330,7 @@ class PhoneQueueRow extends StatelessWidget {
                   ? null
                   : Text(
                       '$number',
+                      textAlign: TextAlign.center,
                       style: HonuPhoneText.label.copyWith(
                         color: c.textTertiary,
                       ),
