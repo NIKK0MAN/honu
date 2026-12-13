@@ -1203,7 +1203,7 @@ class TrackRow extends StatelessWidget {
           );
           return Container(
             height: subtitle == null ? _rowHeight : _tallRow,
-            padding: EdgeInsets.fromLTRB(artFirst ? 0 : 16, 0, 16, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(color: focused ? c.focusFill : null),
             foregroundDecoration: focused
                 ? null
