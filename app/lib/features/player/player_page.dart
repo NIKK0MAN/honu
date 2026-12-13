@@ -38,7 +38,6 @@ import '../../ui/tv_canvas.dart';
 import '../../ui/user_face.dart';
 import '../onboarding/services.dart';
 import '../social/friend_page.dart';
-import '../../ui/sheet.dart';
 import 'find_subtitles.dart';
 import 'party_sheet.dart';
 import 'video_parts.dart';
@@ -470,7 +469,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   /// The player's settings: start a party, or its people (Figma 16c, 16d).
   void _partySheet() {
     _openMenu(null);
-    showHonuSheet<void>(context, PartySheet(onStart: _startParty));
+    showPartySheet(context, onStart: _startParty);
   }
 
   /// The group plays this and (an episode) the rest of its season.
