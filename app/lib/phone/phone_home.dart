@@ -4,6 +4,8 @@
 // posters.
 import 'package:material_ui/material_ui.dart';
 
+import '../ui/logo.dart';
+
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/home/home_page.dart' show itemMeta;
 import '../ui/blurhash.dart';
@@ -34,6 +36,8 @@ class _PhoneHomeState extends State<PhoneHome> {
   Jellyfin get _jf => widget.jellyfin;
   List<MediaItem> _hero = [];
   int _heroIndex = 0;
+  // The slide shown, kept with its title and dots when the hero rebuilds.
+  final _heroPage = PageController();
   List<_Row> _rows = [];
   bool _loaded = false;
 
@@ -45,6 +49,7 @@ class _PhoneHomeState extends State<PhoneHome> {
   @override
   void dispose() {
     _scroll.dispose();
+    _heroPage.dispose();
     super.dispose();
   }
 
@@ -248,6 +253,7 @@ class _PhoneHomeState extends State<PhoneHome> {
         children: [
           PageView.builder(
             itemCount: _hero.length,
+            controller: _heroPage,
             onPageChanged: (i) => setState(() => _heroIndex = i),
             itemBuilder: (_, i) => GestureDetector(
               onTap: () => openPhoneItem(context, _jf, _hero[i]),
@@ -287,22 +293,47 @@ class _PhoneHomeState extends State<PhoneHome> {
           Positioned(
             left: 24,
             right: 24,
-            bottom: 8,
+            // Up into the art a little, off the fade's darkest part.
+            bottom: 36,
             child: IgnorePointer(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 6,
                 children: [
-                  Text(
-                    item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: HonuPhoneText.title.copyWith(
-                      fontSize: 38,
-                      height: 1.05,
-                      color: c.textPrimary,
+                  // Its logo artwork, as the desktop's hero; the title as
+                  // text without one.
+                  switch (item.logo) {
+                    final logo? => Semantics(
+                      label: item.title,
+                      child: HonuLogo(
+                        key: ValueKey(item.id),
+                        url: _jf.imageUrl(logo, maxWidth: 900),
+                        headers: _jf.headers,
+                        width: 260,
+                        height: 96,
+                        fallback: Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: HonuPhoneText.title.copyWith(
+                            fontSize: 38,
+                            height: 1.05,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    null => Text(
+                      item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: HonuPhoneText.title.copyWith(
+                        fontSize: 38,
+                        height: 1.05,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  },
                   Row(
                     children: [
                       Expanded(

@@ -382,11 +382,17 @@ class PhoneChip extends StatelessWidget {
         spacing: 8,
         children: [
           if (icon != null) HonuIcon(icon!, size: 16, color: color),
-          Text(
-            label,
-            style: HonuPhoneText.meta.copyWith(
-              fontFamily: HonuPhoneText.body.fontFamily,
-              color: color,
+          // A long genre ("Fiction / Fantasy / Epic, …") ends in an
+          // ellipsis at the row's width instead of running off it.
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: HonuPhoneText.meta.copyWith(
+                fontFamily: HonuPhoneText.body.fontFamily,
+                color: color,
+              ),
             ),
           ),
         ],
