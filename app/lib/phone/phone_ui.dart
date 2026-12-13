@@ -175,17 +175,27 @@ class PhoneIconButton extends StatelessWidget {
 /// left, as far in from the art's top as from the screen's side (the pod's
 /// margin). A [Stack]'s child.
 class PhoneBackButton extends StatelessWidget {
-  const PhoneBackButton({super.key});
+  const PhoneBackButton({super.key, this.hidden = false});
+
+  /// Faded out (the art tapped, to see it whole).
+  final bool hidden;
 
   @override
   Widget build(BuildContext context) => Positioned(
     left: 24,
     top: MediaQuery.paddingOf(context).top + 24,
-    child: PhoneIconButton(
-      icon: HonuIcons.back,
-      semanticLabel: 'Back',
-      size: 40,
-      onPressed: () => Navigator.of(context).maybePop(),
+    child: IgnorePointer(
+      ignoring: hidden,
+      child: AnimatedOpacity(
+        opacity: hidden ? 0 : 1,
+        duration: const Duration(milliseconds: 200),
+        child: PhoneIconButton(
+          icon: HonuIcons.back,
+          semanticLabel: 'Back',
+          size: 40,
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+      ),
     ),
   );
 }

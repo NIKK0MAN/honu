@@ -42,6 +42,9 @@ class PhoneAlbum extends StatefulWidget {
 }
 
 class _PhoneAlbumState extends State<PhoneAlbum> {
+  /// The art tapped: back hidden, to see it whole; tapped again, back.
+  bool _bare = false;
+
   Jellyfin get _jf => widget.jellyfin;
   late final MediaItem _album = widget.album;
   List<MediaItem>? _tracks;
@@ -117,16 +120,19 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
               // The page's colour behind the clock and camera.
               SizedBox(height: top),
               LayoutBuilder(
-                builder: (context, box) => SizedBox.square(
-                  dimension: box.maxWidth,
-                  child: cover == null
-                      ? ColoredBox(color: tint ?? c.surfaceGlass)
-                      : HonuImage(
-                          url: _jf.imageUrl(cover, maxWidth: 1200),
-                          headers: _jf.headers,
-                          width: 1200,
-                          blurHash: album.artBlurHash,
-                        ),
+                builder: (context, box) => GestureDetector(
+                  onTap: () => setState(() => _bare = !_bare),
+                  child: SizedBox.square(
+                    dimension: box.maxWidth,
+                    child: cover == null
+                        ? ColoredBox(color: tint ?? c.surfaceGlass)
+                        : HonuImage(
+                            url: _jf.imageUrl(cover, maxWidth: 1200),
+                            headers: _jf.headers,
+                            width: 1200,
+                            blurHash: album.artBlurHash,
+                          ),
+                  ),
                 ),
               ),
               Padding(
@@ -195,7 +201,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
               ),
             ],
           ),
-          const PhoneBackButton(),
+          PhoneBackButton(hidden: _bare),
           Positioned(
             left: 24,
             right: 24,

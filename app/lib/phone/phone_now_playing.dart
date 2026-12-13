@@ -77,6 +77,16 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
     with SingleTickerProviderStateMixin {
   MusicPlayer get _music => widget.music;
   _Menu _menu = _Menu.closed;
+
+  /// The art tapped: the song, artist and heart hidden, to see it whole;
+  /// tapped again, back.
+  bool _bare = false;
+
+  Widget _fade(Widget child) => AnimatedOpacity(
+    opacity: _bare ? 0 : 1,
+    duration: const Duration(milliseconds: 200),
+    child: child,
+  );
   _Tab _tab = _Tab.queue;
 
   /// The playing song's lyrics (fetched when it changes).
@@ -231,27 +241,35 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         top: artTop,
                         width: w,
                         height: w,
-                        child: cover == null
-                            ? ColoredBox(color: tint ?? c.surfaceGlass)
-                            : HonuImage(
-                                url: jf.imageUrl(cover, maxWidth: 1200),
-                                headers: jf.headers,
-                                width: 1200,
-                                blurHash: coverHash,
-                              ),
+                        child: GestureDetector(
+                          onTap: () => setState(() => _bare = !_bare),
+                          child: cover == null
+                              ? ColoredBox(color: tint ?? c.surfaceGlass)
+                              : HonuImage(
+                                  url: jf.imageUrl(cover, maxWidth: 1200),
+                                  headers: jf.headers,
+                                  width: 1200,
+                                  blurHash: coverHash,
+                                ),
+                        ),
                       ),
                       Positioned(
                         left: 0,
                         right: 0,
                         top: artBottom - 150,
                         height: 150,
-                        child: const IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [Color(0x00000000), Color(0x99000000)],
+                        child: IgnorePointer(
+                          child: _fade(
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0x00000000),
+                                    Color(0x99000000),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -261,80 +279,87 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         left: 24,
                         right: 24,
                         bottom: box.maxHeight - artBottom + 20,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 4,
-                                children: [
-                                  // A song's name: its album; its artist:
-                                  // theirs.
-                                  GestureDetector(
-                                    onTap: film
-                                        ? null
-                                        : () => _leaveFor(
-                                            context,
-                                            jf,
-                                            track.albumId,
-                                            (jf, a) => PhoneAlbum(
-                                              jellyfin: jf,
-                                              album: a,
-                                            ),
+                        child: IgnorePointer(
+                          ignoring: _bare,
+                          child: _fade(
+                            Row(
+                              // The heart halfway between the name and artist.
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    spacing: 4,
+                                    children: [
+                                      // A song's name: its album; its artist:
+                                      // theirs.
+                                      GestureDetector(
+                                        onTap: film
+                                            ? null
+                                            : () => _leaveFor(
+                                                context,
+                                                jf,
+                                                track.albumId,
+                                                (jf, a) => PhoneAlbum(
+                                                  jellyfin: jf,
+                                                  album: a,
+                                                ),
+                                              ),
+                                        child: Text(
+                                          film ? track.title : track.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: HonuPhoneText.title.copyWith(
+                                            fontSize: 24,
+                                            color: c.textPrimary,
                                           ),
-                                    child: Text(
-                                      film ? track.title : track.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: HonuPhoneText.title.copyWith(
-                                        fontSize: 24,
-                                        color: c.textPrimary,
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                  GestureDetector(
-                                    onTap: film
-                                        ? null
-                                        : () => _leaveFor(
-                                            context,
-                                            jf,
-                                            track.artistRef?.id,
-                                            (jf, a) => PhoneArtist(
-                                              jellyfin: jf,
-                                              artist: a,
-                                            ),
+                                      GestureDetector(
+                                        onTap: film
+                                            ? null
+                                            : () => _leaveFor(
+                                                context,
+                                                jf,
+                                                track.artistRef?.id,
+                                                (jf, a) => PhoneArtist(
+                                                  jellyfin: jf,
+                                                  artist: a,
+                                                ),
+                                              ),
+                                        child: Text(
+                                          HonuText.label(
+                                            film
+                                                ? _filmLine(track)
+                                                : track.artist ?? '',
                                           ),
-                                    child: Text(
-                                      HonuText.label(
-                                        film
-                                            ? _filmLine(track)
-                                            : track.artist ?? '',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: HonuPhoneText.label.copyWith(
+                                            color: c.textSecondary,
+                                          ),
+                                        ),
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: HonuPhoneText.label.copyWith(
-                                        color: c.textSecondary,
-                                      ),
-                                    ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                            ),
-                            if (!film)
-                              GestureDetector(
-                                onTap: () => _favourite(track),
-                                child: HonuIcon(
-                                  track.isFavorite
-                                      ? HonuIcons.heartFilled
-                                      : HonuIcons.heart,
-                                  size: 24,
-                                  color: track.isFavorite
-                                      ? c.accentSage
-                                      : c.textPrimary,
                                 ),
-                              ),
-                          ],
+                                if (!film)
+                                  GestureDetector(
+                                    onTap: () => _favourite(track),
+                                    child: HonuIcon(
+                                      track.isFavorite
+                                          ? HonuIcons.heartFilled
+                                          : HonuIcons.heart,
+                                      size: 24,
+                                      color: track.isFavorite
+                                          ? c.accentSage
+                                          : c.textPrimary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                       // The seek ring's part under the tray, beneath its
