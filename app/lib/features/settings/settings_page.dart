@@ -468,6 +468,16 @@ class _SettingsPageState extends State<SettingsPage> {
                       children: [
                         heading(_jf.userName ?? 'Honu', 'Settings'),
                         for (final s in _Section.values) ...[
+                          // A line between sections, as the album's rows.
+                          if (s != _Section.values.first)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+                              child: Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: c.borderHairline,
+                              ),
+                            ),
                           PhoneHeading(switch (s) {
                             _Section.profile => 'Profile',
                             _Section.subtitles => 'Subtitles',
