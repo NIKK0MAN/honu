@@ -34,16 +34,29 @@ Future<bool> canFindSubtitles(Jellyfin jf) =>
     );
 
 /// Opens the sheet for [item]; true once a subtitle was downloaded.
+/// [phoneSheet]: on a phone, the phone's own sheet (the player's); a
+/// details page's settings keep the sheet that matches its menu.
 Future<bool> findSubtitles(
   BuildContext context,
   Jellyfin jf,
-  MediaItem item,
-) async =>
-    await _sheet<bool>(context, _FindSubtitles(jellyfin: jf, item: item)) ??
-    false;
+  MediaItem item, {
+  bool phoneSheet = true,
+}) async {
+  final phone = phoneLayout && phoneSheet;
+  return await _sheet<bool>(
+        context,
+        _FindSubtitles(jellyfin: jf, item: item, phone: phone),
+        phone: phone,
+      ) ??
+      false;
+}
 
 /// A phone's comes up from the bottom in its plastic; else the side sheet.
-Future<T?> _sheet<T>(BuildContext context, Widget child) => phoneLayout
+Future<T?> _sheet<T>(
+  BuildContext context,
+  Widget child, {
+  required bool phone,
+}) => phone
     ? showModalBottomSheet<T>(
         context: context,
         isScrollControlled: true,
@@ -54,9 +67,14 @@ Future<T?> _sheet<T>(BuildContext context, Widget child) => phoneLayout
     : showHonuSheet<T>(context, child);
 
 class _FindSubtitles extends StatefulWidget {
-  const _FindSubtitles({required this.jellyfin, required this.item});
+  const _FindSubtitles({
+    required this.jellyfin,
+    required this.item,
+    required this.phone,
+  });
   final Jellyfin jellyfin;
   final MediaItem item;
+  final bool phone;
 
   @override
   State<_FindSubtitles> createState() => _FindSubtitlesState();
@@ -121,7 +139,8 @@ class _FindSubtitlesState extends State<_FindSubtitles> {
     if (_languages.isEmpty) return;
     final picked = await _sheet<({String name, String code})>(
       context,
-      phoneLayout
+      phone: widget.phone,
+      widget.phone
           ? PhoneSheet(
               eyebrow: 'Find subtitles',
               title: 'Language',
@@ -194,7 +213,7 @@ class _FindSubtitlesState extends State<_FindSubtitles> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final found = _found;
-    if (phoneLayout) {
+    if (widget.phone) {
       Widget note(String text, Color color) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text(text, style: HonuPhoneText.body.copyWith(color: color)),
