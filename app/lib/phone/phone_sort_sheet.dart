@@ -460,13 +460,13 @@ class PhoneSheetRow extends StatelessWidget {
       label: label,
       value: value.isEmpty ? null : value,
       onTap: onTap,
-      trailing: _Radio(chosen),
+      trailing: PhoneRadio(chosen),
     ),
   );
 }
 
-class _Radio extends StatelessWidget {
-  const _Radio(this.on);
+class PhoneRadio extends StatelessWidget {
+  const PhoneRadio(this.on, {super.key});
   final bool on;
 
   @override

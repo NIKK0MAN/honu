@@ -21,6 +21,7 @@ import '../../ui/sheet_input.dart';
 import '../../ui/theme.dart';
 import '../music/cover_tint.dart';
 import '../../ui/tokens.dart';
+import '../../phone/phone_ui.dart' show phoneControl;
 
 /// Whether the Library group shows: an admin (asked once per server
 /// session).
@@ -720,21 +721,33 @@ class _ImagesState extends State<_Images> {
                 Wrap(spacing: gap, runSpacing: gap, children: tiles),
               ),
             );
+            final segmented = HonuSegmented<String>(
+              options: _types,
+              selected: _type,
+              tint: blurHashColour(widget.item.artBlurHash),
+              onChanged: (t) => setState(() {
+                _type = t;
+                _search();
+              }),
+            );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 20,
               children: [
                 HonuSheetHeader(eyebrow: widget.item.title, title: 'Images'),
                 if (_types.length > 1)
-                  HonuSegmented<String>(
-                    options: _types,
-                    selected: _type,
-                    tint: blurHashColour(widget.item.artBlurHash),
-                    onChanged: (t) => setState(() {
-                      _type = t;
-                      _search();
-                    }),
-                  ),
+                  if (phoneLayout)
+                    // As tall as the phone's other nav bars (52), in the
+                    // panel's scaled-down canvas.
+                    SizedBox(
+                      height: phoneControl / SidePanel.phoneScale,
+                      child: FittedBox(
+                        alignment: Alignment.centerLeft,
+                        child: segmented,
+                      ),
+                    )
+                  else
+                    segmented,
                 const SheetLabel('Current'),
                 grid([
                   // Each picture it has and its size; hover (or focus) shows

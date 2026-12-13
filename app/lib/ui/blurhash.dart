@@ -146,6 +146,7 @@ class HonuImage extends StatelessWidget {
     required this.width,
     this.blurHash,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.fade = const Duration(milliseconds: 200),
   });
 
@@ -157,6 +158,7 @@ class HonuImage extends StatelessWidget {
   final int? width;
   final String? blurHash;
   final BoxFit fit;
+  final Alignment alignment;
 
   /// How long the picture takes to fade in over its blur.
   final Duration fade;
@@ -168,6 +170,7 @@ class HonuImage extends StatelessWidget {
       url,
       headers: headers,
       fit: fit,
+      alignment: alignment,
       cacheWidth: width,
       gaplessPlayback: true,
       frameBuilder: (context, child, frame, sync) => sync

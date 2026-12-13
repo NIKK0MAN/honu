@@ -114,7 +114,11 @@ class ReviewCards extends StatefulWidget {
     required this.onChanged,
     this.onFriend,
     this.tint,
+    this.inset = 96,
   });
+
+  /// The row's side margin (the page's).
+  final double inset;
 
   final Jellyfin jellyfin;
   final MediaItem item;
@@ -143,7 +147,7 @@ class _ReviewCardsState extends State<ReviewCards> {
     final dim = _open == _mine && !desktopLayout;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 96, vertical: 6),
+      padding: EdgeInsets.symmetric(horizontal: widget.inset, vertical: 6),
       clipBehavior: Clip.none,
       child: PlasticScope(
         child: Row(

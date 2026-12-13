@@ -3,12 +3,16 @@
 // season tabs and its episodes; then cast and More like this. The TV's pod
 // floats at the bottom: Play in the circle, favourite and the line
 // ("2h 1m · 4K HDR", "S2 · E4 · 32 min") in the pill, tinted by the art.
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/music/cover_tint.dart';
 import '../features/playback/play.dart';
 import '../ui/blurhash.dart';
+import '../ui/logo.dart';
 import '../ui/icons.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
@@ -17,6 +21,17 @@ import 'phone_books.dart';
 import '../core/downloads.dart';
 import 'phone_downloads.dart';
 import 'phone_menu.dart';
+import 'phone_settings_panel.dart';
+import '../core/session/settings.dart' show SubtitleSize;
+import '../features/library/edit_item.dart' show canEditLibrary, libraryRows;
+import '../features/onboarding/services.dart';
+import '../features/player/find_subtitles.dart';
+import '../features/player/player_page.dart'
+    show honuDrawsSubtitle, videoQualities;
+import '../ui/pod_menu.dart' show PodMenuRow;
+import '../ui/sheet.dart' show PanelHost, SidePanel;
+import '../features/social/reviews.dart';
+import 'phone_person.dart';
 import 'phone_ui.dart';
 
 /// Opens [item]'s page: a book's, or a film's, series' or episode's.
@@ -58,6 +73,13 @@ class _PhoneDetailsState extends State<PhoneDetails> {
   void initState() {
     super.initState();
     _load();
+    _loadReviews();
+    canEditLibrary(_jf).then((ok) {
+      if (ok && mounted) setState(() => _library = true);
+    });
+    canFindSubtitles(_jf).then((ok) {
+      if (ok && mounted) setState(() => _canFind = true);
+    });
   }
 
   Future<void> _load() async {
@@ -104,9 +126,287 @@ class _PhoneDetailsState extends State<PhoneDetails> {
     if (mounted && _seasonId == id) setState(() => _episodes = episodes);
   }
 
+  /// Friends' reviews (Honu Social); null: none (no plugin, an episode).
+  Reviews? _reviews;
+
+  Future<void> _loadReviews() async {
+    if (_item.isEpisode || _item.isCollection) return;
+    try {
+      final r = await _jf.socialReviews(widget.item.id);
+      if (mounted) setState(() => _reviews = r);
+    } on JellyfinException {
+      // No Honu Social on this server: no Friends section.
+    }
+  }
+
   Future<void> _play(MediaItem item) async {
-    await playItem(context, _jf, item);
+    if (_menu != null) _openMenu(null);
+    final id = _sourceId;
+    await playItem(
+      context,
+      _jf,
+      item,
+      tracks: id == null
+          ? null
+          : (id: id, audio: _audio, subtitle: _subtitle ?? -1),
+      version: _versionId,
+    );
     _load(); // positions and the next episode changed
+  }
+
+  /// Its own trailer file, in the player (as the desktop's); else the web
+  /// trailer in the YouTube app (the desktop's yt-dlp can't run on a
+  /// phone), or the browser without it.
+  Future<void> _trailer() async {
+    if (_item.hasLocalTrailer) {
+      try {
+        final own = await _jf.localTrailers(_item.id);
+        if (own.isNotEmpty && mounted) {
+          await playItem(context, _jf, own.first);
+          return;
+        }
+      } on JellyfinException {
+        // Fall back to the web trailer.
+      }
+    }
+    if (_item.remoteTrailer case final url?) {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    }
+  }
+
+  // Settings (as the desktop's details page): the open level, and the
+  // tracks and version Play starts with.
+  _Settings? _menu;
+  _Settings? _menuWas; // shown while the panel goes down
+  PlaybackSource? _source;
+  String? _sourceId, _versionId;
+  int? _audio, _subtitle;
+  bool _library = false, _canFind = false;
+  final _scroll = ScrollController();
+
+  /// The first screen's height (art to episodes), once laid out: where
+  /// Friends starts. A swipe goes between the top and there.
+  final _first = GlobalKey();
+  double? _firstHeight;
+
+  void _measureFirst() {
+    final h = _first.currentContext?.size?.height;
+    if (h != null && h != _firstHeight && mounted) {
+      setState(() => _firstHeight = h);
+    }
+  }
+
+  /// Inside the page's [PanelHost]: sheets opened from here are panels.
+  final _body = GlobalKey();
+  BuildContext get _inner => _body.currentContext ?? context;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// What Play starts: the film, or a series' next episode.
+  MediaItem? get _target => _item.isSeries ? _next : _item;
+
+  Future<void> _settings() async {
+    if (_menu != null) return _openMenu(null);
+    final target = _target;
+    // Nothing to play: an admin still has the Library group.
+    if (target == null) {
+      if (_library) _openMenu(_Settings.root);
+      return;
+    }
+    if (_sourceId != target.id) {
+      try {
+        final s = await _jf.playbackSource(target, version: _versionId);
+        _source = s;
+        _sourceId = target.id;
+        _audio = s.audioIndex;
+        _subtitle = s.subtitleIndex;
+      } on JellyfinException {
+        return;
+      }
+    }
+    if (mounted) _openMenu(_Settings.root);
+  }
+
+  void _openMenu(_Settings? menu) {
+    if (menu != null) _menuWas = menu;
+    // The art whole above the panel.
+    if (menu != null && _scroll.hasClients && _scroll.offset > 0) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    setState(() => _menu = menu);
+  }
+
+  void _menuBack() =>
+      _openMenu(_menu == _Settings.root ? null : _Settings.root);
+
+  /// Find subtitles: once one is downloaded the server lists it a moment
+  /// later; then it's chosen.
+  Future<void> _findSubtitles() async {
+    final target = _target;
+    if (target == null) return;
+    String key(MediaTrack t) => '${t.external}|${t.title}|${t.codec}';
+    final before = [
+      for (final t in _source?.subtitles ?? <MediaTrack>[]) key(t),
+    ];
+    if (!await findSubtitles(_inner, _jf, target)) return;
+    for (var i = 0; i < 10 && mounted; i++) {
+      try {
+        final now = await _jf.playbackSource(target, version: _versionId);
+        final left = [...before];
+        final added = now.subtitles
+            .where((t) => !left.remove(key(t)))
+            .firstOrNull;
+        if (added != null) {
+          _source = now;
+          _sourceId = target.id;
+          _subtitle = added.index;
+          if (mounted) _openMenu(_Settings.subtitles);
+          return;
+        }
+      } on JellyfinException {
+        // Try again in a moment.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    }
+  }
+
+  List<PodMenuRow> _libraryRows() =>
+      _library ? libraryRows(_inner, _jf, _item, changed: _load) : const [];
+
+  /// The desktop's rows for [menu].
+  List<PodMenuRow> _menuRows(_Settings menu) {
+    final versions = _item.versions;
+    final version = _versionId ?? versions.firstOrNull?.id;
+    if (menu == _Settings.version) {
+      return [
+        for (final v in versions)
+          PodMenuRow(
+            label: v.label,
+            value: v.size ?? '',
+            checked: v.id == version,
+            onSelect: () {
+              if (v.id != version) {
+                setState(() {
+                  _versionId = v.id;
+                  _sourceId = null; // its own tracks: asked for again
+                });
+              }
+              _openMenu(null);
+            },
+          ),
+      ];
+    }
+    final s = _source;
+    final settings = HonuServices.maybeOf(context)?.settings;
+    if (menu == _Settings.root && s == null) return _libraryRows();
+    if (s == null) return const [];
+    String? name(List<MediaTrack> tracks, int? i) =>
+        tracks.where((t) => t.index == i).firstOrNull?.name;
+    final bitrate = settings?.maxBitrate(_jf.baseUrl);
+    switch (menu) {
+      case _Settings.version:
+        return const []; // above
+      case _Settings.root:
+        final levels = [
+          // The desktop's version line, as a row on a phone.
+          if (versions.length > 1) _Settings.version,
+          if (s.subtitles.isNotEmpty || _canFind) _Settings.subtitles,
+          if (s.audio.length > 1) _Settings.audio,
+          if (s.subtitles.any(honuDrawsSubtitle)) _Settings.subtitleStyle,
+          _Settings.quality,
+        ];
+        return [
+          for (final l in levels)
+            PodMenuRow(
+              label: l.label,
+              value: switch (l) {
+                _Settings.version =>
+                  versions.where((v) => v.id == version).firstOrNull?.label ??
+                      '',
+                _Settings.subtitles => name(s.subtitles, _subtitle) ?? 'Off',
+                _Settings.audio => name(s.audio, _audio) ?? '',
+                _Settings.subtitleStyle =>
+                  settings?.subtitleStyle.size.label ?? '',
+                _ => videoQualities[bitrate] ?? '',
+              },
+              heading: _library && l == levels.first ? 'Playback' : null,
+              more: true,
+              onSelect: () => _openMenu(l),
+            ),
+          ..._libraryRows(),
+        ];
+      case _Settings.subtitles:
+        void pick(int? i) {
+          _subtitle = i;
+          _openMenu(_Settings.root);
+        }
+        return [
+          if (_canFind)
+            PodMenuRow(
+              label: 'Find subtitles',
+              more: true,
+              onSelect: _findSubtitles,
+            ),
+          PodMenuRow(
+            label: 'Off',
+            checked: _subtitle == null,
+            onSelect: () => pick(null),
+          ),
+          for (final t in s.subtitles)
+            PodMenuRow(
+              label: t.name,
+              value: t.detail,
+              checked: t.index == _subtitle,
+              onSelect: () => pick(t.index),
+            ),
+        ];
+      case _Settings.audio:
+        return [
+          for (final t in s.audio)
+            PodMenuRow(
+              label: t.name,
+              value: t.detail,
+              checked: t.index == _audio,
+              onSelect: () {
+                _audio = t.index;
+                _openMenu(_Settings.root);
+              },
+            ),
+        ];
+      case _Settings.subtitleStyle:
+        final now = settings?.subtitleStyle.size;
+        return [
+          for (final size in SubtitleSize.values)
+            PodMenuRow(
+              label: size.label,
+              checked: size == now,
+              onSelect: () {
+                settings?.subtitleSize = size;
+                _openMenu(_Settings.root);
+              },
+            ),
+        ];
+      case _Settings.quality:
+        return [
+          for (final e in videoQualities.entries)
+            PodMenuRow(
+              label: e.value,
+              checked: e.key == bitrate,
+              onSelect: () {
+                settings?.setMaxBitrate(_jf.baseUrl, e.key);
+                _openMenu(_Settings.root);
+              },
+            ),
+        ];
+    }
   }
 
   Future<void> _favourite() async {
@@ -143,8 +443,13 @@ class _PhoneDetailsState extends State<PhoneDetails> {
     ].join(' · ');
   }
 
+  // The page's ground in the art's colour, as the desktop's details page
+  // (the settings panel takes it too).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ArtGround(tint: _tint, builder: _page);
+
+  Widget _page(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureFirst());
     final c = context.colors;
     final item = _item;
     final top = MediaQuery.paddingOf(context).top;
@@ -157,243 +462,414 @@ class _PhoneDetailsState extends State<PhoneDetails> {
       ?item.genres.firstOrNull,
     ];
     final cast = item.cast.take(12).toList();
-    return Scaffold(
-      body: Stack(
-        children: [
-          ListView(
-            padding: EdgeInsets.only(bottom: 140 + bottom),
+    final screen = MediaQuery.sizeOf(context).height;
+    final artBottom = 420 + top;
+    final shown = _menu ?? _menuWas;
+    // Back (the system's) goes back a level first, as the panel's chevron.
+    return PopScope(
+      canPop: _menu == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _menuBack();
+      },
+      // The desktop's own panels (Find subtitles, Library) rise from the
+      // art's edge, as Settings does.
+      child: PanelHost(
+        covered: _menu != null,
+        top: artBottom,
+        child: Scaffold(
+          key: _body,
+          body: Stack(
             children: [
-              SizedBox(
-                height: 420 + top, // as tall as the Home hero, with a hard edge
-                child: art == null
-                    ? ColoredBox(color: _tint ?? c.surfaceGlass)
-                    : HonuImage(
-                        url: _jf.imageUrl(art, maxWidth: 1600),
-                        headers: _jf.headers,
-                        width: 1600,
-                        blurHash: item.blurHash(art),
-                      ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title,
-                      style: HonuPhoneText.title.copyWith(color: c.textPrimary),
+              ListView(
+                controller: _scroll,
+                physics: _FriendsStop(
+                  // Friends' heading just under the back button.
+                  stop: _firstHeight == null || _firstHeight! > screen + 1
+                      ? null
+                      : _firstHeight! - (top + 48),
+                  parent: ScrollConfiguration.of(context)
+                      .getScrollPhysics(context),
+                ),
+                padding: EdgeInsets.only(bottom: 140 + bottom),
+                children: [
+                  // The first screen: art, title, about and episodes;
+                  // Friends and the rest start below the pod.
+                  ConstrainedBox(
+                    key: _first,
+                    constraints: BoxConstraints(
+                      minHeight: screen - (bottom > 0 ? bottom : 16),
                     ),
-                    if (item.isEpisode)
-                      Text(
-                        '${item.episodeLine}',
-                        style: HonuPhoneText.body.copyWith(
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    const SizedBox(height: 6),
-                    if (meta.isNotEmpty)
-                      Text(
-                        HonuText.label(meta.join(' · ')),
-                        style: HonuPhoneText.meta.copyWith(
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    if (item.directors.isNotEmpty)
-                      Text(
-                        HonuText.label('Directed by ${item.directors.first}'),
-                        style: HonuPhoneText.meta.copyWith(
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    if (item.overview case final overview?) ...[
-                      const SizedBox(height: 16),
-                      GestureDetector(
-                        onTap: () => setState(() => _more = !_more),
-                        child: Text(
-                          overview,
-                          maxLines: _more ? null : 4,
-                          overflow: _more ? null : TextOverflow.ellipsis,
-                          style: HonuPhoneText.body.copyWith(
-                            height: 1.45,
-                            color: c.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (item.isSeries && _seasons.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Flexible(
-                      child: PhoneTabsPill(
-                        tabs: [for (final s in _seasons) (s.id, s.name)],
-                        chosen: _seasonId,
-                        onChoose: _pickSeason,
-                      ),
-                    ),
-                    if (_picking != null)
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => _picking = null),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(0, 10, 24, 10),
-                          child: Text(
-                            'Cancel',
-                            style: HonuPhoneText.body.copyWith(
-                              color: c.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                for (final e in _episodes)
-                  _EpisodeRow(
-                    jellyfin: _jf,
-                    episode: e,
-                    picked: _picking?.contains(e.id),
-                    onHold: _picking == null
-                        ? () => showPhoneItemMenu(
-                            context,
-                            _jf,
-                            e,
-                            onChanged: () => setState(() {}),
-                          )
-                        : null,
-                    onTap: _picking == null
-                        ? () => _play(e)
-                        : () => setState(
-                            () => _picking!.contains(e.id)
-                                ? _picking!.remove(e.id)
-                                : _picking!.add(e.id),
-                          ),
-                  ),
-              ],
-              if (cast.isNotEmpty) ...[
-                const PhoneHeading('Cast'),
-                SizedBox(
-                  height: 116,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    itemCount: cast.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 14),
-                    itemBuilder: (_, i) =>
-                        _Person(jellyfin: _jf, person: cast[i]),
-                  ),
-                ),
-              ],
-              if (_similar.isNotEmpty) ...[
-                const PhoneHeading('More like this'),
-                SizedBox(
-                  height: 165,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    itemCount: _similar.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 12),
-                    itemBuilder: (_, i) {
-                      final s = _similar[i];
-                      return GestureDetector(
-                        onTap: () => openPhoneItem(context, _jf, s),
-                        onLongPress: () => showPhoneHoldMenu(context, _jf, s),
-                        child: SizedBox(
-                          width: 110,
-                          child: PhoneArt(
-                            jellyfin: _jf,
-                            item: s,
-                            image: s.poster,
-                            width: 110,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const PhoneBackButton(),
-          if (_picking case final picked?)
-            Positioned(
-              left: 24,
-              right: 24,
-              bottom: bottom > 0 ? bottom : 16,
-              child: PhoneButton(
-                lit: true,
-                label: picked.isEmpty
-                    ? 'Choose episodes'
-                    : 'Download ${picked.length} '
-                          'episode${picked.length == 1 ? '' : 's'}',
-                onPressed: picked.isEmpty
-                    ? null
-                    : () {
-                        downloads.add(_jf, [
-                          for (final e in _episodes)
-                            if (picked.contains(e.id)) e,
-                        ]);
-                        setState(() => _picking = null);
-                      },
-              ),
-            )
-          else
-            Positioned(
-              left: 24,
-              right: 24,
-              bottom: bottom > 0 ? bottom : 16,
-              child: LayoutBuilder(
-                builder: (context, box) => PhonePod(
-                  width: box.maxWidth,
-                  nest: true,
-                  pod: HonuPod(
-                    tint: _tint,
-                    circle: PodCircleButton(
-                      icon: HonuIcons.play,
-                      semanticLabel: item.progress != null ? 'Resume' : 'Play',
-                      onPressed: () => _play(item),
-                    ),
-                    content: Row(
-                      spacing: 8,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        PodButton(
-                          icon: HonuIcons.heart,
-                          semanticLabel: item.isFavorite
-                              ? 'Remove from favourites'
-                              : 'Add to favourites',
-                          selected: item.isFavorite,
-                          onPressed: _favourite,
+                        SizedBox(
+                          height:
+                              420 +
+                              top, // as tall as the Home hero, with a hard edge
+                          child: art == null
+                              ? ColoredBox(color: _tint ?? c.surfaceGlass)
+                              : HonuImage(
+                                  url: _jf.imageUrl(art, maxWidth: 1600),
+                                  headers: _jf.headers,
+                                  width: 1600,
+                                  blurHash: item.blurHash(art),
+                                ),
                         ),
-                        Expanded(
-                          child: Center(
-                            child: Text(
-                              HonuText.label(_podLine),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: HonuText.labelStyle.copyWith(
-                                color: c.textSecondary,
-                              ),
-                            ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Its logo artwork, as the desktop's page (an
+                              // episode keeps its name); the title without one.
+                              switch (item.logo) {
+                                final logo? when !item.isEpisode => Semantics(
+                                  label: item.title,
+                                  child: HonuLogo(
+                                    url: _jf.imageUrl(logo, maxWidth: 900),
+                                    headers: _jf.headers,
+                                    width: 280,
+                                    height: 88,
+                                    alignment: Alignment.centerLeft,
+                                    fallback: Text(
+                                      item.title,
+                                      style: HonuPhoneText.title.copyWith(
+                                        color: c.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                _ => Text(
+                                  item.title,
+                                  style: HonuPhoneText.title.copyWith(
+                                    color: c.textPrimary,
+                                  ),
+                                ),
+                              },
+                              if (item.isEpisode)
+                                Text(
+                                  '${item.episodeLine}',
+                                  style: HonuPhoneText.body.copyWith(
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                              const SizedBox(height: 6),
+                              if (meta.isNotEmpty)
+                                Text(
+                                  HonuText.label(meta.join(' · ')),
+                                  style: HonuPhoneText.meta.copyWith(
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                              if (item.directors.isNotEmpty)
+                                Text(
+                                  HonuText.label(
+                                    'Directed by ${item.directors.first}',
+                                  ),
+                                  style: HonuPhoneText.meta.copyWith(
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                              if (item.overview case final overview?) ...[
+                                const SizedBox(height: 16),
+                                GestureDetector(
+                                  onTap: () => setState(() => _more = !_more),
+                                  child: Text(
+                                    overview,
+                                    maxLines: _more ? null : 4,
+                                    overflow: _more
+                                        ? null
+                                        : TextOverflow.ellipsis,
+                                    style: HonuPhoneText.body.copyWith(
+                                      height: 1.45,
+                                      color: c.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        PhoneDownloadButton(
-                          jellyfin: _jf,
-                          items: item.isSeries ? const [] : [item],
-                          // A series: choose the episodes first.
-                          onPressed: item.isSeries
-                              ? () => setState(() => _picking = {})
-                              : null,
-                        ),
+                        if (item.isSeries && _seasons.isNotEmpty) ...[
+                          const SizedBox(height: 24),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: PhoneTabsPill(
+                                  tabs: [
+                                    for (final s in _seasons) (s.id, s.name),
+                                  ],
+                                  chosen: _seasonId,
+                                  onChoose: _pickSeason,
+                                ),
+                              ),
+                              if (_picking != null)
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => setState(() => _picking = null),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      0,
+                                      10,
+                                      24,
+                                      10,
+                                    ),
+                                    child: Text(
+                                      'Cancel',
+                                      style: HonuPhoneText.body.copyWith(
+                                        color: c.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          for (final e in _episodes)
+                            _EpisodeRow(
+                              jellyfin: _jf,
+                              episode: e,
+                              picked: _picking?.contains(e.id),
+                              onHold: _picking == null
+                                  ? () => showPhoneItemMenu(
+                                      context,
+                                      _jf,
+                                      e,
+                                      onChanged: () => setState(() {}),
+                                    )
+                                  : null,
+                              onTap: _picking == null
+                                  ? () => _play(e)
+                                  : () => setState(
+                                      () => _picking!.contains(e.id)
+                                          ? _picking!.remove(e.id)
+                                          : _picking!.add(e.id),
+                                    ),
+                            ),
+                        ],
                       ],
                     ),
                   ),
-                ),
+                  // The second screen: at least as tall as the phone
+                  // under the back button, so Friends can reach the top.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: screen - (top + 48) - 140 - bottom,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_reviews case final reviews?) ...[
+                          PhoneHeading(reviewsTitle(reviews)),
+                          // The desktop's cards, at a phone's size.
+                          FittedBox(
+                            fit: BoxFit.fitWidth,
+                            child: SizedBox(
+                              width:
+                                  MediaQuery.sizeOf(context).width /
+                                  SidePanel.phoneScale,
+                              child: ReviewCards(
+                                jellyfin: _jf,
+                                item: item,
+                                reviews: reviews,
+                                tint: _tint,
+                                inset: 24 / SidePanel.phoneScale,
+                                onChanged: _loadReviews,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (cast.isNotEmpty) ...[
+                          const PhoneHeading('Cast'),
+                          SizedBox(
+                            height: 116,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                              ),
+                              itemCount: cast.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 14),
+                              itemBuilder: (_, i) => GestureDetector(
+                                onTap: () =>
+                                    openPhonePerson(context, _jf, cast[i]),
+                                child: _Person(jellyfin: _jf, person: cast[i]),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (_similar.isNotEmpty) ...[
+                          const PhoneHeading('More like this'),
+                          SizedBox(
+                            height: 165,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                              ),
+                              itemCount: _similar.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 12),
+                              itemBuilder: (_, i) {
+                                final s = _similar[i];
+                                return GestureDetector(
+                                  onTap: () => openPhoneItem(context, _jf, s),
+                                  onLongPress: () =>
+                                      showPhoneHoldMenu(context, _jf, s),
+                                  child: SizedBox(
+                                    width: 110,
+                                    child: PhoneArt(
+                                      jellyfin: _jf,
+                                      item: s,
+                                      image: s.poster,
+                                      width: 110,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ),
-        ],
+              const PhoneBackButton(),
+              if (_picking case final picked?)
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  bottom: bottom > 0 ? bottom : 16,
+                  child: PhoneButton(
+                    lit: true,
+                    label: picked.isEmpty
+                        ? 'Choose episodes'
+                        : 'Download ${picked.length} '
+                              'episode${picked.length == 1 ? '' : 's'}',
+                    onPressed: picked.isEmpty
+                        ? null
+                        : () {
+                            downloads.add(_jf, [
+                              for (final e in _episodes)
+                                if (picked.contains(e.id)) e,
+                            ]);
+                            setState(() => _picking = null);
+                          },
+                  ),
+                )
+              else
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  bottom: bottom > 0 ? bottom : 16,
+                  child: LayoutBuilder(
+                    builder: (context, box) => PhonePod(
+                      width: box.maxWidth,
+                      nest: true,
+                      pod: HonuPod(
+                        tint: _tint,
+                        circle: PodCircleButton(
+                          icon: HonuIcons.play,
+                          semanticLabel: item.progress != null
+                              ? 'Resume'
+                              : 'Play',
+                          onPressed: () => _play(item),
+                        ),
+                        content: Row(
+                          spacing: 8,
+                          children: [
+                            if (item.hasLocalTrailer ||
+                                item.remoteTrailer != null)
+                              PodButton(
+                                icon: HonuIcons.film,
+                                semanticLabel: 'Trailer',
+                                onPressed: _trailer,
+                              ),
+                            PodButton(
+                              icon: HonuIcons.heart,
+                              semanticLabel: item.isFavorite
+                                  ? 'Remove from favourites'
+                                  : 'Add to favourites',
+                              selected: item.isFavorite,
+                              onPressed: _favourite,
+                            ),
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  HonuText.label(_podLine),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: HonuText.labelStyle.copyWith(
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            PhoneDownloadButton(
+                              jellyfin: _jf,
+                              items: item.isSeries ? const [] : [item],
+                              // A series: choose the episodes first.
+                              onPressed: item.isSeries
+                                  ? () => setState(() => _picking = {})
+                                  : null,
+                            ),
+                            PodButton(
+                              icon: HonuIcons.settings,
+                              semanticLabel: 'Settings',
+                              selected: _menu != null,
+                              onPressed: _settings,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              // Settings: up from the bottom to the art's edge, over the rest.
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutCubic,
+                left: 0,
+                right: 0,
+                top: _menu == null ? screen : artBottom,
+                height: screen - artBottom,
+                child: shown == null
+                    ? const SizedBox()
+                    : DecoratedBox(
+                        // The page's ground, as the desktop's panel; only the
+                        // rows fade as a level changes, never the page.
+                        decoration: BoxDecoration(
+                          color: c.ground,
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x40000000),
+                              offset: Offset(0, -6),
+                              blurRadius: 24,
+                            ),
+                          ],
+                        ),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 160),
+                          child: PhoneSettingsPanel(
+                            key: ValueKey(shown),
+                            tint: _tint,
+                            eyebrow: switch (shown) {
+                              _Settings.root || _Settings.version => item.title,
+                              _ => 'Settings',
+                            },
+                            title: shown.label,
+                            rows: _menuRows(shown),
+                            onBack: _menuBack,
+                            onClose: () => _openMenu(null),
+                          ),
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -481,6 +957,18 @@ class PhoneTabsPill extends StatelessWidget {
 }
 
 /// An episode: its still with your progress, "E1 · Seeds" and its length.
+enum _Settings {
+  root('Settings'),
+  version('Version'),
+  subtitles('Subtitles'),
+  audio('Audio'),
+  subtitleStyle('Subtitle style'),
+  quality('Quality');
+
+  const _Settings(this.label);
+  final String label;
+}
+
 class _EpisodeRow extends StatelessWidget {
   const _EpisodeRow({
     required this.jellyfin,
@@ -639,4 +1127,63 @@ class _Person extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The desktop's two screens on a phone: from the top, a swipe goes to
+/// [stop] (Friends at the top) and from there, up, back to the top; below
+/// it the page scrolls freely, and a fling up stops at [stop] first. Null
+/// [stop]: plain scrolling (a long first screen, a series' episodes).
+class _FriendsStop extends ScrollPhysics {
+  const _FriendsStop({required this.stop, super.parent});
+  final double? stop;
+
+  @override
+  _FriendsStop applyTo(ScrollPhysics? ancestor) =>
+      _FriendsStop(stop: stop, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    final plain = super.createBallisticSimulation(position, velocity);
+    final at = stop?.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (at == null || at <= position.minScrollExtent) return plain;
+    final x = position.pixels;
+    final t = toleranceFor(position);
+    // Out past either end: the platform's bounce back.
+    if (x < position.minScrollExtent || x > position.maxScrollExtent) {
+      return plain;
+    }
+    if (x < at - t.distance || (x <= at + t.distance && velocity < 0)) {
+      // In the first screen: to Friends or the top, by the swipe's way
+      // (a slow let-go: the nearer).
+      final to = velocity > t.velocity
+          ? at
+          : velocity < -t.velocity
+          ? position.minScrollExtent
+          : (x > at / 2 ? at : position.minScrollExtent);
+      if ((to - x).abs() <= t.distance) return plain;
+      return ScrollSpringSimulation(spring, x, to, velocity, tolerance: t);
+    }
+    // Below Friends: a fling up stops at Friends.
+    if (velocity < 0 && plain != null) return _StopAt(plain, at);
+    return plain;
+  }
+}
+
+/// [inner], but ending at [floor] when it would pass it going up.
+class _StopAt extends Simulation {
+  _StopAt(this.inner, this.floor);
+  final Simulation inner;
+  final double floor;
+
+  @override
+  double x(double time) => math.max(inner.x(time), floor);
+
+  @override
+  double dx(double time) => inner.x(time) <= floor ? 0 : inner.dx(time);
+
+  @override
+  bool isDone(double time) => inner.x(time) <= floor || inner.isDone(time);
 }
