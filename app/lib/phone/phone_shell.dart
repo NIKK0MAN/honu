@@ -19,6 +19,7 @@ import '../features/social/social.dart';
 import 'phone_home.dart';
 import 'phone_library.dart';
 import 'phone_mini_player.dart';
+import 'phone_party_pod.dart';
 import 'phone_music.dart';
 import 'phone_ui.dart';
 
@@ -88,7 +89,24 @@ class _PhoneShellState extends State<PhoneShell> {
               PlayerPage(jellyfin: widget.jellyfin, item: item, startAt: at),
         ),
       );
+    parties.addListener(_partyChanged);
     _social.start();
+  }
+
+  /// What the player showed when last heard: closing it in a watch party
+  /// comes back to Home, where the party's pod has Rejoin (Figma M20b).
+  String? _wasWatching;
+  void _partyChanged() {
+    final now = parties.watching;
+    if (_wasWatching != null &&
+        now == null &&
+        parties.current != null &&
+        mounted) {
+      final shell = ModalRoute.of(context);
+      Navigator.of(context).popUntil((r) => r == shell);
+      setState(() => _tab = 0);
+    }
+    _wasWatching = now;
   }
 
   @override
@@ -97,7 +115,9 @@ class _PhoneShellState extends State<PhoneShell> {
     _social.dispose();
     devices.detach();
     jams.detach();
-    parties.detach();
+    parties
+      ..removeListener(_partyChanged)
+      ..detach();
     _remoteMusic?.dispose();
     _remoteFilm?.dispose();
     super.dispose();
@@ -182,8 +202,15 @@ class _PhoneShellState extends State<PhoneShell> {
               bottom: (bottom > 0 ? bottom : 16) + phoneControl + 8,
               // Which music shows changes as it plays, pauses or moves.
               child: ListenableBuilder(
-                listenable: Listenable.merge([music, devices]),
+                listenable: Listenable.merge([music, devices, parties]),
                 builder: (_, _) {
+                  // In a watch party with the player closed: the party
+                  // holds this place (Figma M20b), Rejoin on it.
+                  if ((parties.current, parties.playing)
+                      case (final party?, final item?)
+                      when parties.watching == null) {
+                    return PhonePartyPod(party: party, item: item);
+                  }
                   final shown = _shown(music);
                   // The disc on other pages' pods shows the same.
                   if (phoneMiniMusic.value != shown) {
