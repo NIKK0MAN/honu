@@ -4,15 +4,35 @@
 // A guest: who's in, Leave.
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/jellyfin/jellyfin_client.dart' show Party;
 import '../../core/playback/devices.dart';
 import '../../core/playback/parties.dart';
 import '../../ui/controls.dart';
+import '../../ui/layout.dart';
 import '../../ui/nav.dart';
 import '../../ui/sheet.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../../ui/user_face.dart';
 import '../social/social.dart';
+import '../../phone/phone_sort_sheet.dart'
+    show PhoneMenuRow, PhoneSheet, PhoneSheetRow;
+import '../../phone/phone_ui.dart' show PhoneChip;
+
+/// The party sheet: up from the bottom in the phone's plastic on a phone,
+/// else the TV's and desktop's sheet.
+Future<void> showPartySheet(
+  BuildContext context, {
+  required Future<String?> Function(List<String> invites) onStart,
+}) => phoneLayout
+    ? showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        barrierColor: context.colors.overlayDim,
+        builder: (_) => PartySheet(onStart: onStart),
+      )
+    : showHonuSheet<void>(context, PartySheet(onStart: onStart));
 
 class PartySheet extends StatefulWidget {
   const PartySheet({super.key, required this.onStart});
@@ -76,6 +96,8 @@ class _PartySheetState extends State<PartySheet> {
       };
       Widget none(String text) =>
           Text(text, style: HonuText.bodySmall.copyWith(color: c.textTertiary));
+
+      if (phoneLayout) return _phone(c, party, friends, status);
 
       if (party == null) {
         // Starting (Figma 16c): who to invite.
@@ -177,4 +199,107 @@ class _PartySheetState extends State<PartySheet> {
       );
     },
   );
+
+  /// The same sheet in the phone's rows, as its jam sheet.
+  Widget _phone(
+    HonuColors c,
+    Party? party,
+    List<Friend> friends,
+    String Function(Friend) status,
+  ) {
+    Widget label(String text) => Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 6),
+      child: Text(
+        HonuText.label(text),
+        style: HonuPhoneText.label.copyWith(color: c.textSecondary),
+      ),
+    );
+    Widget note(String text) =>
+        Text(text, style: HonuPhoneText.body.copyWith(color: c.textTertiary));
+    Widget button(String text, VoidCallback onPressed) => Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: PhoneChip(label: text, control: true, onPressed: onPressed),
+      ),
+    );
+
+    if (party == null) {
+      return PhoneSheet(
+        eyebrow: 'Settings',
+        title: 'Start a watch party',
+        children: [
+          Text(
+            'Friends you invite join right where you are; anyone can pause '
+            'or skip for everyone.',
+            style: HonuPhoneText.body.copyWith(color: c.textSecondary),
+          ),
+          label('Invite'),
+          if (friends.isEmpty) note('No one else is online right now.'),
+          for (final f in friends)
+            PhoneSheetRow(
+              label: f.name,
+              chosen: _picked.contains(f.id),
+              value: _picked.contains(f.id) ? 'Will invite' : status(f),
+              onTap: () => setState(
+                () => _picked.contains(f.id)
+                    ? _picked.remove(f.id)
+                    : _picked.add(f.id),
+              ),
+            ),
+          if (_problem case final p?)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                p,
+                style: HonuPhoneText.body.copyWith(color: c.error),
+              ),
+            ),
+          button(_starting ? 'Starting…' : 'Start', _start),
+        ],
+      );
+    }
+
+    final hosting = party == parties.hosting;
+    final inParty = {for (final m in party.members) m.id};
+    final invited = {for (final m in party.invited) m.id};
+    final me = devices.jellyfin?.userId;
+    return PhoneSheet(
+      eyebrow: party.title,
+      title:
+          'Watch party  ·  ${party.people} '
+          '${party.people == 1 ? 'person' : 'people'}',
+      children: [
+        label('Watching'),
+        if (!hosting)
+          PhoneMenuRow(label: party.hostName, value: 'Host', onTap: () {}),
+        if (hosting && party.members.isEmpty) note('No one yet.'),
+        for (final m in party.members)
+          if (m.id != me)
+            PhoneMenuRow(
+              label: m.name,
+              value: hosting ? 'Remove' : null,
+              onTap: hosting ? () => parties.remove(m.id) : () {},
+            ),
+        if (hosting) ...[
+          label('Invite'),
+          if (friends.isEmpty) note('No one else is online right now.'),
+          for (final f in friends)
+            if (!inParty.contains(f.id))
+              PhoneSheetRow(
+                label: f.name,
+                chosen: invited.contains(f.id),
+                value: invited.contains(f.id) ? 'Invited' : status(f),
+                onTap: () => invited.contains(f.id)
+                    ? parties.remove(f.id) // take the invite back
+                    : parties.invite(f.id),
+              ),
+        ],
+        button(hosting ? 'End watch party' : 'Leave watch party', () {
+          hosting ? parties.end() : parties.leave();
+          Navigator.of(context).pop();
+        }),
+      ],
+    );
+  }
 }

@@ -7,10 +7,12 @@ import '../core/jellyfin/live.dart';
 import '../core/playback/devices.dart';
 import '../core/playback/jams.dart';
 import '../core/playback/music.dart';
+import '../core/playback/parties.dart';
 import '../core/playback/remote.dart';
 import '../core/playback/remote_film.dart';
 import '../core/playback/remote_music.dart';
 import '../features/onboarding/services.dart';
+import '../features/player/player_page.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../features/social/social.dart';
@@ -76,6 +78,16 @@ class _PhoneShellState extends State<PhoneShell> {
         .where((c) => remoteCommands.contains(c.type))
         .listen((c) => applyRemote(music, widget.jellyfin, c));
     jams.attach(widget.jellyfin, music); // MU-8
+    // Watch parties (SO-13), as the TV's Home: joining opens the player
+    // in step.
+    parties
+      ..attach(widget.jellyfin, _live.commands)
+      ..openPlayer = (item, at) => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              PlayerPage(jellyfin: widget.jellyfin, item: item, startAt: at),
+        ),
+      );
     _social.start();
   }
 
@@ -85,6 +97,7 @@ class _PhoneShellState extends State<PhoneShell> {
     _social.dispose();
     devices.detach();
     jams.detach();
+    parties.detach();
     _remoteMusic?.dispose();
     _remoteFilm?.dispose();
     super.dispose();
