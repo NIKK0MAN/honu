@@ -298,6 +298,7 @@ class _Song extends StatelessWidget {
                     )
                   : Text(
                       '${track.indexNumber ?? index + 1}',
+                      textAlign: TextAlign.center,
                       style: HonuPhoneText.label.copyWith(
                         color: c.textTertiary,
                       ),
