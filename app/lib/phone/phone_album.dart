@@ -20,6 +20,7 @@ import '../ui/tokens.dart';
 import 'phone_artist.dart';
 import 'phone_downloads.dart';
 import 'phone_now_playing.dart';
+import 'phone_song_menu.dart';
 import 'phone_ui.dart';
 
 void openPhoneAlbum(BuildContext context, Jellyfin jf, MediaItem album) =>
@@ -173,6 +174,13 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
                           paused: paused,
                           accent: tint,
                           onTap: () => _play(i),
+                          onHold: () => showPhoneSongMenu(
+                            context,
+                            _jf,
+                            t,
+                            onPlayNow: () => _play(i),
+                            hereAlbumId: _album.id,
+                          ),
                         ),
                     ],
                   );
@@ -188,6 +196,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
             child: LayoutBuilder(
               builder: (context, box) => PhonePod(
                 width: box.maxWidth,
+                nest: true,
                 pod: HonuPod(
                   tint: tint,
                   circle: PodCircleButton(
@@ -236,6 +245,7 @@ class _Song extends StatelessWidget {
     required this.track,
     required this.index,
     required this.onTap,
+    required this.onHold,
     this.last = false,
     this.playing = false,
     this.paused = false,
@@ -243,7 +253,7 @@ class _Song extends StatelessWidget {
   });
   final MediaItem track;
   final int index;
-  final VoidCallback onTap;
+  final VoidCallback onTap, onHold;
   final bool last, playing, paused;
   final Color? accent;
 
@@ -254,6 +264,7 @@ class _Song extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      onLongPress: onHold,
       child: Container(
         height: 52,
         margin: const EdgeInsets.symmetric(horizontal: 24),

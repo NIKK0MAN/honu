@@ -201,6 +201,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
             child: LayoutBuilder(
               builder: (context, box) => PhonePod(
                 width: box.maxWidth,
+                nest: true,
                 pod: HonuPod(
                   tint: tint,
                   circle: PodCircleButton(

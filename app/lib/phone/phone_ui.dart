@@ -6,12 +6,14 @@ import 'dart:ui' show lerpDouble;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/playback/music.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
 import '../ui/plastic.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_mini_player.dart';
 
 /// TV plastic at half size: [child] laid out at twice [size], scaled down,
 /// so its ridges, shadows and blurs keep the TV's proportions.
@@ -499,16 +501,75 @@ class PhoneHeading extends StatelessWidget {
 /// The TV's pod (a play circle joined to a pill), fitted to [width]: the
 /// same plastic, tint and buttons, about half the TV's size.
 class PhonePod extends StatelessWidget {
-  const PhonePod({super.key, required this.width, required this.pod});
+  const PhonePod({
+    super.key,
+    required this.width,
+    required this.pod,
+    this.nest = false,
+  });
   final double width;
   final HonuPod pod;
+
+  /// A page's own pod: with music playing, the mini player's disc sits on
+  /// it (as on the desktop, Figma "A3 · Perch between"), flying here from
+  /// the mini player and back.
+  final bool nest;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     width: width,
     height: width * 150 / 660,
-    child: FittedBox(child: SizedBox(width: 660, height: 150, child: pod)),
+    child: FittedBox(
+      child: SizedBox(
+        width: 660,
+        height: 150,
+        child: nest
+            ? ValueListenableBuilder(
+                valueListenable: phoneMiniMusic,
+                builder: (context, music, _) => music == null
+                    ? pod
+                    : ListenableBuilder(
+                        listenable: music,
+                        builder: (context, _) => _perched(music),
+                      ),
+              )
+            : pod,
+      ),
+    ),
   );
+
+  Widget _perched(MusicPlayer music) {
+    final shown = music.current != null;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: HonuPod(
+            circle: pod.circle,
+            content: pod.content,
+            menu: pod.menu,
+            menuHeight: pod.menuHeight,
+            onDismiss: pod.onDismiss,
+            tint: pod.tint,
+            nest: pod.nest,
+            nestCount: pod.nestCount,
+            nestChanges: pod.nestChanges,
+            disc: shown,
+          ),
+        ),
+        // On the perch: 80 in from the pod's right end, a third of it over
+        // the pill's top edge (the desktop's nested disc).
+        if (shown)
+          Positioned(
+            left: 580 - 28,
+            top: 23 - 28 + 56 / 3 - 28,
+            width: 56,
+            height: 56,
+            child: PhoneMiniDisc(music: music, nested: true),
+          ),
+      ],
+    );
+  }
 }
 
 /// Search in the desktop's style (Figma D01): a groove with the search

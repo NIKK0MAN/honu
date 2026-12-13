@@ -19,6 +19,7 @@ import 'phone_details.dart' show PhoneTabsPill;
 import 'phone_now_playing.dart';
 import 'phone_playing_on.dart' show showPhoneRows;
 import 'phone_search.dart';
+import 'phone_song_menu.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_ui.dart';
 
@@ -401,6 +402,8 @@ class _PhoneMusicState extends State<PhoneMusic> {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _playSong(i),
+          onLongPress: () =>
+              showPhoneSongMenu(context, _jf, t, onPlayNow: () => _playSong(i)),
           child: Container(
             height: 60,
             margin: const EdgeInsets.symmetric(horizontal: 24),

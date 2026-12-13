@@ -170,7 +170,16 @@ class _PhoneShellState extends State<PhoneShell> {
               // Which music shows changes as it plays, pauses or moves.
               child: ListenableBuilder(
                 listenable: Listenable.merge([music, devices]),
-                builder: (_, _) => PhoneMiniPlayer(music: _shown(music)),
+                builder: (_, _) {
+                  final shown = _shown(music);
+                  // The disc on other pages' pods shows the same.
+                  if (phoneMiniMusic.value != shown) {
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => phoneMiniMusic.value = shown,
+                    );
+                  }
+                  return PhoneMiniPlayer(music: shown);
+                },
               ),
             ),
           Positioned(

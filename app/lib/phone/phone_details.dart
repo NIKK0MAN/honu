@@ -338,6 +338,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
               child: LayoutBuilder(
                 builder: (context, box) => PhonePod(
                   width: box.maxWidth,
+                  nest: true,
                   pod: HonuPod(
                     tint: _tint,
                     circle: PodCircleButton(
