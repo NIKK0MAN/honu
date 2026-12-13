@@ -6,7 +6,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../phone/phone_sort_sheet.dart'
+    show PhoneMenuRow, PhoneSheet, PhoneSheetRow;
 import '../../ui/icons.dart';
+import '../../ui/layout.dart';
 import '../../ui/sheet.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
@@ -25,11 +28,19 @@ Future<bool> findSubtitles(
   Jellyfin jf,
   MediaItem item,
 ) async =>
-    await showHonuSheet<bool>(
-      context,
-      _FindSubtitles(jellyfin: jf, item: item),
-    ) ??
+    await _sheet<bool>(context, _FindSubtitles(jellyfin: jf, item: item)) ??
     false;
+
+/// A phone's comes up from the bottom in its plastic; else the side sheet.
+Future<T?> _sheet<T>(BuildContext context, Widget child) => phoneLayout
+    ? showModalBottomSheet<T>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        barrierColor: context.colors.overlayDim,
+        builder: (_) => child,
+      )
+    : showHonuSheet<T>(context, child);
 
 class _FindSubtitles extends StatefulWidget {
   const _FindSubtitles({required this.jellyfin, required this.item});
@@ -97,23 +108,39 @@ class _FindSubtitlesState extends State<_FindSubtitles> {
 
   Future<void> _pickLanguage() async {
     if (_languages.isEmpty) return;
-    final picked = await showHonuSheet<({String name, String code})>(
+    final picked = await _sheet<({String name, String code})>(
       context,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 8,
-        children: [
-          const HonuSheetHeader(eyebrow: 'Find subtitles', title: 'Language'),
-          const SizedBox(height: 16),
-          for (final l in _languages)
-            HonuSheetRow(
-              label: l.name,
-              icon: l.code == _code ? HonuIcons.check : null,
-              autofocus: l.code == _code,
-              onSelect: () => Navigator.of(context).pop(l),
+      phoneLayout
+          ? PhoneSheet(
+              eyebrow: 'Find subtitles',
+              title: 'Language',
+              children: [
+                for (final l in _languages)
+                  PhoneSheetRow(
+                    label: l.name,
+                    chosen: l.code == _code,
+                    onTap: () => Navigator.of(context).pop(l),
+                  ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                const HonuSheetHeader(
+                  eyebrow: 'Find subtitles',
+                  title: 'Language',
+                ),
+                const SizedBox(height: 16),
+                for (final l in _languages)
+                  HonuSheetRow(
+                    label: l.name,
+                    icon: l.code == _code ? HonuIcons.check : null,
+                    autofocus: l.code == _code,
+                    onSelect: () => Navigator.of(context).pop(l),
+                  ),
+              ],
             ),
-        ],
-      ),
     );
     if (picked == null || !mounted || picked.code == _code) return;
     setState(() {
@@ -156,6 +183,35 @@ class _FindSubtitlesState extends State<_FindSubtitles> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final found = _found;
+    if (phoneLayout) {
+      Widget note(String text, Color color) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text(text, style: HonuPhoneText.body.copyWith(color: color)),
+      );
+      return PhoneSheet(
+        eyebrow: widget.item.title,
+        title: 'Find subtitles',
+        children: [
+          PhoneMenuRow(
+            label: 'Language',
+            value: _languageName,
+            onTap: _pickLanguage,
+          ),
+          if (_problem case final p?) note(p, c.error),
+          if (found == null)
+            note('Searching…', c.textTertiary)
+          else if (found.isEmpty && _problem == null)
+            note('None found in $_languageName.', c.textSecondary)
+          else
+            for (final s in found.take(40))
+              PhoneMenuRow(
+                label: s.name,
+                value: _detail(s),
+                onTap: () => _download(s),
+              ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
