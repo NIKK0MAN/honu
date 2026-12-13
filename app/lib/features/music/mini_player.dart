@@ -14,6 +14,7 @@ import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/music.dart';
+import '../../core/playback/parties.dart';
 import '../../core/playback/remote_music.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/focusable.dart';
@@ -25,6 +26,7 @@ import '../../ui/pod_lane.dart';
 import '../../ui/pod_menu.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
+import '../player/party_pod.dart';
 import 'album_page.dart';
 import 'jam_faces.dart';
 import 'playing_on.dart';
@@ -82,6 +84,18 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
   final _disc = FocusNode(debugLabel: 'mini disc');
   final _play = FocusNode(debugLabel: 'mini play');
   final _playingOn = FocusNode(debugLabel: 'mini playing on');
+
+  /// In a watch party with the player closed, on a page with the lane
+  /// free: the party's pod stands where the music's does (Figma M20b).
+  (Party, MediaItem)? get _party {
+    if (widget.lane.mode != LaneMode.full || parties.watching != null) {
+      return null;
+    }
+    return switch ((parties.current, parties.playing)) {
+      (final party?, final item?) => (party, item),
+      _ => null,
+    };
+  }
 
   // The Playing on menu (MU-7), grown out of the pill.
   bool _menuOpen = false;
@@ -157,6 +171,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     _music.addListener(_sync);
     widget.lane.addListener(_sync);
     devices.addListener(_sync);
+    parties.addListener(_sync);
   }
 
   @override
@@ -165,6 +180,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     _music.removeListener(_sync);
     widget.lane.removeListener(_sync);
     devices.removeListener(_sync);
+    parties.removeListener(_sync);
     _tick?.cancel();
     _playingOn.dispose();
     _remoteMusic?.dispose();
@@ -216,6 +232,11 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
   void _jump() {
     if (_scope.hasFocus) {
       _leave();
+      return;
+    }
+    if (_party != null) {
+      _back = FocusManager.instance.primaryFocus;
+      partyRejoin.requestFocus();
       return;
     }
     final mode = _mode;
@@ -300,7 +321,9 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
   Widget build(BuildContext context) {
     // Phones have their own, above the tab bar (phone/phone_mini_player).
     if (phoneLayout) return widget.child;
-    final mode = _mode;
+    final party = _party;
+    // The party holds the lane: the music's pod and disc stand aside.
+    final mode = party != null ? LaneMode.hidden : _mode;
     final full = mode == LaneMode.full;
     return Actions(
       actions: {PodIntent: CallbackAction<PodIntent>(onInvoke: (_) => _jump())},
@@ -367,6 +390,19 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
                               ),
                             ),
                           ),
+                          if (party case (final p, final item))
+                            Positioned(
+                              left: _podLeft,
+                              bottom: 1080 - _podTop - podSize.height,
+                              child: SizedBox.fromSize(
+                                size: podSize,
+                                child: PartyPod(
+                                  party: p,
+                                  item: item,
+                                  rejoinFocus: partyRejoin,
+                                ),
+                              ),
+                            ),
                           AnimatedPositioned.fromRect(
                             rect: _spot,
                             duration: _travel,
