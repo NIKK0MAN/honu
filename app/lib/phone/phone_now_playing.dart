@@ -33,6 +33,9 @@ void openPhoneNowPlaying(BuildContext context, MusicPlayer music) =>
       ),
     );
 
+// The pull-down pill over the art.
+const _pillWidth = 36.0, _pillHeight = 5.0, _pillGap = 10.0;
+
 String _time(Duration d) =>
     '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
@@ -170,10 +173,22 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
               // Layout C: the page's colour behind the clock and camera, the
               // full square art below, the song on the art, the time in the
               // wheel's hole, the wheel as big as the room left.
-              final artBottom = top + w;
-              final room = box.maxHeight - bottom - artBottom;
-              final wheel = math.min(w - 56, room - 32);
-              final wheelTop = artBottom + (room - wheel) / 2;
+              // The pull-down pill (the page closes with a swipe down) as
+              // far below the camera as above the art, which moves down
+              // only that far.
+              final camera = math.max(0.0, top - 11); // the island's bottom
+              final pillTop = camera + _pillGap;
+              final artTop = pillTop + _pillHeight + _pillGap;
+              final artBottom = artTop + w;
+              // The wheel as big as it was before the pill (as big as the
+              // room left then), as far below the art as above the phone's
+              // bottom.
+              final wheel = math.min(
+                w - 56,
+                box.maxHeight - bottom - (top + w) - 32,
+              );
+              final wheelTop =
+                  artBottom + (box.maxHeight - artBottom - wheel) / 2;
               final centre = Offset(w / 2, wheelTop + wheel / 2);
               final ringR = 148 * wheel / 310;
               final side = _sideAngle(
@@ -191,7 +206,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                     children: [
                       Positioned(
                         left: 0,
-                        top: top,
+                        top: artTop,
                         width: w,
                         height: w,
                         child: cover == null
@@ -392,7 +407,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                       Positioned(
                         left: 0,
                         right: 0,
-                        top: top + 8,
+                        top: artTop,
                         // The buttons' gap to the seek ring's outer edge, the same above
                         // them to the queue.
                         bottom:
@@ -493,6 +508,22 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                             ),
                           ),
                         ),
+                      Positioned(
+                        left: (w - _pillWidth) / 2,
+                        top: pillTop,
+                        child: IgnorePointer(
+                          child: Container(
+                            width: _pillWidth,
+                            height: _pillHeight,
+                            decoration: BoxDecoration(
+                              color: c.textTertiary,
+                              borderRadius: BorderRadius.circular(
+                                _pillHeight / 2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   );
                 },
@@ -1041,7 +1072,11 @@ class _Tabs extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(5),
+            // As tall as the search bar and tab bar (52), the chosen
+            // tab inset as their faces are.
+            padding: const EdgeInsets.all(
+              (phoneControl - phoneControlFace) / 2,
+            ),
             child: Row(
               children: [
                 for (final (t, name) in [
@@ -1052,13 +1087,11 @@ class _Tabs extends StatelessWidget {
                     behavior: HitTestBehavior.opaque,
                     onTap: () => onTab(t),
                     child: SizedBox(
-                      height: 34,
+                      height: phoneControlFace,
                       child: () {
-                        final label = Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 22,
-                            vertical: 8,
-                          ),
+                        final label = Container(
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
                           child: Text(
                             name,
                             style:

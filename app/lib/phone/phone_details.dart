@@ -307,15 +307,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
               ],
             ],
           ),
-          Positioned(
-            left: 24,
-            top: top + 8,
-            child: PhoneIconButton(
-              icon: HonuIcons.back,
-              semanticLabel: 'Back',
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
-          ),
+          const PhoneBackButton(),
           if (_picking case final picked?)
             Positioned(
               left: 24,
@@ -404,67 +396,76 @@ class PhoneTabsPill extends StatelessWidget {
     required this.tabs,
     required this.chosen,
     required this.onChoose,
+    this.fill = false,
   });
   final List<(String, String)> tabs; // id, label
   final String? chosen;
   final ValueChanged<String> onChoose;
 
+  /// Across the page's margins, the tabs sharing it (Music's five), instead
+  /// of as wide as its labels (scrolling past the edge when too wide).
+  final bool fill;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: IntrinsicWidth(
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: LayoutBuilder(
-                builder: (context, box) =>
-                    PhonePlastic(size: box.biggest, blur: false),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(5),
-              child: Row(
-                children: [
-                  for (final (id, name) in tabs)
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => onChoose(id),
-                      child: SizedBox(
-                        height: 34,
-                        child: () {
-                          final label = Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            child: Text(
-                              name,
-                              style:
-                                  (id == chosen
-                                          ? HonuPhoneText.bodyMedium
-                                          : HonuPhoneText.body)
-                                      .copyWith(
-                                        fontSize: 13,
-                                        color: id == chosen
-                                            ? c.textPrimary
-                                            : c.textSecondary,
-                                      ),
-                            ),
-                          );
-                          return id == chosen ? PhoneFace(child: label) : label;
-                        }(),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
+    final pill = Stack(
+      children: [
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, box) =>
+                PhonePlastic(size: box.biggest, blur: false),
+          ),
         ),
+        Padding(
+          // As tall as the search bar and tab bar (52), the chosen
+          // tab inset as their faces are.
+          padding: const EdgeInsets.all((phoneControl - phoneControlFace) / 2),
+          child: Row(
+            children: [for (final (id, name) in tabs) _tab(c, id, name)],
+          ),
+        ),
+      ],
+    );
+    return fill
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: pill,
+          )
+        : SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: IntrinsicWidth(child: pill),
+          );
+  }
+
+  Widget _tab(HonuColors c, String id, String name) {
+    final tab = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onChoose(id),
+      child: SizedBox(
+        height: phoneControlFace,
+        child: () {
+          final label = Container(
+            alignment: Alignment.center,
+            padding: EdgeInsets.symmetric(horizontal: fill ? 4 : 16),
+            child: Text(
+              maxLines: 1,
+              softWrap: false,
+              name,
+              style:
+                  (id == chosen ? HonuPhoneText.bodyMedium : HonuPhoneText.body)
+                      .copyWith(
+                        fontSize: 13,
+                        color: id == chosen ? c.textPrimary : c.textSecondary,
+                      ),
+            ),
+          );
+          return id == chosen ? PhoneFace(child: label) : label;
+        }(),
       ),
     );
+    return fill ? Expanded(child: tab) : tab;
   }
 }
 

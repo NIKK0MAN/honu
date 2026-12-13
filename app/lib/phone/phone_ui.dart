@@ -137,10 +137,12 @@ class PhoneIconButton extends StatelessWidget {
     required this.icon,
     required this.semanticLabel,
     required this.onPressed,
+    this.size = phoneControl,
   });
   final HonuIcons icon;
   final String semanticLabel;
   final VoidCallback onPressed;
+  final double size;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -149,20 +151,39 @@ class PhoneIconButton extends StatelessWidget {
     child: GestureDetector(
       onTap: onPressed,
       child: PhonePlastic(
-        size: const Size.square(phoneControl),
+        size: Size.square(size),
         child: SizedBox.square(
-          dimension: phoneControlFace,
+          dimension: size * phoneControlFace / phoneControl,
           child: PhoneFace(
             child: Center(
               child: HonuIcon(
                 icon,
-                size: 20,
+                size: size < phoneControl ? 16 : 20,
                 color: context.colors.textPrimary,
               ),
             ),
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// Back on a page's art (an album, film, show or book): small, in its top
+/// left, as far in from the art's top as from the screen's side (the pod's
+/// margin). A [Stack]'s child.
+class PhoneBackButton extends StatelessWidget {
+  const PhoneBackButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    left: 24,
+    top: MediaQuery.paddingOf(context).top + 24,
+    child: PhoneIconButton(
+      icon: HonuIcons.back,
+      semanticLabel: 'Back',
+      size: 40,
+      onPressed: () => Navigator.of(context).maybePop(),
     ),
   );
 }

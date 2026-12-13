@@ -1,18 +1,43 @@
-// Phone Music (Figma M06, "For you"): Recently played, Recently added,
-// Your playlists and Something different as rows of square covers. Browsing albums and artists
-// (with the Sort chip) comes later.
+// Phone Music: the desktop's views in its pill (For you, Albums, Artists,
+// Playlists, Songs). For you (Figma M06): Recently played, Recently added,
+// Your playlists and Something different as rows of square covers. Albums,
+// artists and playlists as grids, songs as a list; albums, artists and
+// songs with the Sort chip, as the libraries have it.
 import 'package:material_ui/material_ui.dart';
 
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/session/settings.dart';
 import '../ui/icons.dart';
+import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../features/onboarding/services.dart';
+import 'phone_album.dart';
+import 'phone_details.dart' show PhoneTabsPill;
 import 'phone_now_playing.dart';
 import 'phone_playing_on.dart' show showPhoneRows;
 import 'phone_search.dart';
+import 'phone_sort_sheet.dart';
 import 'phone_ui.dart';
+
+enum _View {
+  forYou('For you'),
+  albums('Albums'),
+  artists('Artists'),
+  playlists('Playlists'),
+  songs('Songs');
+
+  const _View(this.label);
+  final String label;
+
+  MusicKind? get kind => switch (this) {
+    albums => MusicKind.albums,
+    artists => MusicKind.artists,
+    songs => MusicKind.songs,
+    _ => null,
+  };
+}
 
 class PhoneMusic extends StatefulWidget {
   const PhoneMusic({super.key, required this.jellyfin, required this.library});
@@ -24,7 +49,33 @@ class PhoneMusic extends StatefulWidget {
 }
 
 class _PhoneMusicState extends State<PhoneMusic> {
+  Jellyfin get _jf => widget.jellyfin;
   List<(String, List<MediaItem>)>? _rows;
+  _View _view = _View.forYou;
+
+  // The chosen list, a page at a time (as the desktop's).
+  List<MediaItem> _items = [];
+  int? _total;
+  bool _loading = false, _end = true;
+  int _generation = 0;
+
+  // Each list keeps its own sort and filters while you switch views.
+  final _choices = <MusicKind, SortChoice<MusicSort>>{};
+  HonuSettings? get _settings => HonuServices.maybeOf(context)?.settings;
+  String _sortKey(MusicKind kind) => '${widget.library.id}/${kind.name}';
+
+  SortChoice<MusicSort> _choice(MusicKind kind) =>
+      _choices[kind] ??
+      (
+        sort:
+            MusicSort.forKind(kind)
+                .where((s) => s.name == _settings?.sortFor(_sortKey(kind)))
+                .firstOrNull ??
+            MusicSort.name,
+        only: const <String>{},
+        genre: null,
+        decade: null,
+      );
 
   @override
   void initState() {
@@ -33,13 +84,12 @@ class _PhoneMusicState extends State<PhoneMusic> {
   }
 
   Future<void> _load() async {
-    final jf = widget.jellyfin;
     try {
       final r = await Future.wait([
-        jf.recentlyPlayedAlbums(),
-        jf.latestAlbums(widget.library.id),
-        jf.playlists(),
-        jf.randomAlbums(widget.library.id),
+        _jf.recentlyPlayedAlbums(),
+        _jf.latestAlbums(widget.library.id),
+        _jf.playlists(),
+        _jf.randomAlbums(widget.library.id),
       ]);
       if (!mounted) return;
       setState(
@@ -55,19 +105,105 @@ class _PhoneMusicState extends State<PhoneMusic> {
     }
   }
 
-  /// An album or playlist: plays it from the top and opens Now Playing.
+  void _show(_View view) {
+    setState(() {
+      _view = view;
+      _items = [];
+      _total = null;
+      _loading = false;
+      _end = view == _View.forYou;
+      _generation++;
+    });
+    _more();
+  }
+
+  Future<void> _more() async {
+    if (_loading || _end) return;
+    _loading = true;
+    final gen = _generation;
+    try {
+      final ({List<MediaItem> items, int total}) page;
+      if (_view.kind case final kind?) {
+        final c = _choice(kind);
+        page = await _jf.musicItems(widget.library.id, kind, (
+          sort: c.sort,
+          favourites: c.only.contains('Favourites'),
+          genre: c.genre,
+          decade: c.decade,
+        ), start: _items.length);
+      } else {
+        final all = await _jf.playlists();
+        page = (items: all, total: all.length);
+      }
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _items = [..._items, ...page.items];
+        _total = page.total;
+        _end = page.items.isEmpty || _items.length >= page.total;
+      });
+    } on JellyfinException {
+      if (mounted && gen == _generation) {
+        setState(() {
+          _total ??= 0;
+          _end = true;
+        });
+      }
+    } finally {
+      if (gen == _generation) _loading = false;
+    }
+  }
+
+  Future<void> _openSort(MusicKind kind) async {
+    List<String> genres;
+    try {
+      genres = await _jf.genres(widget.library.id);
+    } on JellyfinException {
+      genres = const [];
+    }
+    if (!mounted) return;
+    await showPhoneSortSheet<MusicSort>(
+      context,
+      eyebrow: _view.label,
+      sorts: {for (final s in MusicSort.forKind(kind)) s: s.label},
+      choice: _choice(kind),
+      reset: (sort: MusicSort.name, only: const {}, genre: null, decade: null),
+      toggles: const ['Favourites'],
+      genres: genres,
+      decades: kind == MusicKind.artists ? const [] : decades,
+      onChanged: (c) {
+        _choices[kind] = c;
+        _settings?.setSortFor(_sortKey(kind), c.sort.name);
+        _show(_view);
+      },
+    );
+  }
+
+  /// An artist (or anything without a page): plays it and opens Now
+  /// Playing.
   Future<void> _play(MediaItem item) async {
     final music = HonuServices.maybeOf(context)?.music;
     if (music == null) return;
     try {
-      final tracks = await widget.jellyfin.tracks(item);
+      final tracks = await _jf.tracks(item);
       if (tracks.isEmpty || !mounted) return;
-      await music.play(widget.jellyfin, tracks, from: item);
+      await music.play(_jf, tracks, from: item);
       if (mounted) openPhoneNowPlaying(context, music);
     } on JellyfinException {
       // Nothing plays; the shelf stays as it was.
     }
   }
+
+  /// A song in the Songs list: the list plays from it.
+  Future<void> _playSong(int i) async {
+    final music = HonuServices.maybeOf(context)?.music;
+    if (music == null) return;
+    await music.play(_jf, _items, start: i);
+    if (mounted) openPhoneNowPlaying(context, music);
+  }
+
+  void _open(MediaItem item) => item.isAlbum || item.isPlaylist
+      ? openPhoneAlbum(context, _jf, item)
+      : _play(item);
 
   /// Holding an album or playlist: download it to this phone.
   void _hold(MediaItem item) => showPhoneRows(
@@ -79,7 +215,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
         'Download to this phone',
         () async {
           try {
-            downloads.add(widget.jellyfin, await widget.jellyfin.tracks(item));
+            downloads.add(_jf, await _jf.tracks(item));
           } on JellyfinException {
             // Offline: nothing to save.
           }
@@ -91,53 +227,103 @@ class _PhoneMusicState extends State<PhoneMusic> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final rows = _rows;
+    final kind = _view.kind;
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.only(top: 16, bottom: 200),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              // Search at the top right, as the libraries have it; it grows
-              // into the bar.
-              child: SizedBox(
-                height: PhoneSearchBar.height,
-                child: Row(
+        onRefresh: () async => _view == _View.forYou ? _load() : _show(_view),
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.only(top: 16, bottom: 8),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Music',
-                        style: HonuPhoneText.title.copyWith(
-                          color: c.textPrimary,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      // Search at the top right, as the libraries have it.
+                      child: SizedBox(
+                        height: PhoneSearchBar.height,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Music',
+                                style: HonuPhoneText.title.copyWith(
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ),
+                            PhoneIconButton(
+                              icon: HonuIcons.search,
+                              semanticLabel: 'Search music',
+                              onPressed: () =>
+                                  openPhoneSearch(context, _jf, music: true),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                    PhoneIconButton(
-                      icon: HonuIcons.search,
-                      semanticLabel: 'Search music',
-                      onPressed: () => openPhoneSearch(
-                        context,
-                        widget.jellyfin,
-                        music: true,
-                      ),
+                    // The desktop's views, in its pill.
+                    PhoneTabsPill(
+                      fill: true,
+                      tabs: [for (final v in _View.values) (v.name, v.label)],
+                      chosen: _view.name,
+                      onChoose: (id) =>
+                          _show(_View.values.firstWhere((v) => v.name == id)),
                     ),
+                    if (kind != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: PhoneChip(
+                          label: sortLabel(
+                            _choice(kind).sort.label,
+                            filtersOn(_choice(kind)),
+                          ),
+                          lit: filtersOn(_choice(kind)) > 0,
+                          control: true,
+                          onPressed: () => _openSort(kind),
+                        ),
+                      ),
                   ],
                 ),
               ),
             ),
-            if (rows != null && rows.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'Nothing in ${widget.library.name} yet.',
-                  style: HonuPhoneText.body.copyWith(color: c.textSecondary),
-                ),
-              ),
-            for (final (title, items)
-                in rows ?? const <(String, List<MediaItem>)>[]) ...[
+            ...switch (_view) {
+              _View.forYou => _forYou(c),
+              _View.songs => [_songs(c)],
+              _ => [_grid(c, round: _view == _View.artists)],
+            },
+            const SliverToBoxAdapter(child: SizedBox(height: 200)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _empty(HonuColors c, String text) => SliverToBoxAdapter(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(
+        text,
+        style: HonuPhoneText.body.copyWith(color: c.textSecondary),
+      ),
+    ),
+  );
+
+  List<Widget> _forYou(HonuColors c) {
+    final rows = _rows;
+    if (rows != null && rows.isEmpty) {
+      return [_empty(c, 'Nothing in ${widget.library.name} yet.')];
+    }
+    return [
+      for (final (title, items) in rows ?? const <(String, List<MediaItem>)>[])
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               PhoneHeading(title),
               SizedBox(
                 height: 162,
@@ -146,54 +332,192 @@ class _PhoneMusicState extends State<PhoneMusic> {
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 12),
-                  itemBuilder: (_, i) {
-                    final item = items[i];
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _play(item),
-                      onLongPress: () => _hold(item),
-                      child: SizedBox(
-                        width: 112,
-                        child: Column(
-                          spacing: 2,
-                          children: [
-                            SizedBox.square(
-                              dimension: 112,
-                              child: PhoneArt(
-                                jellyfin: widget.jellyfin,
-                                item: item,
-                                image: item.poster,
-                                width: 112,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: HonuPhoneText.body.copyWith(
-                                fontSize: 13,
-                                color: c.textPrimary,
-                              ),
-                            ),
-                            if (item.artist != null)
-                              Text(
-                                item.artist!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: HonuPhoneText.label.copyWith(
-                                  letterSpacing: 0,
-                                  color: c.textTertiary,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                  itemBuilder: (_, i) => _Tile(
+                    jellyfin: _jf,
+                    item: items[i],
+                    width: 112,
+                    onTap: () => _open(items[i]),
+                    onHold: () => _hold(items[i]),
+                  ),
                 ),
               ),
             ],
+          ),
+        ),
+    ];
+  }
+
+  /// Albums, artists (round) or playlists, three across.
+  Widget _grid(HonuColors c, {required bool round}) {
+    if (_total == 0) return _empty(c, 'Nothing here yet.');
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+      sliver: SliverLayoutBuilder(
+        builder: (context, box) {
+          const gap = 12.0;
+          final w = (box.crossAxisExtent - 2 * gap) / 3;
+          return SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: gap,
+              mainAxisSpacing: 16,
+              mainAxisExtent: w + (round ? 30 : 50),
+            ),
+            itemCount: _items.length,
+            itemBuilder: (context, i) {
+              if (i >= _items.length - 9) {
+                WidgetsBinding.instance.addPostFrameCallback((_) => _more());
+              }
+              final item = _items[i];
+              return _Tile(
+                jellyfin: _jf,
+                item: item,
+                width: w,
+                round: round,
+                onTap: () => _open(item),
+                onHold: item.isArtist ? null : () => _hold(item),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  /// Songs in the queue's rows: cover, name, artist and time.
+  Widget _songs(HonuColors c) {
+    if (_total == 0) return _empty(c, 'No songs yet.');
+    return SliverList.builder(
+      itemCount: _items.length,
+      itemBuilder: (context, i) {
+        if (i >= _items.length - 15) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _more());
+        }
+        final t = _items[i];
+        final time = t.runtime;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _playSong(i),
+          child: Container(
+            height: 60,
+            margin: const EdgeInsets.symmetric(horizontal: 24),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: c.borderHairline)),
+            ),
+            child: Row(
+              spacing: 12,
+              children: [
+                SizedBox.square(
+                  dimension: 40,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: PhoneArt(
+                      jellyfin: _jf,
+                      item: t,
+                      image: t.cover,
+                      width: 40,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: HonuPhoneText.body.copyWith(
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      if (t.artist != null)
+                        Text(
+                          HonuText.label(t.artist!),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: HonuPhoneText.label.copyWith(
+                            color: c.textTertiary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Text(
+                  '${time.inMinutes}:${(time.inSeconds % 60).toString().padLeft(2, '0')}',
+                  style: HonuPhoneText.label.copyWith(color: c.textTertiary),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A square cover (a circle for an artist), its name and, for albums, the
+/// artist under it.
+class _Tile extends StatelessWidget {
+  const _Tile({
+    required this.jellyfin,
+    required this.item,
+    required this.width,
+    required this.onTap,
+    this.onHold,
+    this.round = false,
+  });
+  final Jellyfin jellyfin;
+  final MediaItem item;
+  final double width;
+  final VoidCallback onTap;
+  final VoidCallback? onHold;
+  final bool round;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final art = PhoneArt(
+      jellyfin: jellyfin,
+      item: item,
+      image: item.poster,
+      width: width,
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onLongPress: onHold,
+      child: SizedBox(
+        width: width,
+        child: Column(
+          spacing: 2,
+          children: [
+            SizedBox.square(
+              dimension: width,
+              child: round ? ClipOval(child: art) : art,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              item.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: HonuPhoneText.body.copyWith(
+                fontSize: 13,
+                color: c.textPrimary,
+              ),
+            ),
+            if (!round && item.artist != null)
+              Text(
+                item.artist!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: HonuPhoneText.label.copyWith(
+                  letterSpacing: 0,
+                  color: c.textTertiary,
+                ),
+              ),
           ],
         ),
       ),
