@@ -23,6 +23,10 @@ import '../social/social.dart';
 import '../../ui/nav.dart';
 import '../../ui/pod_lane.dart';
 import '../../ui/pod_menu.dart';
+import '../../ui/icons.dart';
+import '../../phone/phone_sort_sheet.dart'
+    show PhoneMenuRow, PhoneMenuSection, PhoneRadio;
+import '../../phone/phone_ui.dart' show PhoneBackButton, PhoneHeading;
 
 enum _Section { profile, subtitles, device, about }
 
@@ -261,136 +265,257 @@ class _SettingsPageState extends State<SettingsPage> {
         onPopInvokedWithResult: (popped, _) {
           if (!popped) _closeLevel();
         },
-        child: Scaffold(
-          body: Stack(
-            children: [
-              // The page behind the panel, a shade lighter.
-              Positioned.fill(child: ColoredBox(color: c.surfaceSubtle)),
-              // Left: the heading (back), then the sections.
-              Positioned(
-                left: backLeft,
-                top: 96,
-                width: _panelLeft - backLeft - 40,
-                bottom: 54,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        child: phoneLayout
+            ? _phone(context, settings, level)
+            : Scaffold(
+                body: Stack(
                   children: [
-                    PanelHeading(
-                      eyebrow: _jf.userName ?? 'Honu',
-                      title: 'Settings',
-                      onBack: () => Navigator.of(context).maybePop(),
-                    ),
-                    // The panel's heading and rows sit level with these.
-                    const SizedBox(height: 24),
-                    for (final s in _Section.values)
-                      _SectionRow(
-                        label: switch (s) {
-                          _Section.profile => 'Profile',
-                          _Section.subtitles => 'Subtitles',
-                          _Section.device => 'Device',
-                          _Section.about => 'About',
-                        },
-                        selected: s == _section,
-                        autofocus: s == _Section.profile,
-                        onFocus: () {
-                          if (s == _section) return;
-                          setState(() {
-                            _section = s;
-                            _level = null;
-                          });
-                        },
-                      ),
-                  ],
-                ),
-              ),
-              // Right: the panel, as a detail page's slides over its art.
-              Positioned(
-                left: _panelLeft,
-                top: 0,
-                right: 0,
-                bottom: 0,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: c.ground,
-                    boxShadow: const [
-                      BoxShadow(color: Color(0x40000000), blurRadius: 48),
-                    ],
-                  ),
-                  child: onSurface(
-                    SheetSurface.panel,
-                    ListenableBuilder(
-                      listenable: Listenable.merge([
-                        settings,
-                        ?Social.current,
-                        updateStatus,
-                      ]),
-                      builder: (context, _) => SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(72, 96, 72, 54),
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 180),
-                          layoutBuilder: (current, previous) => Stack(
-                            alignment: Alignment.topLeft,
-                            children: [...previous, ?current],
+                    // The page behind the panel, a shade lighter.
+                    Positioned.fill(child: ColoredBox(color: c.surfaceSubtle)),
+                    // Left: the heading (back), then the sections.
+                    Positioned(
+                      left: backLeft,
+                      top: 96,
+                      width: _panelLeft - backLeft - 40,
+                      bottom: 54,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          PanelHeading(
+                            eyebrow: _jf.userName ?? 'Honu',
+                            title: 'Settings',
+                            onBack: () => Navigator.of(context).maybePop(),
                           ),
-                          child: level == null
-                              ? Column(
-                                  key: ValueKey(_section),
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    PanelHeading(
-                                      eyebrow: 'Settings',
-                                      title: _sectionName,
-                                      onBack: () => FocusManager
-                                          .instance
-                                          .primaryFocus
-                                          ?.focusInDirection(
-                                            TraversalDirection.left,
-                                          ),
-                                    ),
-                                    const SizedBox(height: 24),
-                                    ..._rows(context, settings),
-                                  ],
-                                )
-                              : Column(
-                                  key: ValueKey(level.title),
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    PodMenuPanel(
-                                      eyebrow: _sectionName,
-                                      title: level.title,
-                                      onBack: _closeLevel,
-                                      onDownFromLast: () {},
-                                      rows: level.rows(),
-                                    ),
-                                    if (level.text case final text?)
-                                      Text(
-                                        text,
-                                        style: HonuText.body.copyWith(
-                                          color: c.textPrimary,
-                                        ),
-                                      ),
-                                  ],
+                          // The panel's heading and rows sit level with these.
+                          const SizedBox(height: 24),
+                          for (final s in _Section.values)
+                            _SectionRow(
+                              label: switch (s) {
+                                _Section.profile => 'Profile',
+                                _Section.subtitles => 'Subtitles',
+                                _Section.device => 'Device',
+                                _Section.about => 'About',
+                              },
+                              selected: s == _section,
+                              autofocus: s == _Section.profile,
+                              onFocus: () {
+                                if (s == _section) return;
+                                setState(() {
+                                  _section = s;
+                                  _level = null;
+                                });
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    // Right: the panel, as a detail page's slides over its art.
+                    Positioned(
+                      left: _panelLeft,
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: c.ground,
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x40000000), blurRadius: 48),
+                          ],
+                        ),
+                        child: onSurface(
+                          SheetSurface.panel,
+                          ListenableBuilder(
+                            listenable: Listenable.merge([
+                              settings,
+                              ?Social.current,
+                              updateStatus,
+                            ]),
+                            builder: (context, _) => SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(
+                                72,
+                                96,
+                                72,
+                                54,
+                              ),
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 180),
+                                layoutBuilder: (current, previous) => Stack(
+                                  alignment: Alignment.topLeft,
+                                  children: [...previous, ?current],
                                 ),
+                                child: level == null
+                                    ? Column(
+                                        key: ValueKey(_section),
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          PanelHeading(
+                                            eyebrow: 'Settings',
+                                            title: _sectionName,
+                                            onBack: () => FocusManager
+                                                .instance
+                                                .primaryFocus
+                                                ?.focusInDirection(
+                                                  TraversalDirection.left,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 24),
+                                          ..._rows(context, settings),
+                                        ],
+                                      )
+                                    : Column(
+                                        key: ValueKey(level.title),
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          PodMenuPanel(
+                                            eyebrow: _sectionName,
+                                            title: level.title,
+                                            onBack: _closeLevel,
+                                            onDownFromLast: () {},
+                                            rows: level.rows(),
+                                          ),
+                                          if (level.text case final text?)
+                                            Text(
+                                              text,
+                                              style: HonuText.body.copyWith(
+                                                color: c.textPrimary,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
       ),
     );
   }
 
   static const _panelLeft = 640.0;
 
+  /// A phone: one page, the sections down it under their names, their
+  /// rows as the phone's settings panel draws them. A choice opens in the
+  /// page, its rows with radios; back (or the chevron) comes back.
+  Widget _phone(
+    BuildContext context,
+    HonuSettings settings,
+    ({String title, List<PodMenuRow> Function() rows, String? text})? level,
+  ) {
+    final c = context.colors;
+    final top = MediaQuery.paddingOf(context).top;
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    Widget rows(List<PodMenuRow> rows) {
+      final choice = rows.any((r) => r.checked);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final r in rows) ...[
+            if (r.heading case final heading?) PhoneMenuSection(heading),
+            PhoneMenuRow(
+              label: r.label,
+              value: r.value.isEmpty ? null : r.value,
+              onTap: r.onSelect,
+              trailing: r.more
+                  ? HonuIcon(HonuIcons.chev, size: 16, color: c.textTertiary)
+                  : choice
+                  ? PhoneRadio(r.checked)
+                  : null,
+            ),
+          ],
+        ],
+      );
+    }
+
+    Widget heading(String eyebrow, String title) => Padding(
+      padding: EdgeInsets.fromLTRB(24, top + 84, 24, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Text(
+            HonuText.label(eyebrow),
+            style: HonuPhoneText.label.copyWith(color: c.textTertiary),
+          ),
+          Text(
+            title,
+            style: HonuPhoneText.title.copyWith(color: c.textPrimary),
+          ),
+        ],
+      ),
+    );
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              settings,
+              ?Social.current,
+              updateStatus,
+            ]),
+            builder: (context, _) => AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              child: level == null
+                  ? ListView(
+                      key: const PageStorageKey('settings'),
+                      padding: EdgeInsets.only(bottom: 40 + bottom),
+                      children: [
+                        heading(_jf.userName ?? 'Honu', 'Settings'),
+                        for (final s in _Section.values) ...[
+                          PhoneHeading(switch (s) {
+                            _Section.profile => 'Profile',
+                            _Section.subtitles => 'Subtitles',
+                            _Section.device => 'Device',
+                            _Section.about => 'About',
+                          }),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: rows(_rows(context, settings, of: s)),
+                          ),
+                        ],
+                      ],
+                    )
+                  : ListView(
+                      key: ValueKey(level.title),
+                      padding: EdgeInsets.only(bottom: 40 + bottom),
+                      children: [
+                        heading('Settings', level.title),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: level.text == null
+                              ? rows(level.rows())
+                              : Text(
+                                  level.text!,
+                                  style: HonuPhoneText.body.copyWith(
+                                    color: c.textPrimary,
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+          const PhoneBackButton(always: true),
+        ],
+      ),
+    );
+  }
+
   String _onOff(bool v) => v ? 'On' : 'Off';
 
-  List<Widget> _rows(BuildContext context, HonuSettings settings) {
+  List<PodMenuRow> _rows(
+    BuildContext context,
+    HonuSettings settings, {
+    _Section? of,
+  }) {
     final style = settings.subtitleStyle;
-    return switch (_section) {
+    return switch (of ?? _section) {
       _Section.profile => [
         _row(
           'Audio language',
@@ -501,19 +626,21 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => settings.setMaxBitrate(_jf.baseUrl, v),
           ),
         ),
-        _row(
-          'Layout',
-          value: settings.layout == LayoutChoice.auto
-              ? 'Auto (${desktopLayout ? 'desktop' : 'TV'})'
-              : settings.layout.label,
-          opens: true,
-          onSelect: () => _choose(
-            'Layout · after restart',
-            {for (final v in LayoutChoice.values) v: v.label},
-            settings.layout,
-            (v) => settings.layout = v,
+        // The phone has one layout.
+        if (!phoneLayout)
+          _row(
+            'Layout',
+            value: settings.layout == LayoutChoice.auto
+                ? 'Auto (${desktopLayout ? 'desktop' : 'TV'})'
+                : settings.layout.label,
+            opens: true,
+            onSelect: () => _choose(
+              'Layout · after restart',
+              {for (final v in LayoutChoice.values) v: v.label},
+              settings.layout,
+              (v) => settings.layout = v,
+            ),
           ),
-        ),
         _row(
           'Convert HDR on the server',
           value: _onOff(settings.hdrOnServer),
@@ -531,22 +658,24 @@ class _SettingsPageState extends State<SettingsPage> {
         // No heading on the first rows, so they sit level with the sections
         // on the left (Privacy beside About).
         _row('Version', value: honuVersion, onSelect: () {}),
-        _row(
-          'Updates',
-          value: switch (updateStatus.value) {
-            UpdateStatus.checking => 'Checking…',
-            UpdateStatus.upToDate => 'Up to date',
-            UpdateStatus.ready =>
-              '${updateReady.value!.version} ready · Restart',
-            UpdateStatus.failed => "Couldn't check",
-            UpdateStatus.notInstalled => 'Not installed',
-          },
-          opens: updateStatus.value != UpdateStatus.notInstalled,
-          // Ready: restart into it; otherwise look again.
-          onSelect: () => updateStatus.value == UpdateStatus.ready
-              ? restartToUpdate()
-              : checkForUpdate(again: true),
-        ),
+        // A phone updates from its app store.
+        if (!phoneLayout)
+          _row(
+            'Updates',
+            value: switch (updateStatus.value) {
+              UpdateStatus.checking => 'Checking…',
+              UpdateStatus.upToDate => 'Up to date',
+              UpdateStatus.ready =>
+                '${updateReady.value!.version} ready · Restart',
+              UpdateStatus.failed => "Couldn't check",
+              UpdateStatus.notInstalled => 'Not installed',
+            },
+            opens: updateStatus.value != UpdateStatus.notInstalled,
+            // Ready: restart into it; otherwise look again.
+            onSelect: () => updateStatus.value == UpdateStatus.ready
+                ? restartToUpdate()
+                : checkForUpdate(again: true),
+          ),
         _row("What's new", opens: true, onSelect: _whatsNew),
         _row('Privacy', value: 'No analytics', onSelect: () {}),
         _row(
