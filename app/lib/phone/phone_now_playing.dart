@@ -1041,7 +1041,11 @@ class _Tabs extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(5),
+            // As tall as the search bar and tab bar (52), the chosen
+            // tab inset as their faces are.
+            padding: const EdgeInsets.all(
+              (phoneControl - phoneControlFace) / 2,
+            ),
             child: Row(
               children: [
                 for (final (t, name) in [
@@ -1052,13 +1056,11 @@ class _Tabs extends StatelessWidget {
                     behavior: HitTestBehavior.opaque,
                     onTap: () => onTab(t),
                     child: SizedBox(
-                      height: 34,
+                      height: phoneControlFace,
                       child: () {
-                        final label = Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 22,
-                            vertical: 8,
-                          ),
+                        final label = Container(
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
                           child: Text(
                             name,
                             style:

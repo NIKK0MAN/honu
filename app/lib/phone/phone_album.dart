@@ -1,0 +1,292 @@
+// An album or playlist on a phone (Figma M08): laid out as Now Playing
+// (M07 C) is, so opening one and playing it don't jump: the album's colour
+// behind the clock, the square cover below, then its name, artist · year ·
+// songs · time, and the songs in the queue's rows. The TV's pod in the
+// album's colour: play in the circle; favourite, its length and download in
+// the pill.
+import 'package:material_ui/material_ui.dart';
+
+import '../core/jellyfin/jellyfin_client.dart';
+import '../core/playback/devices.dart';
+import '../core/playback/music.dart';
+import '../features/music/album_page.dart' show MusicEqualiser;
+import '../features/onboarding/services.dart';
+import '../ui/blurhash.dart';
+import '../ui/icons.dart';
+import '../ui/pod.dart';
+import '../ui/theme.dart';
+import '../ui/tokens.dart';
+import 'phone_downloads.dart';
+import 'phone_now_playing.dart';
+import 'phone_ui.dart';
+
+void openPhoneAlbum(BuildContext context, Jellyfin jf, MediaItem album) =>
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PhoneAlbum(jellyfin: jf, album: album),
+      ),
+    );
+
+class PhoneAlbum extends StatefulWidget {
+  const PhoneAlbum({super.key, required this.jellyfin, required this.album});
+  final Jellyfin jellyfin;
+  final MediaItem album;
+
+  @override
+  State<PhoneAlbum> createState() => _PhoneAlbumState();
+}
+
+class _PhoneAlbumState extends State<PhoneAlbum> {
+  Jellyfin get _jf => widget.jellyfin;
+  late final MediaItem _album = widget.album;
+  List<MediaItem>? _tracks;
+
+  @override
+  void initState() {
+    super.initState();
+    _jf
+        .tracks(_album)
+        .then(
+          (t) => mounted ? setState(() => _tracks = t) : null,
+          onError: (_) => mounted ? setState(() => _tracks = const []) : null,
+        );
+  }
+
+  MusicPlayer? get _music => HonuServices.maybeOf(context)?.music;
+
+  Future<void> _play([int start = 0]) async {
+    final music = _music, tracks = _tracks;
+    if (music == null || tracks == null || tracks.isEmpty) return;
+    await music.play(_jf, tracks, start: start, from: _album);
+    if (mounted) openPhoneNowPlaying(context, music);
+  }
+
+  Future<void> _favourite() async {
+    final on = !_album.isFavorite;
+    setState(() => _album.setUserData(favorite: on));
+    try {
+      await _jf.setFavorite(_album.id, on);
+    } on JellyfinException {
+      if (mounted) setState(() => _album.setUserData(favorite: !on));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final album = _album;
+    final tracks = _tracks ?? const <MediaItem>[];
+    final top = MediaQuery.paddingOf(context).top;
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final tint = blurHashColour(album.artBlurHash);
+    final cover = album.cover;
+    final total = tracks.fold(Duration.zero, (t, s) => t + s.runtime);
+    final length = tracks.isEmpty
+        ? ''
+        : '${tracks.length} ${tracks.length == 1 ? 'song' : 'songs'}'
+              ' · ${total.inMinutes} min';
+    final music = _music;
+    return Scaffold(
+      body: Stack(
+        children: [
+          ListView(
+            padding: EdgeInsets.only(bottom: 140 + bottom),
+            children: [
+              // Now Playing's base colour behind the clock and camera.
+              Container(
+                height: top,
+                color: Color.alphaBlend(plasticBase(context, tint), c.ground),
+              ),
+              LayoutBuilder(
+                builder: (context, box) => SizedBox.square(
+                  dimension: box.maxWidth,
+                  child: cover == null
+                      ? ColoredBox(color: tint ?? c.surfaceGlass)
+                      : HonuImage(
+                          url: _jf.imageUrl(cover, maxWidth: 1200),
+                          headers: _jf.headers,
+                          width: 1200,
+                          blurHash: album.artBlurHash,
+                        ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 6,
+                  children: [
+                    Text(
+                      album.name,
+                      style: HonuPhoneText.title.copyWith(color: c.textPrimary),
+                    ),
+                    Text(
+                      HonuText.label(
+                        [
+                          ?album.artist,
+                          if (album.year != null) '${album.year}',
+                          if (length.isNotEmpty) length,
+                        ].join(' · '),
+                      ),
+                      style: HonuPhoneText.meta.copyWith(
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // The song playing here, or on the device with the music
+              // (as the mini player shows it): its equaliser.
+              ListenableBuilder(
+                listenable: Listenable.merge([?music, devices]),
+                builder: (context, _) {
+                  final here = music != null && music.active;
+                  final other = here ? null : devices.elsewhere;
+                  final playingId = here
+                      ? music.current?.id
+                      : other?.playing?.id;
+                  final paused = here ? !music.playing : other?.paused ?? true;
+                  return Column(
+                    children: [
+                      for (final (i, t) in tracks.indexed)
+                        _Song(
+                          track: t,
+                          index: i,
+                          last: i == tracks.length - 1,
+                          playing: playingId == t.id,
+                          paused: paused,
+                          accent: tint,
+                          onTap: () => _play(i),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+          Positioned(
+            left: 24,
+            top: top + 8,
+            child: PhoneIconButton(
+              icon: HonuIcons.back,
+              semanticLabel: 'Back',
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            right: 24,
+            bottom: bottom > 0 ? bottom : 16,
+            child: LayoutBuilder(
+              builder: (context, box) => PhonePod(
+                width: box.maxWidth,
+                pod: HonuPod(
+                  tint: tint,
+                  circle: PodCircleButton(
+                    icon: HonuIcons.play,
+                    semanticLabel: 'Play',
+                    onPressed: _play,
+                  ),
+                  content: Row(
+                    spacing: 8,
+                    children: [
+                      PodButton(
+                        icon: HonuIcons.heart,
+                        semanticLabel: album.isFavorite
+                            ? 'Remove from favourites'
+                            : 'Add to favourites',
+                        selected: album.isFavorite,
+                        onPressed: _favourite,
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            HonuText.label(length),
+                            style: HonuText.labelStyle.copyWith(
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      PhoneDownloadButton(jellyfin: _jf, items: tracks),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A song in the queue's row (Now Playing's tray): its number, or the
+/// equaliser while it plays; the name; the time. A hairline between rows.
+class _Song extends StatelessWidget {
+  const _Song({
+    required this.track,
+    required this.index,
+    required this.onTap,
+    this.last = false,
+    this.playing = false,
+    this.paused = false,
+    this.accent,
+  });
+  final MediaItem track;
+  final int index;
+  final VoidCallback onTap;
+  final bool last, playing, paused;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final time = track.runtime;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        height: 52,
+        margin: const EdgeInsets.symmetric(horizontal: 24),
+        decoration: BoxDecoration(
+          border: last
+              ? null
+              : Border(bottom: BorderSide(color: c.borderHairline)),
+        ),
+        child: Row(
+          spacing: 12,
+          children: [
+            SizedBox(
+              width: 20,
+              child: playing
+                  ? MusicEqualiser(
+                      moving: !paused,
+                      color: accent ?? c.accentSage,
+                    )
+                  : Text(
+                      '${track.indexNumber ?? index + 1}',
+                      style: HonuPhoneText.label.copyWith(
+                        color: c.textTertiary,
+                      ),
+                    ),
+            ),
+            Expanded(
+              child: Text(
+                track.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: (playing ? HonuPhoneText.bodyMedium : HonuPhoneText.body)
+                    .copyWith(color: c.textPrimary),
+              ),
+            ),
+            Text(
+              '${time.inMinutes}:${(time.inSeconds % 60).toString().padLeft(2, '0')}',
+              style: HonuPhoneText.label.copyWith(color: c.textTertiary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

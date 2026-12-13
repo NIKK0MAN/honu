@@ -11,6 +11,7 @@ import '../features/onboarding/services.dart';
 import '../ui/nav.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_album.dart';
 import 'phone_details.dart';
 import 'phone_now_playing.dart';
 import 'phone_ui.dart';
@@ -239,8 +240,9 @@ class _PhoneSearchState extends State<PhoneSearch> {
                             _Result(
                               jellyfin: _jf,
                               item: item,
-                              onTap:
-                                  item.isArtist || item.isAlbum || item.isTrack
+                              onTap: item.isAlbum
+                                  ? () => openPhoneAlbum(context, _jf, item)
+                                  : item.isArtist || item.isTrack
                                   ? () => _play(item)
                                   : () => _open(item),
                             ),

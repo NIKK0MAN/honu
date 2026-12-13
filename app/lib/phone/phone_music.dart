@@ -9,6 +9,7 @@ import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../features/onboarding/services.dart';
+import 'phone_album.dart';
 import 'phone_now_playing.dart';
 import 'phone_playing_on.dart' show showPhoneRows;
 import 'phone_search.dart';
@@ -150,7 +151,10 @@ class _PhoneMusicState extends State<PhoneMusic> {
                     final item = items[i];
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => _play(item),
+                      // Albums and playlists open their page (Figma M08).
+                      onTap: item.isAlbum || item.isPlaylist
+                          ? () => openPhoneAlbum(context, widget.jellyfin, item)
+                          : () => _play(item),
                       onLongPress: () => _hold(item),
                       child: SizedBox(
                         width: 112,
