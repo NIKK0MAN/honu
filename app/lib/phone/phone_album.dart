@@ -197,7 +197,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
               ),
             ],
           ),
-          const PhoneBackButton(),
+          PhoneBackButton(tint: tint),
           Positioned(
             left: 24,
             right: 24,

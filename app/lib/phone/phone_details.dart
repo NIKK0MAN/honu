@@ -738,7 +738,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                   ),
                 ],
               ),
-              const PhoneBackButton(),
+              PhoneBackButton(tint: _tint),
               if (_picking case final picked?)
                 Positioned(
                   left: 24,

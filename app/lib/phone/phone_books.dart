@@ -172,7 +172,7 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> {
               ),
             ],
           ),
-          const PhoneBackButton(),
+          PhoneBackButton(tint: tint),
           Positioned(
             left: 24,
             right: 24,

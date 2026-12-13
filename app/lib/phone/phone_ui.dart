@@ -140,11 +140,15 @@ class PhoneIconButton extends StatelessWidget {
     required this.semanticLabel,
     required this.onPressed,
     this.size = phoneControl,
+    this.tint,
   });
   final HonuIcons icon;
   final String semanticLabel;
   final VoidCallback onPressed;
   final double size;
+
+  /// The art's colour, as the page's pod takes it; Glass A if null.
+  final Color? tint;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -154,6 +158,7 @@ class PhoneIconButton extends StatelessWidget {
       onTap: onPressed,
       child: PhonePlastic(
         size: Size.square(size),
+        base: tint == null ? null : plasticBase(context, tint),
         child: SizedBox.square(
           dimension: size * phoneControlFace / phoneControl,
           child: PhoneFace(
@@ -191,7 +196,10 @@ class PhoneArtTap extends StatelessWidget {
 /// left, as far in from the art's top as from the screen's side (the pod's
 /// margin). A [Stack]'s child.
 class PhoneBackButton extends StatelessWidget {
-  const PhoneBackButton({super.key});
+  const PhoneBackButton({super.key, this.tint});
+
+  /// The page's art colour, as its pod.
+  final Color? tint;
 
   @override
   Widget build(BuildContext context) => Positioned(
@@ -211,6 +219,7 @@ class PhoneBackButton extends StatelessWidget {
         icon: HonuIcons.back,
         semanticLabel: 'Back',
         size: 40,
+        tint: tint,
         onPressed: () => Navigator.of(context).maybePop(),
       ),
     ),

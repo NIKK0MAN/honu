@@ -253,7 +253,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
                 ],
             ],
           ),
-          const PhoneBackButton(),
+          PhoneBackButton(tint: tint),
           Positioned(
             left: 24,
             right: 24,
