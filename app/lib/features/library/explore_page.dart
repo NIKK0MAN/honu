@@ -21,6 +21,7 @@ import '../../ui/layout.dart';
 import '../../ui/media.dart';
 import '../../ui/sort_sheet.dart';
 import '../music/cover_tint.dart';
+import '../../phone/phone_ui.dart' show PhoneBackButton;
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 
@@ -113,9 +114,15 @@ class _ExplorePageState extends State<ExplorePage>
   Jellyfin get _jf => widget.jellyfin;
   bool get _music => widget.kind == ExploreKind.music;
   bool get _books => widget.kind == ExploreKind.books;
-  double get _dx => _music ? 340 : 300;
-  double get _dy => _music ? 330 : 380;
-  Size get _cover => _music ? const Size(170, 170) : const Size(150, 225);
+
+  /// A phone's wall: the TV's, a little over half the size.
+  static final _k = phoneLayout ? 0.6 : 1.0;
+  double get _dx => (_music ? 340 : 300) * _k;
+  // Posters and books are tall: on a phone, more room between rows for the
+  // lifted one's caption.
+  double get _dy => _music ? 330 * _k : 380 * (phoneLayout ? 0.7 : 1);
+  Size get _cover =>
+      (_music ? const Size(170, 170) : const Size(150, 225)) * _k;
   final _items = <int, MediaItem>{};
   final _asked = <int>{}; // pages requested
   int? _total;
@@ -177,20 +184,24 @@ class _ExplorePageState extends State<ExplorePage>
   /// fingers; let go and it carries on gliding, slowing like a puck on ice,
   /// then settles on the nearest cover. A slow, short swipe barely coasts.
   bool _panning = false;
+  bool _touching = false; // a finger on a phone's wall
   Offset _fling = Offset.zero; // covers a second, while gliding
   DateTime _lastPan = DateTime(0); // wall clock, for a lost end
   Duration? _lastStamp; // the trackpad's own clock, for speed
 
-  void _pan(PointerPanZoomUpdateEvent e) {
-    final by = -e.localPanDelta;
+  void _pan(PointerPanZoomUpdateEvent e) =>
+      _moveBy(e.localPanDelta, e.timeStamp);
+
+  void _moveBy(Offset delta, Duration stamp) {
+    final by = -delta;
     final step = Offset(by.dx / _dx, by.dy / _dy);
     final last = _lastStamp;
-    _lastStamp = e.timeStamp;
+    _lastStamp = stamp;
     _lastPan = DateTime.now();
     // The speed of the last few moves, smoothed; events that arrive
     // together (no time between) don't count, so bursts don't spike it.
     if (last != null) {
-      final dt = (e.timeStamp - last).inMicroseconds / 1e6;
+      final dt = (stamp - last).inMicroseconds / 1e6;
       if (dt > 0.004 && dt < 0.1) {
         final v = step / dt;
         _fling = Offset.lerp(
@@ -214,13 +225,39 @@ class _ExplorePageState extends State<ExplorePage>
     _target = Offset(_cam.dx.roundToDouble(), _cam.dy.roundToDouble());
   }
 
+  /// A phone: the wall follows the finger and, let go, glides on at the
+  /// flick's speed.
+  void _touchStart(DragStartDetails _) {
+    _touching = true;
+    _fling = Offset.zero;
+  }
+
+  void _touchMove(DragUpdateDetails d) {
+    _lastPan = DateTime.now();
+    _panning = true;
+    setState(() => _cam -= Offset(d.delta.dx / _dx, d.delta.dy / _dy));
+  }
+
+  void _touchEnd(DragEndDetails d) {
+    _touching = false;
+    final v = d.velocity.pixelsPerSecond;
+    final f = Offset(-v.dx / _dx, -v.dy / _dy);
+    _panning = false;
+    _lastStamp = null;
+    _fling = f.distance > 30 ? f / f.distance * 30 : f;
+    _target = Offset(_cam.dx.roundToDouble(), _cam.dy.roundToDouble());
+  }
+
   void _tick(Duration now) {
     final dt = _last == Duration.zero
         ? 0.016
         : (now - _last).inMicroseconds / 1e6;
     _last = now;
     // A swipe whose end never came (the pointer left the window): let go.
-    if (_panning && DateTime.now().difference(_lastPan).inMilliseconds > 250) {
+    // (A finger held still on a phone is still holding the wall.)
+    if (_panning &&
+        !_touching &&
+        DateTime.now().difference(_lastPan).inMilliseconds > 250) {
       _letGo();
     }
     if (_panning) return;
@@ -274,12 +311,16 @@ class _ExplorePageState extends State<ExplorePage>
   Widget build(BuildContext context) {
     final c = context.colors;
     // The wall's middle: the screen's (540 on a 1080 screen).
-    final mid = MediaQuery.sizeOf(context).height / 2;
+    final screen = MediaQuery.sizeOf(context);
+    final mid = screen.height / 2;
+    // The TV's 1920 wide canvas; a phone's own width.
+    final across = phoneLayout ? screen.width / 2 : 960.0;
+    final reach = phoneLayout ? 3 : 2; // rows each way that can show
     final cx = _cam.dx.round(), cy = _cam.dy.round();
     final centre = _centre;
     final settled = (_cam - _target).distance < 0.05;
     final cells = <Widget>[];
-    for (var row = cy - 2; row <= cy + 2; row++) {
+    for (var row = cy - reach; row <= cy + reach; row++) {
       for (var col = cx - 4; col <= cx + 4; col++) {
         if (_total == null || _total == 0) break;
         final index = _indexAt(col, row);
@@ -289,7 +330,7 @@ class _ExplorePageState extends State<ExplorePage>
         final dist = Offset(col - _cam.dx, row - _cam.dy).distance;
         final lift = (1 - dist).clamp(0.0, 1.0);
         final scale = 1 + 0.55 * lift;
-        final x = 960 + (col - _cam.dx) * _dx;
+        final x = across + (col - _cam.dx) * _dx;
         final y = mid + (row - _cam.dy) * _dy - 20;
         // Books come in a few sizes, like real ones.
         final size = _books && item != null
@@ -324,7 +365,10 @@ class _ExplorePageState extends State<ExplorePage>
                     children: [
                       // Music: the CD slides out from behind the centre cover
                       // once you've stopped on it (not on every cover passed).
-                      if (_music && item != null)
+                      // Only the centre one has a CD: the others' would be
+                      // hidden behind their covers, and drawing (and
+                      // colouring) one for every cover made the wall crawl.
+                      if (_music && item != null && col == cx && row == cy)
                         AnimatedPositioned(
                           duration: const Duration(milliseconds: 260),
                           curve: Curves.easeOutCubic,
@@ -342,17 +386,21 @@ class _ExplorePageState extends State<ExplorePage>
                             color: c.surfaceGlass,
                             boxShadow: lift > 0.5 ? HonuEffects.lift(c) : null,
                           ),
-                          child: switch (widget.kind == ExploreKind.video
-                              ? item?.poster
-                              : item?.cover) {
-                            null => null,
-                            final art => HonuImage(
-                              url: _jf.imageUrl(art, maxWidth: 360),
-                              headers: _jf.headers,
-                              width: 360,
-                              blurHash: item?.blurHash(art),
-                            ),
-                          },
+                          // Its own layer: as the wall moves, the cover slides
+                          // as drawn instead of being painted again each frame.
+                          child: RepaintBoundary(
+                            child: switch (widget.kind == ExploreKind.video
+                                ? item?.poster
+                                : item?.cover) {
+                              null => null,
+                              final art => HonuImage(
+                                url: _jf.imageUrl(art, maxWidth: 360),
+                                headers: _jf.headers,
+                                width: 360,
+                                blurHash: item?.blurHash(art),
+                              ),
+                            },
+                          ),
                         ),
                       ),
                       // A book's spine: a soft shadow down its left edge
@@ -420,90 +468,119 @@ class _ExplorePageState extends State<ExplorePage>
                 );
               }
             },
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ...cells,
-                // Title and year under the lifted cover, once it settles.
-                if (centre != null)
-                  Positioned(
-                    left: 720, // a caption about as wide as two covers
-                    right: 720,
-                    top: mid - 20 + _cover.height * 1.55 / 2 + 12,
-                    child: AnimatedOpacity(
-                      opacity: settled ? 1 : 0,
-                      duration: const Duration(milliseconds: 150),
-                      child: Column(
-                        spacing: 8,
-                        children: [
-                          Text(
-                            centre.title,
-                            textAlign: TextAlign.center,
-                            // One line; a long title ends in "…".
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: HonuText.tileTitle.copyWith(
-                              color: c.textPrimary,
-                            ),
-                          ),
-                          if (_subtitle(centre) case final line?)
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanStart: phoneLayout ? _touchStart : null,
+              onPanUpdate: phoneLayout ? _touchMove : null,
+              onPanEnd: phoneLayout ? _touchEnd : null,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ...cells,
+                  // Title and year under the lifted cover, once it settles.
+                  if (centre != null)
+                    Positioned(
+                      // A caption about as wide as two covers.
+                      left: phoneLayout ? 24 : 720,
+                      right: phoneLayout ? 24 : 720,
+                      top: mid - 20 + _cover.height * 1.55 / 2 + 12,
+                      child: AnimatedOpacity(
+                        opacity: settled ? 1 : 0,
+                        duration: const Duration(milliseconds: 150),
+                        child: Column(
+                          spacing: 8,
+                          children: [
                             Text(
-                              HonuText.label(line),
+                              centre.title,
                               textAlign: TextAlign.center,
+                              // One line; a long title ends in "…".
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: HonuText.labelStyle.copyWith(
-                                color: c.textTertiary,
-                              ),
+                              style:
+                                  (phoneLayout
+                                          ? HonuPhoneText.body
+                                          : HonuText.tileTitle)
+                                      .copyWith(color: c.textPrimary),
                             ),
-                        ],
+                            if (_subtitle(centre) case final line?)
+                              Text(
+                                HonuText.label(line),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style:
+                                    (phoneLayout
+                                            ? HonuPhoneText.label
+                                            : HonuText.labelStyle)
+                                        .copyWith(color: c.textTertiary),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                Positioned(
-                  left: backLeft,
-                  top: 60,
-                  child: Row(
-                    spacing: 16,
-                    children: [
-                      // Desktop: a way out with the mouse (B or Esc too).
-                      if (desktopLayout)
-                        ExcludeFocus(
-                          child: HonuIconButton(
-                            icon: HonuIcons.back,
-                            semanticLabel: 'Back',
-                            onPressed: () => Navigator.of(context).maybePop(),
+                  if (phoneLayout) ...[
+                    const PhoneBackButton(),
+                    // Where you are, beside back.
+                    Positioned(
+                      left: 80,
+                      top: MediaQuery.paddingOf(context).top + 24,
+                      height: 40,
+                      child: Center(
+                        child: Text(
+                          HonuText.label(widget.title),
+                          style: HonuPhoneText.label.copyWith(
+                            color: c.textSecondary,
                           ),
                         ),
-                      // Where you are: a groove in the plastic, as the search
-                      // field, as tall as the back button.
-                      PlasticPill(
-                        base: c.surfaceFloat,
-                        child: Padding(
-                          padding: EdgeInsets.all(
-                            (controlHeight - controlFace) / 2,
-                          ),
-                          child: PlasticGroove(
-                            child: Container(
-                              height: controlFace,
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 22,
+                      ),
+                    ),
+                  ] else
+                    Positioned(
+                      left: backLeft,
+                      top: 60,
+                      child: Row(
+                        spacing: 16,
+                        children: [
+                          // Desktop: a way out with the mouse (B or Esc too).
+                          if (desktopLayout)
+                            ExcludeFocus(
+                              child: HonuIconButton(
+                                icon: HonuIcons.back,
+                                semanticLabel: 'Back',
+                                onPressed: () =>
+                                    Navigator.of(context).maybePop(),
                               ),
-                              child: Text(
-                                widget.title,
-                                style: HonuText.tileTitle.copyWith(
-                                  color: c.textSecondary,
+                            ),
+                          // Where you are: a groove in the plastic, as the search
+                          // field, as tall as the back button.
+                          PlasticPill(
+                            base: c.surfaceFloat,
+                            child: Padding(
+                              padding: EdgeInsets.all(
+                                (controlHeight - controlFace) / 2,
+                              ),
+                              child: PlasticGroove(
+                                child: Container(
+                                  height: controlFace,
+                                  alignment: Alignment.center,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 22,
+                                  ),
+                                  child: Text(
+                                    widget.title,
+                                    style: HonuText.tileTitle.copyWith(
+                                      color: c.textSecondary,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                ],
+              ),
             ),
           ),
         ),
