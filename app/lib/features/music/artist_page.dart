@@ -404,7 +404,9 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                           semanticLabel: 'Play',
                           autofocus: true,
                           focusNode: _playNode,
-                          onPressed: _play,
+                          // Your top songs and Now Playing; all their songs
+                          // if you haven't played any.
+                          onPressed: () => _top.isEmpty ? _play() : _playTop(0),
                         ),
                         content: Row(
                           spacing: 8,
