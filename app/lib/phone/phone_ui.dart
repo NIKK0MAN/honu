@@ -403,14 +403,8 @@ class PhoneChip extends StatelessWidget {
     this.lit = false,
     this.icon,
     this.control = false,
-    this.iconOnly = false,
   });
-
-  /// Shown, or with [iconOnly] read out (VoiceOver).
   final String label;
-
-  /// Just [icon] in a round control (Sort, Explore).
-  final bool iconOnly;
   final VoidCallback onPressed;
   final bool lit;
   final HonuIcons? icon;
@@ -423,42 +417,38 @@ class PhoneChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final color = lit ? c.focusOn : c.textPrimary;
-    final content = iconOnly
-        ? HonuIcon(icon!, size: 18, color: color)
-        : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                if (icon != null) HonuIcon(icon!, size: 16, color: color),
-                // A long genre ("Fiction / Fantasy / Epic, …") ends in an
-                // ellipsis at the row's width instead of running off it.
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: HonuPhoneText.meta.copyWith(
-                      fontFamily: HonuPhoneText.body.fontFamily,
-                      color: color,
-                    ),
-                  ),
-                ),
-              ],
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          if (icon != null) HonuIcon(icon!, size: 16, color: color),
+          // A long genre ("Fiction / Fantasy / Epic, …") ends in an
+          // ellipsis at the row's width instead of running off it.
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: HonuPhoneText.meta.copyWith(
+                fontFamily: HonuPhoneText.body.fontFamily,
+                color: color,
+              ),
             ),
-          );
+          ),
+        ],
+      ),
+    );
     return Semantics(
       button: true,
       selected: lit,
-      label: iconOnly ? label : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
         child: control
             ? SizedBox(
                 height: phoneControl,
-                width: iconOnly ? phoneControl : null,
                 // The tab pills' plastic (the desktop's Explore and Sort
                 // match its tabs); a face in it only when lit.
                 child: _PlasticBehind(

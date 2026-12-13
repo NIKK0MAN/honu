@@ -291,7 +291,6 @@ class _PhoneMusicState extends State<PhoneMusic> {
                           if (kind != null)
                             PhoneChip(
                               icon: HonuIcons.layers,
-                              iconOnly: true,
                               label: sortLabel(
                                 _choice(kind).sort.label,
                                 filtersOn(_choice(kind)),
@@ -303,7 +302,6 @@ class _PhoneMusicState extends State<PhoneMusic> {
                           PhoneChip(
                             label: 'Explore',
                             icon: HonuIcons.grid,
-                            iconOnly: true,
                             control: true,
                             onPressed: _explore,
                           ),
