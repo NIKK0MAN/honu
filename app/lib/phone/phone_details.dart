@@ -25,7 +25,8 @@ import '../features/player/find_subtitles.dart';
 import '../features/player/player_page.dart'
     show honuDrawsSubtitle, videoQualities;
 import '../ui/pod_menu.dart' show PodMenuRow;
-import '../ui/sheet.dart' show PanelHost;
+import '../ui/sheet.dart' show PanelHost, SidePanel;
+import '../features/social/reviews.dart';
 import 'phone_person.dart';
 import 'phone_ui.dart';
 
@@ -68,6 +69,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
   void initState() {
     super.initState();
     _load();
+    _loadReviews();
     canEditLibrary(_jf).then((ok) {
       if (ok && mounted) setState(() => _library = true);
     });
@@ -120,6 +122,19 @@ class _PhoneDetailsState extends State<PhoneDetails> {
     if (mounted && _seasonId == id) setState(() => _episodes = episodes);
   }
 
+  /// Friends' reviews (Honu Social); null: none (no plugin, an episode).
+  Reviews? _reviews;
+
+  Future<void> _loadReviews() async {
+    if (_item.isEpisode || _item.isCollection) return;
+    try {
+      final r = await _jf.socialReviews(widget.item.id);
+      if (mounted) setState(() => _reviews = r);
+    } on JellyfinException {
+      // No Honu Social on this server: no Friends section.
+    }
+  }
+
   Future<void> _play(MediaItem item) async {
     if (_menu != null) _openMenu(null);
     final id = _sourceId;
@@ -133,6 +148,17 @@ class _PhoneDetailsState extends State<PhoneDetails> {
       version: _versionId,
     );
     _load(); // positions and the next episode changed
+  }
+
+  /// Its own trailer file, in the player (as the desktop's). A web trailer
+  /// needs yt-dlp, which a phone can't run.
+  Future<void> _trailer() async {
+    try {
+      final own = await _jf.localTrailers(_item.id);
+      if (own.isNotEmpty && mounted) await playItem(context, _jf, own.first);
+    } on JellyfinException {
+      // Offline: stay on the page.
+    }
   }
 
   // Settings (as the desktop's details page): the open level, and the
@@ -547,6 +573,26 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                               ),
                       ),
                   ],
+                  if (_reviews case final reviews?) ...[
+                    PhoneHeading(reviewsTitle(reviews)),
+                    // The desktop's cards, at a phone's size.
+                    FittedBox(
+                      fit: BoxFit.fitWidth,
+                      child: SizedBox(
+                        width:
+                            MediaQuery.sizeOf(context).width /
+                            SidePanel.phoneScale,
+                        child: ReviewCards(
+                          jellyfin: _jf,
+                          item: item,
+                          reviews: reviews,
+                          tint: _tint,
+                          inset: 24 / SidePanel.phoneScale,
+                          onChanged: _loadReviews,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (cast.isNotEmpty) ...[
                     const PhoneHeading('Cast'),
                     SizedBox(
@@ -638,6 +684,12 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                         content: Row(
                           spacing: 8,
                           children: [
+                            if (item.hasLocalTrailer)
+                              PodButton(
+                                icon: HonuIcons.film,
+                                semanticLabel: 'Trailer',
+                                onPressed: _trailer,
+                              ),
                             PodButton(
                               icon: HonuIcons.heart,
                               semanticLabel: item.isFavorite
