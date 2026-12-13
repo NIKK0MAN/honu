@@ -268,6 +268,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
                     ),
                     // The desktop's views, in its pill.
                     PhoneTabsPill(
+                      fill: true,
                       tabs: [for (final v in _View.values) (v.name, v.label)],
                       chosen: _view.name,
                       onChoose: (id) =>

@@ -174,15 +174,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
               ),
             ],
           ),
-          Positioned(
-            left: 24,
-            top: top + 8,
-            child: PhoneIconButton(
-              icon: HonuIcons.back,
-              semanticLabel: 'Back',
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
-          ),
+          const PhoneBackButton(),
           Positioned(
             left: 24,
             right: 24,
