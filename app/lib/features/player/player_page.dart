@@ -285,7 +285,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       _open(widget.startAt ?? widget.item.position, keepTracks: picked != null);
     });
     // A watch party (SO-13): this player follows the group.
-    parties.watching = widget.item.id;
+    parties
+      ..watching = widget.item.id
+      ..watcher = this;
     parties.addListener(_partyChanged);
     _syncCommands = parties.sync?.commands.listen(_syncCommand);
     _syncQueues = parties.sync?.queues.listen(_syncQueue);
@@ -1168,7 +1170,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     _syncCommands?.cancel();
     _syncQueues?.cancel();
     parties.removeListener(_partyChanged);
-    if (parties.watching == widget.item.id) parties.watching = null;
+    if (parties.watcher == this) parties.watching = null;
     appVolume.removeListener(_volumeChanged);
     keepAwake(this, false);
     _hide?.cancel();

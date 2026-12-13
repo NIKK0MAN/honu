@@ -221,6 +221,9 @@ class SyncPlay {
           start: fromTicks(data['StartPositionTicks']),
           playing: data['IsPlaying'] == true,
         );
+        // A new group's first word is the queue with nothing picked yet
+        // (index -1): the pick follows at once.
+        if (q.index < 0) return;
         queue = q;
         _queues.add(q);
     }
