@@ -10,6 +10,7 @@ import '../core/jellyfin/jellyfin_client.dart';
 import '../core/playback/devices.dart';
 import '../core/playback/music.dart';
 import '../features/music/album_page.dart' show MusicEqualiser;
+import '../features/music/cover_tint.dart';
 import '../features/onboarding/services.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
@@ -41,9 +42,17 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
   late final MediaItem _album = widget.album;
   List<MediaItem>? _tracks;
 
+  /// A cover changed in Honu: its new picture's colour (the blur's is old),
+  /// as on the desktop's album page.
+  Color? _repaint;
+
   @override
   void initState() {
     super.initState();
+    repaintedTint(
+      _jf,
+      _album,
+    ).then((t) => mounted && t != null ? setState(() => _repaint = t) : null);
     _jf
         .tracks(_album)
         .then(
@@ -78,7 +87,10 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
     final tracks = _tracks ?? const <MediaItem>[];
     final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final tint = blurHashColour(album.artBlurHash);
+    // The album's colour (as the desktop's): the pod, and the page's
+    // ground, as Now Playing's.
+    final tint = _repaint ?? blurHashColour(album.artBlurHash);
+    final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
     final cover = album.cover;
     final total = tracks.fold(Duration.zero, (t, s) => t + s.runtime);
     final length = tracks.isEmpty
@@ -87,16 +99,14 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
               ' · ${total.inMinutes} min';
     final music = _music;
     return Scaffold(
+      backgroundColor: base,
       body: Stack(
         children: [
           ListView(
             padding: EdgeInsets.only(bottom: 140 + bottom),
             children: [
-              // Now Playing's base colour behind the clock and camera.
-              Container(
-                height: top,
-                color: Color.alphaBlend(plasticBase(context, tint), c.ground),
-              ),
+              // The page's colour behind the clock and camera.
+              SizedBox(height: top),
               LayoutBuilder(
                 builder: (context, box) => SizedBox.square(
                   dimension: box.maxWidth,
