@@ -22,6 +22,8 @@ import '../ui/theme.dart';
 import '../features/music/album_page.dart' show MusicEqualiser;
 import '../ui/tokens.dart';
 import '../features/onboarding/services.dart';
+import 'phone_album.dart' show PhoneAlbum;
+import 'phone_artist.dart' show PhoneArtist;
 import 'phone_playing_on.dart';
 import 'phone_ui.dart';
 
@@ -32,6 +34,27 @@ void openPhoneNowPlaying(BuildContext context, MusicPlayer music) =>
         builder: (_) => PhoneNowPlaying(music: music),
       ),
     );
+
+/// Leaves Now Playing for the page of item [id] (the song's album or
+/// artist), once it's in; offline, stays.
+Future<void> _leaveFor(
+  BuildContext context,
+  Jellyfin jf,
+  String? id,
+  Widget Function(Jellyfin, MediaItem) page,
+) async {
+  if (id == null) return;
+  final nav = Navigator.of(context);
+  final MediaItem item;
+  try {
+    item = await jf.item(id);
+  } on JellyfinException {
+    return;
+  }
+  if (!nav.mounted) return;
+  nav.pop();
+  nav.push(MaterialPageRoute<void>(builder: (_) => page(jf, item)));
+}
 
 // The pull-down pill over the art.
 const _pillWidth = 36.0, _pillHeight = 5.0, _pillGap = 10.0;
@@ -247,25 +270,53 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 spacing: 4,
                                 children: [
-                                  Text(
-                                    film ? track.title : track.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: HonuPhoneText.title.copyWith(
-                                      fontSize: 24,
-                                      color: c.textPrimary,
+                                  // A song's name: its album; its artist:
+                                  // theirs.
+                                  GestureDetector(
+                                    onTap: film
+                                        ? null
+                                        : () => _leaveFor(
+                                            context,
+                                            jf,
+                                            track.albumId,
+                                            (jf, a) => PhoneAlbum(
+                                              jellyfin: jf,
+                                              album: a,
+                                            ),
+                                          ),
+                                    child: Text(
+                                      film ? track.title : track.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: HonuPhoneText.title.copyWith(
+                                        fontSize: 24,
+                                        color: c.textPrimary,
+                                      ),
                                     ),
                                   ),
-                                  Text(
-                                    HonuText.label(
-                                      film
-                                          ? _filmLine(track)
-                                          : track.artist ?? '',
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: HonuPhoneText.label.copyWith(
-                                      color: c.textSecondary,
+                                  GestureDetector(
+                                    onTap: film
+                                        ? null
+                                        : () => _leaveFor(
+                                            context,
+                                            jf,
+                                            track.artistRef?.id,
+                                            (jf, a) => PhoneArtist(
+                                              jellyfin: jf,
+                                              artist: a,
+                                            ),
+                                          ),
+                                    child: Text(
+                                      HonuText.label(
+                                        film
+                                            ? _filmLine(track)
+                                            : track.artist ?? '',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: HonuPhoneText.label.copyWith(
+                                        color: c.textSecondary,
+                                      ),
                                     ),
                                   ),
                                 ],

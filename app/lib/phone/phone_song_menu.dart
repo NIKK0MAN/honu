@@ -29,6 +29,7 @@ Future<void> showPhoneSongMenu(
     context,
     eyebrow: ['Song', ?track.artist].join(' · '),
     title: track.name,
+    art: track.artBlurHash,
     items: [
       if (jams.joined != null && !(music?.active ?? false))
         PhoneMenuItem(HonuIcons.plus, 'Add to jam', () => jams.add([track]))

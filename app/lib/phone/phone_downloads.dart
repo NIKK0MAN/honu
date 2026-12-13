@@ -281,6 +281,7 @@ class _Row extends StatelessWidget {
         context,
         eyebrow: arriving ? 'Downloading' : line,
         title: title,
+        art: item.isTrack ? item.artBlurHash : item.blurHash(image),
         items: [
           if (!arriving)
             PhoneMenuItem(
@@ -395,6 +396,9 @@ class PhoneDownloadButton extends StatelessWidget {
                 context,
                 eyebrow: items.first.title,
                 title: here ? 'On this phone' : 'Downloading',
+                art: items.first.isTrack
+                    ? items.first.artBlurHash
+                    : items.first.blurHash(items.first.poster),
                 items: [phoneDownloadRow(jellyfin, items)],
               );
             },

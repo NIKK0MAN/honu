@@ -2,6 +2,8 @@
 // the sort rows (a radio at the end of each, the chosen one filled), then
 // genre, decade and "show only" chips, Reset at the bottom; lines between. Changes apply as
 // they're made, like the TV's side sheet.
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../ui/icons.dart';
@@ -155,23 +157,69 @@ class _SheetState<S> extends State<_Sheet<S>> {
 /// wide as the screen less a hair at each side and running on past its
 /// bottom: a pull pill, [eyebrow] and [title] over a line, then [children],
 /// scrolling when tall.
-class PhoneSheet extends StatelessWidget {
+class PhoneSheet extends StatefulWidget {
   const PhoneSheet({
     super.key,
     required this.eyebrow,
     required this.title,
     required this.children,
+    this.tint,
   });
   final String eyebrow;
   final String title;
   final List<Widget> children;
 
+  /// The art's colour, for the plastic (null: the plain float).
+  final Color? tint;
+
+  @override
+  State<PhoneSheet> createState() => _PhoneSheetState();
+}
+
+/// Pulled down from the top of its list, the sheet follows the finger;
+/// let go far enough (or flicked), it closes, else it springs back.
+class _PhoneSheetState extends State<PhoneSheet> {
+  double _pull = 0;
+  bool _dragging = false;
+
+  bool _onScroll(ScrollNotification n) {
+    if (n is OverscrollNotification && n.dragDetails != null) {
+      if (n.overscroll < 0) {
+        setState(() {
+          _dragging = true;
+          _pull -= n.overscroll;
+        });
+      }
+    } else if (n is ScrollUpdateNotification &&
+        n.dragDetails != null &&
+        _pull > 0) {
+      // Back up: the sheet first, then the list.
+      setState(() => _pull = math.max(0, _pull - (n.scrollDelta ?? 0)));
+    } else if (n is ScrollEndNotification && _dragging) {
+      final flick = (n.dragDetails?.velocity.pixelsPerSecond.dy ?? 0) > 700;
+      final route = ModalRoute.of(context);
+      if ((_pull > 80 || (flick && _pull > 0)) && (route?.isCurrent ?? false)) {
+        Navigator.of(context).pop();
+      } else {
+        setState(() {
+          _dragging = false;
+          _pull = 0;
+        });
+      }
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final eyebrow = widget.eyebrow, title = widget.title;
     final bottom = MediaQuery.paddingOf(context).bottom;
     const top = BorderRadius.vertical(top: Radius.circular(28));
-    return ConstrainedBox(
+    return AnimatedContainer(
+      duration: _dragging ? Duration.zero : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      transform: Matrix4.translationValues(0, _pull, 0),
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       ),
@@ -202,48 +250,55 @@ class PhoneSheet extends StatelessWidget {
                     builder: (context, box) => PhoneHalf(
                       size: box.biggest,
                       child: PlasticPill(
-                        base: plasticBase(context, null),
+                        base: plasticBase(context, widget.tint),
                         radius: 56,
                         child: const SizedBox.expand(),
                       ),
                     ),
                   ),
                 ),
-                ListView(
-                  shrinkWrap: true,
-                  padding: EdgeInsets.fromLTRB(24, 10, 24, 12 + bottom),
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: c.textTertiary,
-                          borderRadius: BorderRadius.circular(2.5),
+                NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
+                  child: ListView(
+                    shrinkWrap: true,
+                    // Always takes a drag, so a pull down at the top is felt.
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: ClampingScrollPhysics(),
+                    ),
+                    padding: EdgeInsets.fromLTRB(24, 10, 24, 12 + bottom),
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: c.textTertiary,
+                            borderRadius: BorderRadius.circular(2.5),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      HonuText.label(eyebrow),
-                      style: HonuPhoneText.label.copyWith(
-                        color: c.textTertiary,
+                      const SizedBox(height: 18),
+                      Text(
+                        HonuText.label(eyebrow),
+                        style: HonuPhoneText.label.copyWith(
+                          color: c.textTertiary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: HonuPhoneText.title.copyWith(
-                        fontSize: 24,
-                        color: c.textPrimary,
+                      const SizedBox(height: 4),
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: HonuPhoneText.title.copyWith(
+                          fontSize: 24,
+                          color: c.textPrimary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    const PhoneMenuDivider(),
-                    ...children,
-                  ],
+                      const SizedBox(height: 12),
+                      const PhoneMenuDivider(),
+                      ...widget.children,
+                    ],
+                  ),
                 ),
               ],
             ),

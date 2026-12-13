@@ -12,6 +12,7 @@ import '../core/playback/jams.dart';
 import '../features/onboarding/services.dart';
 import '../features/playback/item_menu.dart' show userDataChanged;
 import '../features/playback/play.dart';
+import '../ui/blurhash.dart';
 import '../ui/icons.dart';
 import '../ui/pod.dart' show formatTime;
 import '../ui/theme.dart';
@@ -42,6 +43,9 @@ Future<void> showPhoneMenu(
   required String eyebrow,
   required String title,
   required List<PhoneMenuItem?> items,
+
+  /// The art's blur hash: the sheet takes its colour.
+  String? art,
 }) {
   // No line first, last or twice (a group with nothing in it).
   final rows = <PhoneMenuItem?>[];
@@ -56,6 +60,7 @@ Future<void> showPhoneMenu(
     backgroundColor: Colors.transparent,
     barrierColor: context.colors.overlayDim,
     builder: (sheet) => PhoneSheet(
+      tint: blurHashColour(art),
       eyebrow: eyebrow,
       title: title,
       children: [
@@ -133,6 +138,7 @@ Future<void> showPhoneAlbumMenu(
       if (album.year != null) '${album.year}',
     ].join(' · '),
     title: album.name,
+    art: album.artBlurHash,
     items: [
       if (music != null && jams.joined != null && !music.active)
         PhoneMenuItem(
@@ -246,6 +252,7 @@ Future<void> showPhoneItemMenu(
       if (item.year != null && !item.isEpisode) '${item.year}',
     ].join(' · '),
     title: item.title,
+    art: item.blurHash(item.poster) ?? item.blurHash(item.backdrop),
     items: [
       if (!item.isBook && !item.isCollection)
         PhoneMenuItem(
