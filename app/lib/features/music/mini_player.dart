@@ -171,7 +171,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     _music.addListener(_sync);
     widget.lane.addListener(_sync);
     devices.addListener(_sync);
-    parties.addListener(_sync);
+    parties.addListener(_partiesChanged);
   }
 
   @override
@@ -180,7 +180,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     _music.removeListener(_sync);
     widget.lane.removeListener(_sync);
     devices.removeListener(_sync);
-    parties.removeListener(_sync);
+    parties.removeListener(_partiesChanged);
     _tick?.cancel();
     _playingOn.dispose();
     _remoteMusic?.dispose();
@@ -190,6 +190,12 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     _play.dispose();
     super.dispose();
   }
+
+  /// Parties change as Home closes (it leaves them) while the tree is
+  /// being torn down: catch up just after, not then.
+  void _partiesChanged() => scheduleMicrotask(() {
+    if (mounted) _sync();
+  });
 
   void _sync() {
     // Another device's song moves on between its reports.

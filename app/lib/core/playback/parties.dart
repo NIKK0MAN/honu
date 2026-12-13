@@ -106,7 +106,8 @@ class Parties extends ChangeNotifier {
     _all = const [];
     available = false;
     _declined.clear();
-    notifyListeners();
+    // Detached as Home closes (its pages torn down): heard just after.
+    scheduleMicrotask(notifyListeners);
   }
 
   Future<void> lookNow() => _refresh();
