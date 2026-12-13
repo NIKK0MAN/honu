@@ -19,6 +19,7 @@ import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
 import '../../ui/marquee.dart';
+import '../../phone/phone_sort_sheet.dart' show PhoneSheet;
 import '../../ui/nav.dart';
 import '../../ui/sheet.dart';
 import '../../ui/message.dart';
@@ -139,17 +140,38 @@ class PresenceState extends State<Presence> {
         line: p.title.isEmpty ? 'Watch party' : 'Watch party · ${p.title}',
         join: () async {
           final problem = await parties.join(p);
-          if (problem != null && mounted) {
-            showHonuSheet<void>(
-              context,
-              HonuMessage(
-                icon: HonuIcons.users,
-                compact: true,
+          if (problem == null || !mounted) return;
+          // A phone: up from the bottom in its plastic, as its sheets.
+          if (phoneLayout) {
+            showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              backgroundColor: Colors.transparent,
+              barrierColor: context.colors.overlayDim,
+              builder: (_) => PhoneSheet(
+                eyebrow: 'Watch party',
                 title: 'Couldn’t join',
-                body: problem,
+                children: [
+                  Text(
+                    problem,
+                    style: HonuPhoneText.body.copyWith(
+                      color: context.colors.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             );
+            return;
           }
+          showHonuSheet<void>(
+            context,
+            HonuMessage(
+              icon: HonuIcons.users,
+              compact: true,
+              title: 'Couldn’t join',
+              body: problem,
+            ),
+          );
         },
         decline: () => parties.decline(p),
       );

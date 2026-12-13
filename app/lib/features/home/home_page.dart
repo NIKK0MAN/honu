@@ -28,6 +28,7 @@ import '../music/music_view.dart';
 import 'update_pod.dart';
 import '../search/search_view.dart';
 import '../playback/play.dart';
+import '../player/party_pod.dart';
 import '../player/player_page.dart';
 import '../../ui/back_to_top.dart';
 import '../../ui/controls.dart';
@@ -140,6 +141,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           );
+        parties.addListener(_partyChanged);
       }
     }
     _load();
@@ -247,7 +249,9 @@ class _HomePageState extends State<HomePage> {
     _live.close();
     devices.detach();
     jams.detach();
-    parties.detach();
+    parties
+      ..removeListener(_partyChanged)
+      ..detach();
     FocusManager.instance.removeListener(_toOwnTab);
     refreshPages.removeListener(_load);
     userDataChanged.removeListener(_refreshRows);
@@ -501,6 +505,26 @@ class _HomePageState extends State<HomePage> {
     if (first == null) return;
     if (_tab == _searchTab) setState(() => _tab = 0);
     first.requestFocus();
+  }
+
+  /// What the player showed when last heard: closing it in a watch party
+  /// comes back to Home, where the party's pod has Rejoin (Figma M20b).
+  String? _wasWatching;
+  void _partyChanged() {
+    final now = parties.watching;
+    if (_wasWatching != null &&
+        now == null &&
+        parties.current != null &&
+        mounted) {
+      final home = ModalRoute.of(context);
+      Navigator.of(context).popUntil((r) => r == home);
+      if (_tab != 0) _selectTab(0);
+      // The pod appears a frame later; Rejoin takes focus (the TV's remote).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (partyRejoin.context != null) partyRejoin.requestFocus();
+      });
+    }
+    _wasWatching = now;
   }
 
   void _toHomeTab() => _tab == 0 ? _tabNodes[0].requestFocus() : _selectTab(0);
