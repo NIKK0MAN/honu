@@ -16,8 +16,7 @@ import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../onboarding/services.dart';
 import '../onboarding/server_address.dart';
-import '../onboarding/welcome_page.dart';
-import '../onboarding/whos_watching_page.dart';
+import '../../app.dart' show startPage;
 import '../player/player_page.dart';
 import '../social/social.dart';
 import '../../ui/nav.dart';
@@ -134,10 +133,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (!mounted) return;
     final anyLeft = services.store.profiles.isNotEmpty;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (_) =>
-            anyLeft ? const WhosWatchingPage() : const WelcomePage(),
-      ),
+      MaterialPageRoute(builder: (_) => startPage(signedOut: !anyLeft)),
       (_) => false,
     );
   }
@@ -563,7 +559,7 @@ class _SettingsPageState extends State<SettingsPage> {
           onSelect: () {
             HonuServices.of(context).music?.stop();
             Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(builder: (_) => const WhosWatchingPage()),
+              MaterialPageRoute(builder: (_) => startPage(signedOut: false)),
               (_) => false,
             );
           },

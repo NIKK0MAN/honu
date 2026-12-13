@@ -147,12 +147,7 @@ class _HonuAppState extends State<HonuApp> {
             ),
           ),
         ),
-        home: switch ((phoneLayout, widget.store.profiles.isEmpty)) {
-          (true, true) => const PhoneSignInPage(),
-          (true, false) => const PhoneWhosWatchingPage(),
-          (false, true) => const WelcomePage(),
-          (false, false) => const WhosWatchingPage(),
-        },
+        home: startPage(signedOut: widget.store.profiles.isEmpty),
       ),
     );
   }
@@ -166,3 +161,13 @@ class _NoBounce extends MaterialScrollBehavior {
   ScrollPhysics getScrollPhysics(BuildContext context) =>
       const ClampingScrollPhysics();
 }
+
+/// The page to start from (at launch, switching profile, signing out):
+/// Who's watching, or signing in when no profiles are left; a phone's own.
+Widget startPage({required bool signedOut}) =>
+    switch ((phoneLayout, signedOut)) {
+      (true, true) => const PhoneSignInPage(),
+      (true, false) => const PhoneWhosWatchingPage(),
+      (false, true) => const WelcomePage(),
+      (false, false) => const WhosWatchingPage(),
+    };
