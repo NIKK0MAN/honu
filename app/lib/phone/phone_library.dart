@@ -430,6 +430,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                     children: [
                       PhoneChip(
                         icon: HonuIcons.layers,
+                        iconOnly: true,
                         label: sortLabel(_sorts[_choice.sort]!, n),
                         lit: n > 0,
                         control: true,
@@ -438,6 +439,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                       PhoneChip(
                         label: 'Explore',
                         icon: HonuIcons.grid,
+                        iconOnly: true,
                         control: true,
                         onPressed: _explore,
                       ),

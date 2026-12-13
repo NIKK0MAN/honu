@@ -196,10 +196,13 @@ class PhoneArtTap extends StatelessWidget {
 /// left, as far in from the art's top as from the screen's side (the pod's
 /// margin). A [Stack]'s child.
 class PhoneBackButton extends StatelessWidget {
-  const PhoneBackButton({super.key, this.tint});
+  const PhoneBackButton({super.key, this.tint, this.always = false});
 
   /// The page's art colour, as its pod.
   final Color? tint;
+
+  /// Shown even while the art's tapped away (a page with no art to see).
+  final bool always;
 
   @override
   Widget build(BuildContext context) => Positioned(
@@ -207,14 +210,17 @@ class PhoneBackButton extends StatelessWidget {
     top: MediaQuery.paddingOf(context).top + 24,
     child: ValueListenableBuilder(
       valueListenable: phoneArtBare,
-      builder: (context, hidden, child) => IgnorePointer(
-        ignoring: hidden,
-        child: AnimatedOpacity(
-          opacity: hidden ? 0 : 1,
-          duration: const Duration(milliseconds: 200),
-          child: child,
-        ),
-      ),
+      builder: (context, bare, child) {
+        final hidden = bare && !always;
+        return IgnorePointer(
+          ignoring: hidden,
+          child: AnimatedOpacity(
+            opacity: hidden ? 0 : 1,
+            duration: const Duration(milliseconds: 200),
+            child: child,
+          ),
+        );
+      },
       child: PhoneIconButton(
         icon: HonuIcons.back,
         semanticLabel: 'Back',
@@ -397,8 +403,14 @@ class PhoneChip extends StatelessWidget {
     this.lit = false,
     this.icon,
     this.control = false,
+    this.iconOnly = false,
   });
+
+  /// Shown, or with [iconOnly] read out (VoiceOver).
   final String label;
+
+  /// Just [icon] in a round control (Sort, Explore).
+  final bool iconOnly;
   final VoidCallback onPressed;
   final bool lit;
   final HonuIcons? icon;
@@ -411,38 +423,42 @@ class PhoneChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final color = lit ? c.focusOn : c.textPrimary;
-    final content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 8,
-        children: [
-          if (icon != null) HonuIcon(icon!, size: 16, color: color),
-          // A long genre ("Fiction / Fantasy / Epic, …") ends in an
-          // ellipsis at the row's width instead of running off it.
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: HonuPhoneText.meta.copyWith(
-                fontFamily: HonuPhoneText.body.fontFamily,
-                color: color,
-              ),
+    final content = iconOnly
+        ? HonuIcon(icon!, size: 18, color: color)
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (icon != null) HonuIcon(icon!, size: 16, color: color),
+                // A long genre ("Fiction / Fantasy / Epic, …") ends in an
+                // ellipsis at the row's width instead of running off it.
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: HonuPhoneText.meta.copyWith(
+                      fontFamily: HonuPhoneText.body.fontFamily,
+                      color: color,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
-    );
+          );
     return Semantics(
       button: true,
       selected: lit,
+      label: iconOnly ? label : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
         child: control
             ? SizedBox(
                 height: phoneControl,
+                width: iconOnly ? phoneControl : null,
                 // The tab pills' plastic (the desktop's Explore and Sort
                 // match its tabs); a face in it only when lit.
                 child: _PlasticBehind(
