@@ -386,8 +386,12 @@ class _PhoneDetailsState extends State<PhoneDetails> {
     ].join(' · ');
   }
 
+  // The page's ground in the art's colour, as the desktop's details page
+  // (the settings panel takes it too).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ArtGround(tint: _tint, builder: _page);
+
+  Widget _page(BuildContext context) {
     final c = context.colors;
     final item = _item;
     final top = MediaQuery.paddingOf(context).top;
