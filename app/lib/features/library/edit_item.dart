@@ -21,6 +21,8 @@ import '../../ui/sheet_input.dart';
 import '../../ui/theme.dart';
 import '../music/cover_tint.dart';
 import '../../ui/tokens.dart';
+import '../../phone/phone_details.dart' show PhoneTabsPill;
+import '../../phone/phone_ui.dart' show phoneControl;
 
 /// Whether the Library group shows: an admin (asked once per server
 /// session).
@@ -725,7 +727,27 @@ class _ImagesState extends State<_Images> {
               spacing: 20,
               children: [
                 HonuSheetHeader(eyebrow: widget.item.title, title: 'Images'),
-                if (_types.length > 1)
+                if (_types.length > 1 && phoneLayout)
+                  // The phone's own tabs (seasons, Music's views), at its
+                  // size in the panel's scaled-down canvas.
+                  SizedBox(
+                    height: phoneControl / SidePanel.phoneScale,
+                    child: FittedBox(
+                      alignment: Alignment.centerLeft,
+                      child: PhoneTabsPill(
+                        margin: 0,
+                        tabs: [
+                          for (final e in _types.entries) (e.key, e.value),
+                        ],
+                        chosen: _type,
+                        onChoose: (t) => setState(() {
+                          _type = t;
+                          _search();
+                        }),
+                      ),
+                    ),
+                  )
+                else if (_types.length > 1)
                   HonuSegmented<String>(
                     options: _types,
                     selected: _type,
