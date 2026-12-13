@@ -17,6 +17,7 @@ class Parties extends ChangeNotifier {
   SyncPlay? sync;
   Timer? _poll;
   StreamSubscription<SyncQueue>? _queues;
+  StreamSubscription<SyncCommand>? _commands;
   List<Party> _all = const [];
 
   /// The server's Honu Social has watch parties.
@@ -29,8 +30,38 @@ class Parties extends ChangeNotifier {
   /// In a SyncPlay group: the player follows the party.
   bool get inParty => sync?.groupId != null;
 
-  /// What the player here shows (set while it's open).
-  String? watching;
+  /// What the player here shows (set while it's open). Closing it shows
+  /// the party's pod (on a phone), so listeners hear of it, a moment later
+  /// (it changes while the player is built and torn down).
+  String? get watching => _watching;
+  String? _watching;
+  set watching(String? id) {
+    if (id == _watching) return;
+    _watching = id;
+    scheduleMicrotask(notifyListeners);
+  }
+
+  /// What the group is watching (for the pod while the player's closed).
+  MediaItem? playing;
+
+  /// The group's last pause, play or seek: where it is now.
+  SyncCommand? _last;
+
+  /// Where the group is in [playing], as near as this device knows.
+  Duration get at {
+    final last = _last, q = sync?.queue;
+    if (last == null) return q?.start ?? Duration.zero;
+    if (last.kind != 'Unpause') return last.position;
+    final since = DateTime.now().difference(last.at);
+    return last.position + (since.isNegative ? Duration.zero : since);
+  }
+
+  /// The group's video is playing.
+  bool get groupPlaying =>
+      _last == null ? sync?.queue?.playing ?? false : _last!.kind == 'Unpause';
+
+  /// Just joined: the player opens with the group's queue.
+  bool _openOnQueue = false;
 
   /// Opens the player for a party's [item] at [at] (set by Home).
   void Function(MediaItem item, Duration at)? openPlayer;
@@ -50,6 +81,12 @@ class Parties extends ChangeNotifier {
     _jf = jf;
     final s = sync = SyncPlay(jf, messages);
     _queues = s.queues.listen(_queue);
+    _commands = s.commands.listen((c) {
+      if (c.kind == 'Unpause' || c.kind == 'Pause' || c.kind == 'Seek') {
+        _last = c;
+        notifyListeners();
+      }
+    });
     // A fresh start: out of any group left behind by an earlier run.
     s.cleanUp();
     _refresh();
@@ -60,6 +97,9 @@ class Parties extends ChangeNotifier {
   void detach() {
     _poll?.cancel();
     _queues?.cancel();
+    _commands?.cancel();
+    _last = null;
+    playing = null;
     sync?.close();
     sync = null;
     _jf = null;
@@ -77,7 +117,10 @@ class Parties extends ChangeNotifier {
     final wasIn = current;
     try {
       // A host says what's on (the next episode), which keeps it alive.
-      _all = await jf.parties(itemId: hosting == null ? null : watching);
+      // (The group's item while the host's player is closed.)
+      _all = await jf.parties(
+        itemId: hosting == null ? null : watching ?? playing?.id,
+      );
       available = true;
     } on JellyfinException {
       return;
@@ -86,7 +129,11 @@ class Parties extends ChangeNotifier {
       (id) => !_all.any((p) => p.id == id && p.role == 'invited'),
     );
     // Removed, or the host ended it: on your own again.
-    if (wasIn != null && current == null) await sync?.leave();
+    if (wasIn != null && current == null) {
+      await sync?.leave();
+      playing = null;
+      _last = null;
+    }
     notifyListeners();
   }
 
@@ -138,6 +185,7 @@ class Parties extends ChangeNotifier {
         problem = 'That watch party is over.';
       } else {
         try {
+          _openOnQueue = true;
           await s.join(p.groupId);
         } on Object {
           // Not in the group after all: not in the party either.
@@ -147,6 +195,7 @@ class Parties extends ChangeNotifier {
       }
     } on Object catch (e) {
       log('[party] join: $e');
+      _openOnQueue = false;
       problem = _problem(e, 'join');
     }
     await _refresh();
@@ -191,18 +240,33 @@ class Parties extends ChangeNotifier {
     await _jf?.leaveParty(party.id).catchError((Object _) {});
   }
 
-  /// A new queue from the group: the player opens the playing item if it
-  /// isn't showing it (a guest joining; the next episode is the player's).
+  /// A new queue from the group: what's on (for the pod). Just joined, the
+  /// player opens on it (the next episode is the player's; a player you
+  /// closed stays closed: the pod has Rejoin).
   Future<void> _queue(SyncQueue q) async {
     final jf = _jf;
-    if (jf == null || q.items.isEmpty || watching != null) return;
+    if (jf == null || q.items.isEmpty) return;
     final id = q.items[q.index.clamp(0, q.items.length - 1)].itemId;
     try {
-      final item = await jf.item(id);
-      openPlayer?.call(item, q.start);
+      if (playing == null || !sameId(playing!.id, id)) {
+        playing = await jf.item(id);
+        _last = null; // a new item: from the queue's start
+      }
+      notifyListeners();
+      if (_openOnQueue && watching == null) {
+        _openOnQueue = false;
+        openPlayer?.call(playing!, q.start);
+      }
     } on JellyfinException catch (e) {
       log('[party] open: $e');
     }
+  }
+
+  /// Back into the party's video, where the group is.
+  void rejoin() {
+    final item = playing;
+    if (item == null || watching != null) return;
+    openPlayer?.call(item, at);
   }
 }
 

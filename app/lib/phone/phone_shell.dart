@@ -19,6 +19,7 @@ import '../features/social/social.dart';
 import 'phone_home.dart';
 import 'phone_library.dart';
 import 'phone_mini_player.dart';
+import 'phone_party_pod.dart';
 import 'phone_music.dart';
 import 'phone_ui.dart';
 
@@ -182,8 +183,15 @@ class _PhoneShellState extends State<PhoneShell> {
               bottom: (bottom > 0 ? bottom : 16) + phoneControl + 8,
               // Which music shows changes as it plays, pauses or moves.
               child: ListenableBuilder(
-                listenable: Listenable.merge([music, devices]),
+                listenable: Listenable.merge([music, devices, parties]),
                 builder: (_, _) {
+                  // In a watch party with the player closed: the party
+                  // holds this place (Figma M20b), Rejoin on it.
+                  if ((parties.current, parties.playing)
+                      case (final party?, final item?)
+                      when parties.watching == null) {
+                    return PhonePartyPod(party: party, item: item);
+                  }
                   final shown = _shown(music);
                   // The disc on other pages' pods shows the same.
                   if (phoneMiniMusic.value != shown) {
