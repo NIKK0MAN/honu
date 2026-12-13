@@ -144,16 +144,18 @@ class _PhoneArtistState extends State<PhoneArtist> {
               // The page's colour behind the clock and camera.
               SizedBox(height: top),
               LayoutBuilder(
-                builder: (context, box) => SizedBox.square(
-                  dimension: box.maxWidth,
-                  child: cover == null
-                      ? ProfileTone(name: artist.name)
-                      : HonuImage(
-                          url: _jf.imageUrl(cover, maxWidth: 1200),
-                          headers: _jf.headers,
-                          width: 1200,
-                          blurHash: artist.artBlurHash,
-                        ),
+                builder: (context, box) => PhoneArtTap(
+                  child: SizedBox.square(
+                    dimension: box.maxWidth,
+                    child: cover == null
+                        ? ProfileTone(name: artist.name)
+                        : HonuImage(
+                            url: _jf.imageUrl(cover, maxWidth: 1200),
+                            headers: _jf.headers,
+                            width: 1200,
+                            blurHash: artist.artBlurHash,
+                          ),
+                  ),
                 ),
               ),
               Padding(
@@ -251,7 +253,7 @@ class _PhoneArtistState extends State<PhoneArtist> {
                 ],
             ],
           ),
-          const PhoneBackButton(),
+          PhoneBackButton(tint: tint),
           Positioned(
             left: 24,
             right: 24,

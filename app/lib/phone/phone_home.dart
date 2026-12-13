@@ -12,6 +12,7 @@ import '../ui/layout.dart' show podSize;
 import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_friend.dart';
 import 'phone_details.dart';
 import 'phone_menu.dart';
 import 'phone_search.dart';
@@ -219,9 +220,7 @@ class _PhoneHomeState extends State<PhoneHome> {
                 builder: (_) => SettingsPage(jellyfin: _jf),
               ),
             ),
-            // shortcut: no profile page on the phone yet; add one with
-            // the phone's friends step.
-            onProfile: (_) {},
+            onProfile: (id) => openPhoneProfile(context, _jf, id),
             onOpen: (id) async {
               try {
                 final item = await _jf.item(id);

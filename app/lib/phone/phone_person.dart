@@ -74,20 +74,22 @@ class _PhonePersonState extends State<PhonePerson> {
             slivers: [
               SliverToBoxAdapter(
                 // As tall as a film's art, the face kept in view.
-                child: SizedBox(
-                  height: 420 + top,
-                  child: p.imageTag == null
-                      ? ProfileTone(name: p.name)
-                      : HonuImage(
-                          url: _jf.personImageUrl(
-                            p.id,
-                            p.imageTag!,
-                            maxWidth: 1200,
+                child: PhoneArtTap(
+                  child: SizedBox(
+                    height: 420 + top,
+                    child: p.imageTag == null
+                        ? ProfileTone(name: p.name)
+                        : HonuImage(
+                            url: _jf.personImageUrl(
+                              p.id,
+                              p.imageTag!,
+                              maxWidth: 1200,
+                            ),
+                            headers: _jf.headers,
+                            width: 1200,
+                            alignment: const Alignment(0, -0.6),
                           ),
-                          headers: _jf.headers,
-                          width: 1200,
-                          alignment: const Alignment(0, -0.6),
-                        ),
+                  ),
                 ),
               ),
               SliverPadding(

@@ -1,6 +1,6 @@
 // Movie and series details on a phone (Figma M03, M04): the art across the
-// top, then title, meta, who made it and the description. A series adds
-// season tabs and its episodes; then cast and More like this. The TV's pod
+// top, then title, meta, who made it and the description; below the pod,
+// friends, a series' season tabs and episodes, cast and More like this. The pod
 // floats at the bottom: Play in the circle, favourite and the line
 // ("2h 1m · 4K HDR", "S2 · E4 · 32 min") in the pill, tinted by the art.
 import 'dart:math' as math;
@@ -17,6 +17,7 @@ import '../ui/icons.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_friend.dart';
 import 'phone_books.dart';
 import '../core/downloads.dart';
 import 'phone_downloads.dart';
@@ -486,13 +487,13 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                   // Friends' heading just under the back button.
                   stop: _firstHeight == null || _firstHeight! > screen + 1
                       ? null
-                      : _firstHeight! - (top + 48),
+                      : _firstHeight,
                   parent: ScrollConfiguration.of(context)
                       .getScrollPhysics(context),
                 ),
                 padding: EdgeInsets.only(bottom: 140 + bottom),
                 children: [
-                  // The first screen: art, title, about and episodes;
+                  // The first screen: art, title and about (a film and a show alike);
                   // Friends and the rest start below the pod.
                   ConstrainedBox(
                     key: _first,
@@ -502,18 +503,18 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SizedBox(
-                          height:
-                              420 +
-                              top, // as tall as the Home hero, with a hard edge
-                          child: art == null
-                              ? ColoredBox(color: _tint ?? c.surfaceGlass)
-                              : HonuImage(
-                                  url: _jf.imageUrl(art, maxWidth: 1600),
-                                  headers: _jf.headers,
-                                  width: 1600,
-                                  blurHash: item.blurHash(art),
-                                ),
+                        PhoneArtTap(
+                          child: SizedBox(
+                            height: 420 + top, // as tall as the Home hero, with a hard edge
+                            child: art == null
+                                ? ColoredBox(color: _tint ?? c.surfaceGlass)
+                                : HonuImage(
+                                    url: _jf.imageUrl(art, maxWidth: 1600),
+                                    headers: _jf.headers,
+                                    width: 1600,
+                                    blurHash: item.blurHash(art),
+                                  ),
+                          ),
                         ),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
@@ -590,8 +591,45 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                             ],
                           ),
                         ),
+                      ],
+                    ),
+                  ),
+                  // The second screen: at least as tall as the phone
+                  // under the back button, so Friends can reach the top.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: screen - 140 - bottom,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Under the clock and back button at Friends' stop:
+                        // the page's ground, none of the first screen.
+                        SizedBox(height: top + 48),
+                        if (_reviews case final reviews?) ...[
+                          PhoneHeading(reviewsTitle(reviews)),
+                          // The desktop's cards, at a phone's size.
+                          FittedBox(
+                            fit: BoxFit.fitWidth,
+                            child: SizedBox(
+                              width:
+                                  MediaQuery.sizeOf(context).width /
+                                  SidePanel.phoneScale,
+                              child: ReviewCards(
+                                jellyfin: _jf,
+                                item: item,
+                                reviews: reviews,
+                                tint: _tint,
+                                inset: 24 / SidePanel.phoneScale,
+                                onChanged: _loadReviews,
+                                onFriend: (id) =>
+                                    openPhoneProfile(context, _jf, id),
+                              ),
+                            ),
+                          ),
+                        ],
                         if (item.isSeries && _seasons.isNotEmpty) ...[
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 28),
                           Row(
                             children: [
                               Flexible(
@@ -647,42 +685,10 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                                     ),
                             ),
                         ],
-                      ],
-                    ),
-                  ),
-                  // The second screen: at least as tall as the phone
-                  // under the back button, so Friends can reach the top.
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: screen - (top + 48) - 140 - bottom,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_reviews case final reviews?) ...[
-                          PhoneHeading(reviewsTitle(reviews)),
-                          // The desktop's cards, at a phone's size.
-                          FittedBox(
-                            fit: BoxFit.fitWidth,
-                            child: SizedBox(
-                              width:
-                                  MediaQuery.sizeOf(context).width /
-                                  SidePanel.phoneScale,
-                              child: ReviewCards(
-                                jellyfin: _jf,
-                                item: item,
-                                reviews: reviews,
-                                tint: _tint,
-                                inset: 24 / SidePanel.phoneScale,
-                                onChanged: _loadReviews,
-                              ),
-                            ),
-                          ),
-                        ],
                         if (cast.isNotEmpty) ...[
                           const PhoneHeading('Cast'),
                           SizedBox(
-                            height: 116,
+                            height: 160,
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
                               padding: const EdgeInsets.symmetric(
@@ -690,7 +696,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                               ),
                               itemCount: cast.length,
                               separatorBuilder: (_, _) =>
-                                  const SizedBox(width: 14),
+                                  const SizedBox(width: 12),
                               itemBuilder: (_, i) => GestureDetector(
                                 onTap: () =>
                                     openPhonePerson(context, _jf, cast[i]),
@@ -702,7 +708,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                         if (_similar.isNotEmpty) ...[
                           const PhoneHeading('More like this'),
                           SizedBox(
-                            height: 165,
+                            height: 222,
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
                               padding: const EdgeInsets.symmetric(
@@ -717,14 +723,10 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                                   onTap: () => openPhoneItem(context, _jf, s),
                                   onLongPress: () =>
                                       showPhoneHoldMenu(context, _jf, s),
-                                  child: SizedBox(
-                                    width: 110,
-                                    child: PhoneArt(
-                                      jellyfin: _jf,
-                                      item: s,
-                                      image: s.poster,
-                                      width: 110,
-                                    ),
+                                  child: PhonePoster(
+                                    jellyfin: _jf,
+                                    item: s,
+                                    under: s.years,
                                   ),
                                 );
                               },
@@ -736,7 +738,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                   ),
                 ],
               ),
-              const PhoneBackButton(),
+              PhoneBackButton(tint: _tint),
               if (_picking case final picked?)
                 Positioned(
                   left: 24,
@@ -1084,6 +1086,8 @@ class _EpisodeRow extends StatelessWidget {
 }
 
 /// A cast member: their photo in a circle, their name under it.
+/// Someone in the cast: their picture square, as wide as a poster, and
+/// their name under it.
 class _Person extends StatelessWidget {
   const _Person({required this.jellyfin, required this.person});
   final Jellyfin jellyfin;
@@ -1093,34 +1097,33 @@ class _Person extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return SizedBox(
-      width: 72,
+      width: 110,
       child: Column(
-        spacing: 6,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
         children: [
-          ClipOval(
-            child: SizedBox.square(
-              dimension: 72,
-              child: person.imageTag == null
-                  ? ColoredBox(color: c.surfaceGlass)
-                  : HonuImage(
-                      url: jellyfin.personImageUrl(
-                        person.id,
-                        person.imageTag!,
-                        maxWidth: 216,
-                      ),
-                      headers: jellyfin.headers,
-                      width: 216,
+          SizedBox.square(
+            dimension: 110,
+            child: person.imageTag == null
+                ? ColoredBox(color: c.surfaceGlass)
+                : HonuImage(
+                    url: jellyfin.personImageUrl(
+                      person.id,
+                      person.imageTag!,
+                      maxWidth: 330,
                     ),
-            ),
+                    headers: jellyfin.headers,
+                    width: 330,
+                    alignment: const Alignment(0, -0.6),
+                  ),
           ),
           Text(
             person.name,
             maxLines: 2,
-            textAlign: TextAlign.center,
             overflow: TextOverflow.ellipsis,
-            style: HonuPhoneText.label.copyWith(
-              letterSpacing: 0,
-              color: c.textSecondary,
+            style: HonuPhoneText.body.copyWith(
+              fontSize: 13,
+              color: c.textPrimary,
             ),
           ),
         ],
