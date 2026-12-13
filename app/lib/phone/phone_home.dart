@@ -37,7 +37,9 @@ class _PhoneHomeState extends State<PhoneHome> {
   List<MediaItem> _hero = [];
   int _heroIndex = 0;
   // The slide shown, kept with its title and dots when the hero rebuilds.
-  final _heroPage = PageController();
+  // Starts far along so it loops both ways: 6000 is a whole number of
+  // rounds for any slide count up to 6 (the hero's most).
+  final _heroPage = PageController(initialPage: 6000);
   List<_Row> _rows = [];
   bool _loaded = false;
 
@@ -243,26 +245,31 @@ class _PhoneHomeState extends State<PhoneHome> {
 
   Widget _heroView(HonuColors c) {
     final top = MediaQuery.paddingOf(context).top;
-    final item = _hero[_heroIndex];
+    final n = _hero.length;
+    final item = _hero[_heroIndex % n];
     return SizedBox(
       height: 420 + top,
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // Endless: past the last slide comes the first again, and back.
           PageView.builder(
-            itemCount: _hero.length,
+            itemCount: n > 1 ? null : 1,
             controller: _heroPage,
-            onPageChanged: (i) => setState(() => _heroIndex = i),
-            itemBuilder: (_, i) => GestureDetector(
-              onTap: () => openPhoneItem(context, _jf, _hero[i]),
-              onLongPress: () => showPhoneHoldMenu(context, _jf, _hero[i]),
-              child: HonuImage(
-                url: _jf.imageUrl(_hero[i].backdrop!, maxWidth: 1600),
-                headers: _jf.headers,
-                width: 1600,
-                blurHash: _hero[i].blurHash(_hero[i].backdrop),
-              ),
-            ),
+            onPageChanged: (i) => setState(() => _heroIndex = i % n),
+            itemBuilder: (_, i) {
+              final slide = _hero[i % n];
+              return GestureDetector(
+                onTap: () => openPhoneItem(context, _jf, slide),
+                onLongPress: () => showPhoneHoldMenu(context, _jf, slide),
+                child: HonuImage(
+                  url: _jf.imageUrl(slide.backdrop!, maxWidth: 1600),
+                  headers: _jf.headers,
+                  width: 1600,
+                  blurHash: slide.blurHash(slide.backdrop),
+                ),
+              );
+            },
           ),
           // Art fades into the ground at the bottom (two stops).
           IgnorePointer(
@@ -291,42 +298,26 @@ class _PhoneHomeState extends State<PhoneHome> {
           Positioned(
             left: 24,
             right: 24,
-            // Up into the art a little, off the fade's darkest part.
-            bottom: 36,
+            bottom: 12,
             child: IgnorePointer(
-              // The title (its logo) with the slide dots on the right,
-              // their bottoms level; no line under it.
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                spacing: 16,
+              // The title (its logo) centred, the slide dots under it.
+              child: Column(
+                spacing: 20,
                 children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.bottomLeft,
-                      child: switch (item.logo) {
-                        final logo? => Semantics(
-                          label: item.title,
-                          child: HonuLogo(
-                            key: ValueKey(item.id),
-                            url: _jf.imageUrl(logo, maxWidth: 900),
-                            headers: _jf.headers,
-                            width: 260,
-                            height: 96,
-                            fallback: Text(
-                              item.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: HonuPhoneText.title.copyWith(
-                                fontSize: 38,
-                                height: 1.05,
-                                color: c.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ),
-                        null => Text(
+                  switch (item.logo) {
+                    final logo? => Semantics(
+                      label: item.title,
+                      child: HonuLogo(
+                        key: ValueKey(item.id),
+                        url: _jf.imageUrl(logo, maxWidth: 900),
+                        headers: _jf.headers,
+                        width: 300,
+                        height: 112,
+                        alignment: Alignment.bottomCenter,
+                        fallback: Text(
                           item.title,
                           maxLines: 2,
+                          textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
                           style: HonuPhoneText.title.copyWith(
                             fontSize: 38,
@@ -334,20 +325,32 @@ class _PhoneHomeState extends State<PhoneHome> {
                             color: c.textPrimary,
                           ),
                         ),
-                      },
+                      ),
                     ),
-                  ),
-                  if (_hero.length > 1)
+                    null => Text(
+                      item.title,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: HonuPhoneText.title.copyWith(
+                        fontSize: 38,
+                        height: 1.05,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  },
+                  if (n > 1)
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       spacing: 6,
                       children: [
-                        for (var i = 0; i < _hero.length; i++)
+                        for (var i = 0; i < n; i++)
                           Container(
                             width: 6,
                             height: 6,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: i == _heroIndex
+                              color: i == _heroIndex % n
                                   ? c.textPrimary
                                   : c.textTertiary,
                             ),

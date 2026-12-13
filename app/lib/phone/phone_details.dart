@@ -257,7 +257,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
     final before = [
       for (final t in _source?.subtitles ?? <MediaTrack>[]) key(t),
     ];
-    if (!await findSubtitles(_inner, _jf, target)) return;
+    if (!await findSubtitles(_inner, _jf, target, phoneSheet: false)) return;
     for (var i = 0; i < 10 && mounted; i++) {
       try {
         final now = await _jf.playbackSource(target, version: _versionId);

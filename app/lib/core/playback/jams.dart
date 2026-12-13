@@ -105,7 +105,8 @@ class Jams extends ChangeNotifier {
     _dismissed.clear(); // another profile may sign in
     _declined.clear();
     _own = null;
-    notifyListeners();
+    // Detached as its page closes (pages torn down): heard just after.
+    scheduleMicrotask(notifyListeners);
   }
 
   /// Asks the server now (tests; after a change).

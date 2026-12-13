@@ -172,7 +172,8 @@ class Devices extends ChangeNotifier {
     _poll?.cancel();
     _jf = null;
     _all = const [];
-    notifyListeners();
+    // Detached as its page closes (pages torn down): heard just after.
+    scheduleMicrotask(notifyListeners);
   }
 
   Future<void> _refresh() async {
