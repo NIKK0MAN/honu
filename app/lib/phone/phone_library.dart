@@ -19,6 +19,17 @@ import 'phone_ui.dart';
 
 typedef _Page = ({List<MediaItem> items, int total});
 
+/// Books' views, as the desktop's pill: everything, or a shelf per author
+/// or series.
+enum _BookView {
+  all('All'),
+  author('By author'),
+  series('By series');
+
+  const _BookView(this.label);
+  final String label;
+}
+
 class PhoneLibraryPage extends StatefulWidget {
   const PhoneLibraryPage({
     super.key,
@@ -67,6 +78,61 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
 
   List<MediaItem> _items = [];
   int? _total;
+
+  _BookView _bookView = _BookView.all;
+
+  /// By author or series: the whole shelf, then grouped (book libraries
+  /// are small enough, as on the desktop).
+  List<MediaItem>? _everything;
+
+  void _showBooks(_BookView v) {
+    setState(() => _bookView = v);
+    if (v != _BookView.all) _loadEverything();
+  }
+
+  Future<void> _loadEverything() async {
+    final gen = _generation;
+    setState(() => _everything = null);
+    final all = <MediaItem>[];
+    try {
+      while (true) {
+        final page = await _fetch(all.length);
+        if (!mounted || gen != _generation) return;
+        all.addAll(page.items);
+        if (page.items.isEmpty || all.length >= page.total) break;
+      }
+    } on JellyfinException {
+      // Show what arrived.
+    }
+    if (mounted && gen == _generation) setState(() => _everything = all);
+  }
+
+  /// A shelf per author or series (books in none go last, together); a
+  /// series in its order.
+  List<(String, List<MediaItem>)> _shelves(List<MediaItem> books) {
+    final byAuthor = _bookView == _BookView.author;
+    final none = byAuthor ? 'Unknown author' : 'Not in a series';
+    final groups = <String, List<MediaItem>>{};
+    for (final b in books) {
+      final key = (byAuthor ? b.author : b.bookSeries?.name) ?? none;
+      (groups[key] ??= []).add(b);
+    }
+    if (!byAuthor) {
+      for (final g in groups.values) {
+        g.sort(
+          (a, b) =>
+              (a.bookSeries?.number ?? 0).compareTo(b.bookSeries?.number ?? 0),
+        );
+      }
+    }
+    final keys = groups.keys.toList()
+      ..sort((a, b) {
+        if ((a == none) != (b == none)) return a == none ? 1 : -1;
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      });
+    return [for (final k in keys) (k, groups[k]!)];
+  }
+
   bool _loading = false;
   bool _end = false;
   int _generation = 0; // ignores pages of an older choice
@@ -148,6 +214,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
       _end = false;
       _generation++;
     });
+    if (_bookView != _BookView.all) unawaited(_loadEverything());
     await _more();
   }
 
@@ -208,9 +275,57 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
     return null; // Figma M02: films show their title only
   }
 
+  /// A poster (2:3), its title and a line under it; opens its page.
+  Widget _tile(MediaItem item, double w) {
+    final c = context.colors;
+    final sub = _subtitle(item);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => openPhoneItem(context, _jf, item),
+      child: Column(
+        spacing: 2,
+        children: [
+          SizedBox(
+            width: w,
+            height: w * 1.5,
+            child: PhoneArt(
+              jellyfin: _jf,
+              item: item,
+              image: item.poster,
+              width: w,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            item.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: HonuPhoneText.body.copyWith(
+              fontSize: 13,
+              color: c.textPrimary,
+            ),
+          ),
+          if (sub != null)
+            Text(
+              sub,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: HonuPhoneText.label.copyWith(
+                letterSpacing: 0,
+                color: c.textTertiary,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final everything = _everything;
     final filtered = _choice != _none;
     final n = filtersOn(_choice);
     return SafeArea(
@@ -218,7 +333,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
             sliver: SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -242,6 +357,30 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                       ),
                     ),
                   ),
+                ],
+              ),
+            ),
+          ),
+          // Books' views, as the desktop's pill (and Music's).
+          if (_books)
+            SliverPadding(
+              padding: const EdgeInsets.only(top: 16),
+              sliver: SliverToBoxAdapter(
+                child: PhoneTabsPill(
+                  tabs: [for (final v in _BookView.values) (v.name, v.label)],
+                  chosen: _bookView.name,
+                  onChoose: (id) => _showBooks(
+                    _BookView.values.firstWhere((v) => v.name == id),
+                  ),
+                ),
+              ),
+            ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Align(
                     alignment: Alignment.centerLeft,
                     child: PhoneChip(
@@ -283,77 +422,64 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                 ),
               ),
             ),
-          SliverPadding(
-            // Room at the bottom for the tab bar.
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 200),
-            sliver: SliverLayoutBuilder(
-              builder: (context, box) {
-                const gap = 12.0;
-                final w = (box.crossAxisExtent - 2 * gap) / 3;
-                return SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: gap,
-                    mainAxisSpacing: 20,
-                    // Poster (2:3) plus one or two lines under it.
-                    mainAxisExtent: w * 1.5 + (_books || _tv ? 52 : 32),
-                  ),
-                  itemCount: _items.length,
-                  itemBuilder: (context, i) {
-                    // Load the next page a few rows before the end.
-                    if (i >= _items.length - 9) {
-                      WidgetsBinding.instance.addPostFrameCallback(
-                        (_) => _more(),
-                      );
-                    }
-                    final item = _items[i];
-                    final sub = _subtitle(item);
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => openPhoneItem(context, _jf, item),
-                      child: Column(
-                        spacing: 2,
-                        children: [
-                          SizedBox(
-                            width: w,
-                            height: w * 1.5,
-                            child: PhoneArt(
-                              jellyfin: _jf,
-                              item: item,
-                              image: item.poster,
-                              width: w,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            item.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: HonuPhoneText.body.copyWith(
-                              fontSize: 13,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                          if (sub != null)
-                            Text(
-                              sub,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: HonuPhoneText.label.copyWith(
-                                letterSpacing: 0,
-                                color: c.textTertiary,
-                              ),
-                            ),
-                        ],
+          if (_books && _bookView != _BookView.all)
+            // A shelf per author or series, as the desktop's.
+            for (final (name, books)
+                in everything == null
+                    ? const <(String, List<MediaItem>)>[]
+                    : _shelves(everything))
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PhoneHeading(name),
+                    SizedBox(
+                      height: 104 * 1.5 + 52,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        itemCount: books.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (_, i) =>
+                            SizedBox(width: 104, child: _tile(books[i], 104)),
                       ),
-                    );
-                  },
-                );
-              },
+                    ),
+                  ],
+                ),
+              )
+          else
+            SliverPadding(
+              // Room at the bottom for the tab bar.
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 200),
+              sliver: SliverLayoutBuilder(
+                builder: (context, box) {
+                  const gap = 12.0;
+                  final w = (box.crossAxisExtent - 2 * gap) / 3;
+                  return SliverGrid.builder(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      crossAxisSpacing: gap,
+                      mainAxisSpacing: 20,
+                      // Poster (2:3) plus one or two lines under it.
+                      mainAxisExtent: w * 1.5 + (_books || _tv ? 52 : 32),
+                    ),
+                    itemCount: _items.length,
+                    itemBuilder: (context, i) {
+                      // Load the next page a few rows before the end.
+                      if (i >= _items.length - 9) {
+                        WidgetsBinding.instance.addPostFrameCallback(
+                          (_) => _more(),
+                        );
+                      }
+                      return _tile(_items[i], w);
+                    },
+                  );
+                },
+              ),
             ),
-          ),
+          // Room at the bottom for the tab bar, under the shelves.
+          if (_books && _bookView != _BookView.all)
+            const SliverToBoxAdapter(child: SizedBox(height: 200)),
         ],
       ),
     );
