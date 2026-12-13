@@ -51,8 +51,17 @@ Widget onSurface(SheetSurface surface, Widget child) =>
 /// panels beside the art (Figma C01). [covered]: its own panel is open
 /// already, so the page colour is in place and only the content fades in.
 class PanelHost extends InheritedWidget {
-  const PanelHost({super.key, required this.covered, required super.child});
+  const PanelHost({
+    super.key,
+    required this.covered,
+    required super.child,
+    this.top,
+  });
   final bool covered;
+
+  /// On a phone: where the art ends, the panel rising from the bottom up to
+  /// it (null: beside the art, as on the TV and desktop).
+  final double? top;
 
   static PanelHost? of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<PanelHost>();
@@ -109,6 +118,7 @@ Future<T?> showHonuSheet<T>(
             child: SidePanel(
               animation: anim,
               slide: !host.covered,
+              top: host.top,
               onDismiss: () => Navigator.of(context).maybePop(),
               child: child,
             ),
@@ -314,7 +324,15 @@ class SidePanel extends StatelessWidget {
     required this.onDismiss,
     this.slide = true,
     this.scroll = true,
+    this.top,
   });
+
+  /// On a phone: up from the bottom to here (the art's edge), its content
+  /// drawn at [phoneScale] of the TV's size.
+  final double? top;
+
+  /// The TV canvas's type at a phone's size (a 44 heading reads as 29).
+  static const phoneScale = 0.65;
 
   /// 0 → 1 as it opens.
   final Animation<double> animation;
@@ -339,6 +357,7 @@ class SidePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (top case final top?) return _phone(context, top);
     final c = context.colors;
     final left = artSide(context);
     // Closing, it always slides away.
@@ -396,6 +415,102 @@ class SidePanel extends StatelessWidget {
                         ? KeyboardHost(padding: padding(context), child: child)
                         : Padding(padding: padding(context), child: child),
                   ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+extension on SidePanel {
+  /// The phone's panel: the page's ground from [top] down, sliding up (or
+  /// there already over a panel underneath: only the content fades); the
+  /// TV's content scaled to a phone, its rows to the margins.
+  Widget _phone(BuildContext context, double top) {
+    final c = context.colors;
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final ground = CurvedAnimation(
+      parent: animation,
+      curve: slide
+          ? const Interval(0, 0.6, curve: Curves.easeOutCubic)
+          : const Threshold(0),
+      reverseCurve: Curves.easeInCubic,
+    );
+    final content = CurvedAnimation(
+      parent: animation,
+      curve: Interval(slide ? 0.6 : 0, 1, curve: Curves.easeOut),
+    );
+    const k = SidePanel.phoneScale;
+    return Stack(
+      children: [
+        // The art stays; a tap on it closes the panel.
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: top,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onDismiss,
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: top,
+          bottom: 0,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0, 1),
+              end: Offset.zero,
+            ).animate(ground),
+            child: ColoredBox(
+              color: c.ground,
+              child: FadeTransition(
+                opacity: content,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    // Laid out on a canvas 1/k as big, then scaled down.
+                    final w = box.maxWidth / k, h = box.maxHeight / k;
+                    final pad = EdgeInsets.fromLTRB(
+                      24 / k,
+                      28 / k,
+                      24 / k,
+                      (16 + bottom) / k,
+                    );
+                    return ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: w,
+                        maxWidth: w,
+                        minHeight: h,
+                        maxHeight: h,
+                        child: Transform.scale(
+                          scale: k,
+                          alignment: Alignment.topLeft,
+                          child: MediaQuery.removePadding(
+                            context: context,
+                            removeBottom: true,
+                            // A picker opened from here (Find subtitles'
+                            // language) opens as a panel over this one.
+                            child: PanelHost(
+                              covered: true,
+                              top: top,
+                              child: _Surface(
+                                SheetSurface.panel,
+                                child: scroll
+                                    ? KeyboardHost(padding: pad, child: child)
+                                    : Padding(padding: pad, child: child),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),

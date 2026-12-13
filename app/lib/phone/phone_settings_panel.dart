@@ -38,118 +38,107 @@ class PhoneSettingsPanel extends StatelessWidget {
     final bottom = MediaQuery.paddingOf(context).bottom;
     // A choice (one row checked, none leading on): every row gets a radio.
     final choice = rows.any((r) => r.checked);
-    return DecoratedBox(
-      // The page's own ground (the art's colour), as the desktop's panel.
-      decoration: BoxDecoration(
-        color: c.ground,
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x40000000),
-            offset: Offset(0, -6),
-            blurRadius: 24,
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // The pill and heading take a pull down to close.
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragEnd: (e) {
-              if ((e.primaryVelocity ?? 0) > 200) onClose();
-            },
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: c.textTertiary,
-                        borderRadius: BorderRadius.circular(2.5),
-                      ),
+    // On the page's ground (the art's colour), which the page lays under
+    // it, so a level changing fades only the rows, never the page behind.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // The pill and heading take a pull down to close.
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onVerticalDragEnd: (e) {
+            if ((e.primaryVelocity ?? 0) > 200) onClose();
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: c.textTertiary,
+                      borderRadius: BorderRadius.circular(2.5),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  // The desktop's heading: "‹ RAN", back a level.
-                  Semantics(
-                    button: true,
-                    label: 'Back',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onBack,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          spacing: 6,
-                          children: [
-                            Transform.translate(
-                              // The stroke, not its box, at the margin.
-                              offset: const Offset(-4, 0),
-                              child: HonuIcon(
-                                HonuIcons.back,
-                                size: 16,
+                ),
+                const SizedBox(height: 14),
+                // The desktop's heading: "‹ RAN", back a level.
+                Semantics(
+                  button: true,
+                  label: 'Back',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onBack,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        spacing: 6,
+                        children: [
+                          Transform.translate(
+                            // The stroke, not its box, at the margin.
+                            offset: const Offset(-4, 0),
+                            child: HonuIcon(
+                              HonuIcons.back,
+                              size: 16,
+                              color: c.textTertiary,
+                            ),
+                          ),
+                          Flexible(
+                            child: Text(
+                              HonuText.label(eyebrow),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: HonuPhoneText.label.copyWith(
                                 color: c.textTertiary,
                               ),
                             ),
-                            Flexible(
-                              child: Text(
-                                HonuText.label(eyebrow),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: HonuPhoneText.label.copyWith(
-                                  color: c.textTertiary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: HonuPhoneText.title.copyWith(
-                      fontSize: 28,
-                      color: c.textPrimary,
-                    ),
+                ),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: HonuPhoneText.title.copyWith(
+                    fontSize: 28,
+                    color: c.textPrimary,
                   ),
-                ],
-              ),
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(24, 4, 24, 16 + bottom),
-              children: [
-                for (final r in rows) ...[
-                  if (r.heading case final heading?) PhoneMenuSection(heading),
-                  PhoneMenuRow(
-                    label: r.label,
-                    value: r.value.isEmpty ? null : r.value,
-                    onTap: r.onSelect,
-                    trailing: r.more
-                        ? HonuIcon(
-                            HonuIcons.chev,
-                            size: 16,
-                            color: c.textTertiary,
-                          )
-                        : choice
-                        ? PhoneRadio(r.checked)
-                        : null,
-                  ),
-                ],
+                ),
               ],
             ),
           ),
-        ],
-      ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(24, 4, 24, 16 + bottom),
+            children: [
+              for (final r in rows) ...[
+                if (r.heading case final heading?) PhoneMenuSection(heading),
+                PhoneMenuRow(
+                  label: r.label,
+                  value: r.value.isEmpty ? null : r.value,
+                  onTap: r.onSelect,
+                  trailing: r.more
+                      ? HonuIcon(
+                          HonuIcons.chev,
+                          size: 16,
+                          color: c.textTertiary,
+                        )
+                      : choice
+                      ? PhoneRadio(r.checked)
+                      : null,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
