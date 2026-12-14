@@ -1,5 +1,4 @@
-// Music without a video surface (every desktop, the TV box and the iPhone,
-// where a locked phone stalled the cover's texture and the sound stuttered). fvp's video player
+// Music without a video surface (every desktop and the TV box). fvp's video player
 // gives every song with embedded cover art a GPU texture (the picture
 // counts as a video track). Moving music between devices made and dropped
 // them quickly, and on the box text and pictures turned to noise. This
@@ -7,7 +6,6 @@
 // asks for a texture. It stands in for the video player's controller, so
 // MusicPlayer uses it unchanged.
 import 'dart:async';
-import 'dart:io';
 
 import 'package:fvp/mdk.dart' as mdk;
 import 'package:video_player/video_player.dart';
@@ -31,9 +29,6 @@ class SoundOnlyController extends VideoPlayerController {
       ..activeSubtitleTracks = []
       ..setProperty('avio.reconnect', '1')
       ..setProperty('avio.reconnect_delay_max', '7');
-    // A locked iPhone reads and decodes in slower bursts: 30 s read ahead
-    // (not mdk's 4) so the sound doesn't run dry and stutter.
-    if (Platform.isIOS) _player.setBufferRange(min: 1000, max: 30000);
     if (httpHeaders.isNotEmpty) {
       _player.setProperty(
         'avio.headers',

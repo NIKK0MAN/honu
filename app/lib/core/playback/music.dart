@@ -2,6 +2,7 @@
 // playing while you browse. Screens listen to it; the album page, Now
 // Playing and (next step) the mini player all show the same state.
 import 'keep_awake.dart';
+import 'native_song.dart';
 import 'sound_only.dart';
 import 'volume.dart';
 
@@ -455,12 +456,23 @@ class MusicPlayer extends ChangeNotifier {
 /// Linux (the TV box); off in tests, which fake the video player.
 bool soundOnlyMusic = false;
 
-/// A song's player: sound only when [soundOnlyMusic], else the video
+/// Songs play through Apple's own player (the iPhone); off in tests.
+bool nativeMusic = false;
+
+/// A song's player: Apple's when [nativeMusic] (a downloaded file only if
+/// Apple opens its kind), sound only when [soundOnlyMusic], else the video
 /// player's own.
 VideoPlayerController _song(
   Uri uri, {
   Map<String, String> httpHeaders = const {},
-}) => soundOnlyMusic
+}) =>
+    nativeMusic &&
+        (!uri.isScheme('file') ||
+            nativeSongFiles.contains(
+              uri.pathSegments.last.split('.').last.toLowerCase(),
+            ))
+    ? NativeSongController(uri, httpHeaders: httpHeaders)
+    : soundOnlyMusic
     ? SoundOnlyController(uri, httpHeaders: httpHeaders)
     : uri.isScheme('file')
     ? VideoPlayerController.file(
@@ -478,8 +490,9 @@ VideoPlayerController _song(
 final _background = VideoPlayerOptions(allowBackgroundPlayback: true);
 
 /// A song's saved copy on this device, else the server's file.
-Uri _songUri(Jellyfin jf, MediaItem track) =>
-    switch (downloads.fileOf(track.id)) {
-      final f? => Uri.file(f.path),
-      null => Uri.parse(jf.audioUrl(track)),
-    };
+Uri _songUri(Jellyfin jf, MediaItem track) => switch (downloads.fileOf(
+  track.id,
+)) {
+  final f? => Uri.file(f.path),
+  null => Uri.parse(nativeMusic ? jf.appleAudioUrl(track) : jf.audioUrl(track)),
+};

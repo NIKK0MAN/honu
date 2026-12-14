@@ -41,7 +41,11 @@ import UIKit
       }
     }
     listenToRemoteCommands()
+
+    songs = Songs(messenger: registrar.messenger())
   }
+
+  private var songs: Songs?
 
   /// The song the lock screen and Control Centre show, or none.
   private func nowPlaying(_ song: [String: Any]?) {
@@ -93,5 +97,96 @@ import UIKit
       }
       return send("seek", ["position": Int(e.positionTime * 1000)])
     }
+  }
+}
+
+/// Songs on the iPhone, through Apple's own player (lib/core/playback/
+/// native_song.dart): mdk's sound reached iOS late with the phone locked
+/// and glitched; AVPlayer is made for playing on in the background. One
+/// player per song, so the next can open while this one plays.
+class Songs {
+  private let channel: FlutterMethodChannel
+  private var players: [Int: AVPlayer] = [:]
+  private var watching: [Int: [NSObjectProtocol]] = [:]
+  private var status: [Int: NSKeyValueObservation] = [:]
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "honu/song", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result)
+    }
+  }
+
+  private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+    let id = args["id"] as? Int ?? -1
+    let player = players[id]
+    switch call.method {
+    case "open":
+      open(id, args, result)
+    case "play":
+      player?.play()
+      result(nil)
+    case "pause":
+      player?.pause()
+      result(nil)
+    case "seek":
+      let at = CMTime(value: CMTimeValue(args["ms"] as? Int ?? 0), timescale: 1000)
+      guard let player = player else { return result(nil) }
+      player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero) { _ in result(nil) }
+    case "volume":
+      player?.volume = Float(args["volume"] as? Double ?? 1)
+      result(nil)
+    case "position":
+      let t = player?.currentTime().seconds ?? 0
+      result(t.isFinite ? Int(t * 1000) : 0)
+    case "close":
+      close(id)
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// Opens a song; answers its length in ms once it can play, or an error.
+  private func open(_ id: Int, _ args: [String: Any], _ result: @escaping FlutterResult) {
+    guard let link = args["url"] as? String, let url = URL(string: link) else {
+      return result(FlutterError(code: "url", message: "Bad address", details: nil))
+    }
+    let headers = args["headers"] as? [String: String] ?? [:]
+    let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+    let item = AVPlayerItem(asset: asset)
+    let player = AVPlayer(playerItem: item)
+    players[id] = player
+    var answered = false
+    status[id] = item.observe(\.status, options: [.initial, .new]) { item, _ in
+      DispatchQueue.main.async {
+        guard !answered, item.status != .unknown else { return }
+        answered = true
+        if item.status == .failed {
+          result(FlutterError(
+            code: "open", message: item.error?.localizedDescription ?? "Can't open", details: nil))
+          return
+        }
+        let d = item.duration.seconds
+        result(d.isFinite ? Int(d * 1000) : 0)
+      }
+    }
+    // Over (or broken off mid-song): Honu moves on.
+    let center = NotificationCenter.default
+    watching[id] = [
+      AVPlayerItem.didPlayToEndTimeNotification,
+      AVPlayerItem.failedToPlayToEndTimeNotification,
+    ].map { name in
+      center.addObserver(forName: name, object: item, queue: .main) { [weak self] _ in
+        self?.channel.invokeMethod("ended", arguments: id)
+      }
+    }
+  }
+
+  private func close(_ id: Int) {
+    players.removeValue(forKey: id)?.pause()
+    status.removeValue(forKey: id)?.invalidate()
+    watching.removeValue(forKey: id)?.forEach(NotificationCenter.default.removeObserver)
   }
 }
