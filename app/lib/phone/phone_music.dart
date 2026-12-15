@@ -5,6 +5,7 @@
 // songs with the Sort chip, as the libraries have it.
 import 'package:material_ui/material_ui.dart';
 
+import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
 import '../features/library/explore_page.dart';
@@ -23,6 +24,7 @@ import 'phone_song_menu.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_shell.dart'
     show PhoneExploreButton, PhoneFilterButton, PhoneSectionTop;
+import 'phone_downloads.dart' show PhoneOffline;
 import 'phone_ui.dart';
 
 enum _View {
@@ -61,6 +63,9 @@ class _PhoneMusicState extends State<PhoneMusic> {
   List<MediaItem> _items = [];
   int? _total;
   bool _loading = false, _end = true;
+
+  /// The server couldn't be reached (the shelves or the last page).
+  bool _offline = false;
   int _generation = 0;
 
   // Each list keeps its own sort and filters while you switch views.
@@ -88,6 +93,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
   }
 
   Future<void> _load() async {
+    if (_offline) setState(() => _offline = false);
     try {
       final r = await Future.wait([
         _jf.recentlyPlayedAlbums(),
@@ -104,8 +110,13 @@ class _PhoneMusicState extends State<PhoneMusic> {
           ('Something different', r[3]),
         ].where((row) => row.$2.isNotEmpty).toList(),
       );
-    } on JellyfinException {
-      if (mounted) setState(() => _rows = const []);
+    } on JellyfinException catch (e) {
+      if (mounted) {
+        setState(() {
+          _rows = const [];
+          _offline = PhoneOffline.means(e);
+        });
+      }
     }
   }
 
@@ -116,6 +127,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
       _total = null;
       _loading = false;
       _end = view == _View.forYou;
+      _offline = false;
       _generation++;
     });
     _more();
@@ -127,7 +139,24 @@ class _PhoneMusicState extends State<PhoneMusic> {
     final gen = _generation;
     try {
       final ({List<MediaItem> items, int total}) page;
-      if (_view.kind case final kind?) {
+      if (_view.kind case final kind?
+          when _choice(kind).only.contains('Downloaded')) {
+        // Saved songs on this phone, as albums, artists or themselves,
+        // newest first, in one page.
+        final ids = <String>{
+          for (final d in downloads.all)
+            if (d.done && d.item.isTrack)
+              ?switch (kind) {
+                MusicKind.albums => d.item.albumId,
+                MusicKind.artists => d.item.artistRef?.id,
+                MusicKind.songs => d.item.id,
+              },
+        };
+        final all = _items.isNotEmpty
+            ? const <MediaItem>[]
+            : await _jf.itemsById(ids.toList());
+        page = (items: all, total: _items.length + all.length);
+      } else if (_view.kind case final kind?) {
         final c = _choice(kind);
         page = await _jf.musicItems(widget.library.id, kind, (
           sort: c.sort,
@@ -145,11 +174,12 @@ class _PhoneMusicState extends State<PhoneMusic> {
         _total = page.total;
         _end = page.items.isEmpty || _items.length >= page.total;
       });
-    } on JellyfinException {
+    } on JellyfinException catch (e) {
       if (mounted && gen == _generation) {
         setState(() {
           _total ??= 0;
           _end = true;
+          _offline = PhoneOffline.means(e);
         });
       }
     } finally {
@@ -167,17 +197,17 @@ class _PhoneMusicState extends State<PhoneMusic> {
     if (!mounted) return;
     await showPhoneSortSheet<MusicSort>(
       context,
-      eyebrow: _view.label,
+      eyebrow: _view.kind == null ? _View.albums.label : _view.label,
       sorts: {for (final s in MusicSort.forKind(kind)) s: s.label},
       choice: _choice(kind),
       reset: (sort: MusicSort.name, only: const {}, genre: null, decade: null),
-      toggles: const ['Favourites'],
+      toggles: const ['Favourites', 'Downloaded'],
       genres: genres,
       decades: kind == MusicKind.artists ? const [] : decades,
       onChanged: (c) {
         _choices[kind] = c;
         _settings?.setSortFor(_sortKey(kind), c.sort.name);
-        _show(_view);
+        _show(_view.kind == kind ? _view : _View.albums);
       },
     );
   }
@@ -259,11 +289,13 @@ class _PhoneMusicState extends State<PhoneMusic> {
                       // the libraries have them.
                       child: PhoneSectionTop(
                         tools: [
-                          if (kind != null)
-                            PhoneFilterButton(
-                              on: filtersOn(_choice(kind)),
-                              onPressed: () => _openSort(kind),
-                            ),
+                          // On For you and Playlists it filters albums
+                          // (and shows them once chosen).
+                          PhoneFilterButton(
+                            on: filtersOn(_choice(kind ?? MusicKind.albums)),
+                            onPressed: () =>
+                                _openSort(kind ?? MusicKind.albums),
+                          ),
                           PhoneExploreButton(onPressed: _explore),
                         ],
                         child: Row(
@@ -310,15 +342,22 @@ class _PhoneMusicState extends State<PhoneMusic> {
     );
   }
 
-  Widget _empty(HonuColors c, String text) => SliverToBoxAdapter(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Text(
-        text,
-        style: HonuPhoneText.body.copyWith(color: c.textSecondary),
-      ),
-    ),
-  );
+  Widget _empty(HonuColors c, String text) => _offline
+      ? SliverToBoxAdapter(
+          child: PhoneOffline(
+            jellyfin: _jf,
+            onRetry: () => _view == _View.forYou ? _load() : _show(_view),
+          ),
+        )
+      : SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              text,
+              style: HonuPhoneText.body.copyWith(color: c.textSecondary),
+            ),
+          ),
+        );
 
   List<Widget> _forYou(HonuColors c) {
     final rows = _rows;

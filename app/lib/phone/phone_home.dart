@@ -9,6 +9,7 @@ import '../ui/logo.dart';
 import '../ui/nav.dart' show HonuAvatar, HonuAvatarStack;
 import '../ui/user_face.dart';
 
+import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../ui/blurhash.dart';
 import '../ui/layout.dart' show podSize;
@@ -119,6 +120,8 @@ class _PhoneHomeState extends State<PhoneHome> {
         // No Honu Social: no row.
       }
       if (!mounted) return;
+      // The server answers: downloads cut off carry on.
+      downloads.resume(_jf);
       // Next up without what's already in Continue watching.
       final resumed = {for (final i in r[1]) i.seriesId ?? i.id};
       setState(() {
@@ -156,19 +159,15 @@ class _PhoneHomeState extends State<PhoneHome> {
     final c = context.colors;
     if (_failed) {
       return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 16,
-            children: [
-              Text(
-                'Can’t reach the server.',
-                style: HonuPhoneText.body.copyWith(color: c.textSecondary),
-              ),
-              PhoneButton(label: 'Try again', onPressed: _load),
-            ],
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+              child: _search(),
+            ),
+            PhoneOffline(jellyfin: _jf, onRetry: _load),
+          ],
         ),
       );
     }

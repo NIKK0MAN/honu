@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
 import '../features/onboarding/services.dart';
@@ -19,6 +20,7 @@ import 'phone_menu.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_shell.dart'
     show PhoneExploreButton, PhoneFilterButton, PhoneSectionTop;
+import 'phone_downloads.dart' show PhoneOffline;
 import 'phone_ui.dart';
 
 typedef _Page = ({List<MediaItem> items, int total});
@@ -138,6 +140,9 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
   }
 
   bool _loading = false;
+
+  /// The last page couldn't reach the server.
+  bool _offline = false;
   bool _end = false;
   int _generation = 0; // ignores pages of an older choice
 
@@ -176,8 +181,31 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
     _more();
   }
 
+  /// Downloaded: what's saved on this phone of this library's kind,
+  /// newest first (TV: the series of saved episodes), all in one page.
+  Future<_Page> _downloaded(int start) async {
+    if (start > 0) return (items: const <MediaItem>[], total: 0);
+    final ids = <String>{
+      for (final d in downloads.all)
+        if (d.done)
+          if (_books
+              ? d.item.isBook
+              : _tv
+              ? d.item.seriesId != null
+              : (!d.item.isBook && !d.item.isTrack && d.item.seriesId == null))
+            _tv ? d.item.seriesId! : d.item.id,
+    };
+    final q = _search?.trim().toLowerCase() ?? '';
+    final items = [
+      for (final i in await _jf.itemsById(ids.toList()))
+        if (q.isEmpty || i.title.toLowerCase().contains(q)) i,
+    ];
+    return (items: items, total: items.length);
+  }
+
   Future<_Page> _fetch(int start) {
     final c = _choice;
+    if (c.only.contains('Downloaded')) return _downloaded(start);
     if (c.sort case final BookSort sort) {
       return _jf.books(
         widget.library.id,
@@ -252,6 +280,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
       _total = null;
       _loading = false;
       _end = false;
+      _offline = false;
       _generation++;
     });
     if (_bookView != _BookView.all) unawaited(_loadEverything());
@@ -271,11 +300,12 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
         // An empty page ends it too, so it never keeps asking.
         _end = page.items.isEmpty || _items.length >= page.total;
       });
-    } on JellyfinException {
+    } on JellyfinException catch (e) {
       if (mounted && gen == _generation) {
         setState(() {
           _total ??= 0;
           _end = true;
+          _offline = PhoneOffline.means(e);
         });
       }
     } finally {
@@ -298,8 +328,8 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
       choice: _choice,
       reset: _none,
       toggles: _books
-          ? const ['Favourites']
-          : const ['Unwatched', 'Favourites'],
+          ? const ['Favourites', 'Downloaded']
+          : const ['Unwatched', 'Favourites', 'Downloaded'],
       genres: genres,
       decades: _books ? const [] : decades,
       onChanged: _set,
@@ -437,7 +467,11 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
               ),
             ),
           const SliverToBoxAdapter(child: SizedBox(height: 20)),
-          if (_total == 0)
+          if (_total == 0 && _offline)
+            SliverToBoxAdapter(
+              child: PhoneOffline(jellyfin: _jf, onRetry: _reload),
+            )
+          else if (_total == 0)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),

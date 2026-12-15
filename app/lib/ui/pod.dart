@@ -632,6 +632,7 @@ class PodButton extends StatelessWidget {
     required this.onPressed,
     this.selected = false,
     this.focusNode,
+    this.face,
   });
 
   final HonuIcons icon;
@@ -641,6 +642,9 @@ class PodButton extends StatelessWidget {
 
   /// On (a favourite): the icon turns sage.
   final bool selected;
+
+  /// Drawn in place of the icon when not focused (a download's ring).
+  final Widget? face;
 
   @override
   Widget build(BuildContext context) => _RoundButton(
@@ -652,6 +656,7 @@ class PodButton extends StatelessWidget {
     false,
     selected: selected,
     focusNode: focusNode,
+    face: face,
   );
 }
 
@@ -833,10 +838,12 @@ class _RoundButton extends StatelessWidget {
     this.autofocus, {
     this.selected = false,
     this.focusNode,
+    this.face,
   });
 
   final bool selected;
   final FocusNode? focusNode;
+  final Widget? face;
 
   final double diameter;
   final double iconSize;
@@ -859,17 +866,19 @@ class _RoundButton extends StatelessWidget {
           dimension: diameter,
           // A favourite's heart is filled, so it shows focused too.
           child: Center(
-            child: HonuIcon(
-              selected && icon == HonuIcons.heart
-                  ? HonuIcons.heartFilled
-                  : icon,
-              size: iconSize,
-              color: focused
-                  ? c.focusOn
-                  : selected
-                  ? c.accentSage
-                  : c.textPrimary,
-            ),
+            child: face != null && !focused
+                ? SizedBox.square(dimension: iconSize, child: face)
+                : HonuIcon(
+                    selected && icon == HonuIcons.heart
+                        ? HonuIcons.heartFilled
+                        : icon,
+                    size: iconSize,
+                    color: focused
+                        ? c.focusOn
+                        : selected
+                        ? c.accentSage
+                        : c.textPrimary,
+                  ),
           ),
         ),
       ),

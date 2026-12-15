@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:html/parser.dart' as html;
 
 /// This build's version (Settings › About), from the release tag: release
@@ -764,7 +765,27 @@ class Jellyfin {
   String? token;
   String? userId;
 
-  final _http = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+  /// False once a request finds no network (airplane mode, the server's
+  /// machine off); true again at the next answer. The phone's sections
+  /// show the offline message while it's false.
+  final reachable = ValueNotifier<bool>(true);
+
+  /// When the server last answered (the phone checks in when it's quiet).
+  DateTime lastAnswer = DateTime.now();
+
+  HttpClient _http = _client();
+  static HttpClient _client() =>
+      HttpClient()..connectionTimeout = const Duration(seconds: 6);
+
+  /// The network went away (airplane mode): kept connections are dead, so
+  /// the next request (a try again) opens new ones instead of waiting on
+  /// those.
+  Never _unreachable(String detail, {bool sure = true}) {
+    _http.close(force: true);
+    _http = _client();
+    if (sure) reachable.value = false;
+    throw JellyfinException(JellyfinError.unreachable, detail);
+  }
 
   Map<String, String> get headers => {
     'Authorization': authHeader(deviceId: deviceId, token: token),
@@ -795,12 +816,15 @@ class Jellyfin {
       res = await req.close().timeout(timeout);
       text = await res.transform(utf8.decoder).join();
     } on SocketException catch (e) {
-      throw JellyfinException(JellyfinError.unreachable, e.message);
+      _unreachable(e.message);
     } on TimeoutException {
-      throw JellyfinException(JellyfinError.unreachable, 'timed out');
+      // Maybe just a slow answer: the phone's check-in decides.
+      _unreachable('timed out', sure: false);
     } on HandshakeException catch (e) {
-      throw JellyfinException(JellyfinError.unreachable, e.message);
+      _unreachable(e.message);
     }
+    lastAnswer = DateTime.now();
+    reachable.value = true;
     if (res.statusCode == 401 || res.statusCode == 403) {
       throw JellyfinException(JellyfinError.unauthorized);
     }

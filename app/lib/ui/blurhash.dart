@@ -8,6 +8,8 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/image_store.dart';
+
 import 'theme.dart';
 
 const _chars =
@@ -166,12 +168,17 @@ class HonuImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final blur = BlurHashBox(blurHash);
-    return Image.network(
-      url,
-      headers: headers,
+    return Image(
+      // On a phone, through its picture store (kept on disk, offline too).
+      image: ResizeImage.resizeIfNeeded(
+        width,
+        null,
+        ImageStore.used
+            ? StoredImage(url, headers)
+            : NetworkImage(url, headers: headers),
+      ),
       fit: fit,
       alignment: alignment,
-      cacheWidth: width,
       gaplessPlayback: true,
       frameBuilder: (context, child, frame, sync) => sync
           ? child

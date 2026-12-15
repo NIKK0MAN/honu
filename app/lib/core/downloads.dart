@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import 'home_dir.dart';
+import 'image_store.dart';
 import 'jellyfin/jellyfin_client.dart';
 import 'log.dart';
 
@@ -98,16 +99,50 @@ class Downloads extends ChangeNotifier {
       if (_all.containsKey(item.id)) continue;
       _all[item.id] = Download(item);
       _queue.add((jf, item.id));
+      // Its pictures too, so it shows offline (phones keep them).
+      if (ImageStore.used) {
+        for (final a in _art(item)) {
+          unawaited(imageStore.keep(_artUrl(jf, a), jf.headers));
+        }
+      }
     }
     _save();
     notifyListeners();
     _next();
   }
 
+  static List<(String, String, String)> _art(MediaItem i) =>
+      {?i.poster, ?i.cover, ?i.backdrop, ?i.wideImage}.toList();
+
+  /// Kept art is saved this wide (sharp anywhere on a phone).
+  static String _artUrl(Jellyfin jf, (String, String, String) a) =>
+      jf.imageUrl(a, maxWidth: 1200);
+
+  /// Starts again what didn't finish: cut off when the app closed, or by
+  /// the network going (called when the server answers again).
+  void resume(Jellyfin jf) {
+    _load();
+    for (final d in _all.values) {
+      final id = d.item.id;
+      if (d.done || id == _running || _queue.any((q) => q.$2 == id)) continue;
+      d.bytes = 0;
+      _queue.add((jf, id));
+    }
+    _next();
+  }
+
   /// Deletes a download, or stops one on its way.
   void remove(String id) {
     _load();
-    _all.remove(id);
+    final gone = _all.remove(id);
+    // Its pictures, unless another download shows them (an album's songs).
+    if (gone != null && ImageStore.used) {
+      final still = {for (final d in _all.values) ..._art(d.item)};
+      imageStore.forget([
+        for (final a in _art(gone.item))
+          if (!still.contains(a)) '/Items/${a.$1}/Images/${a.$2}?tag=${a.$3}',
+      ]);
+    }
     _queue.removeWhere((q) => q.$2 == id);
     if (_running == id) {
       _http?.close(force: true); // the transfer stops and cleans up
@@ -165,7 +200,9 @@ class Downloads extends ChangeNotifier {
       final sink = part.openWrite();
       var shown = DateTime.now();
       try {
-        await for (final chunk in res) {
+        // Nothing for 20 s (the network went): it fails, and starts again
+        // when the server answers, instead of sitting there.
+        await for (final chunk in res.timeout(const Duration(seconds: 20))) {
           sink.add(chunk);
           d.bytes += chunk.length;
           // A few updates a second: enough for the bar.
