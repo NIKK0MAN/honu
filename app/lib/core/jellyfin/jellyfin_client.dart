@@ -160,9 +160,10 @@ class MediaItem {
         : path.substring(dot + 1).toUpperCase();
   }
 
-  /// A song's (or album's) first artist, to open their page.
+  /// A song's (or album's) album artist, else its first artist, to open
+  /// their page: the one [artist] names.
   ({String id, String name})? get artistRef {
-    for (final key in ['ArtistItems', 'AlbumArtists']) {
+    for (final key in ['AlbumArtists', 'ArtistItems']) {
       final first = (raw[key] as List?)?.firstOrNull as Map?;
       if (first?['Id'] case final String id) {
         return (id: id, name: first!['Name'] as String? ?? '');

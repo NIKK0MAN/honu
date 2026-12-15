@@ -10,6 +10,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
@@ -845,6 +846,8 @@ class _ClickWheel extends StatefulWidget {
 class _ClickWheelState extends State<_ClickWheel> {
   double _turned = 0; // turns since the finger went down
   double? _last; // the finger's last angle
+  Offset _down = Offset.zero; // where the finger landed
+  bool _moved = false; // far enough to be a turn, not a tap
 
   Offset get _centre => Offset(widget.size / 2, widget.size / 2);
 
@@ -865,25 +868,42 @@ class _ClickWheelState extends State<_ClickWheel> {
       alignment: where,
       child: Padding(padding: EdgeInsets.all(s * 0.1), child: child),
     );
-    return GestureDetector(
-      onTapUp: (e) => _tap(e.localPosition),
-      onPanStart: (e) {
-        final d = e.localPosition - _centre;
-        _last = math.atan2(d.dy, d.dx);
-        _turned = 0;
+    // The wheel takes the finger the moment it lands, so the page's swipe
+    // back and Now Playing's swipe down never win a turn; it tells a tap
+    // (barely moved) from a turn itself.
+    return RawGestureDetector(
+      gestures: {
+        _EagerPan: GestureRecognizerFactoryWithHandlers<_EagerPan>(
+          _EagerPan.new,
+          (r) => r
+            ..onStart = (e) {
+              _down = e.localPosition;
+              _moved = false;
+              final d = e.localPosition - _centre;
+              _last = math.atan2(d.dy, d.dx);
+              _turned = 0;
+            }
+            ..onUpdate = (e) {
+              if (!_moved && (e.localPosition - _down).distance < 12) return;
+              _moved = true;
+              final d = e.localPosition - _centre;
+              final a = math.atan2(d.dy, d.dx);
+              var step = a - (_last ?? a);
+              // Across the ±π seam, the short way round.
+              if (step > math.pi) step -= 2 * math.pi;
+              if (step < -math.pi) step += 2 * math.pi;
+              _last = a;
+              _turned += step / (2 * math.pi);
+              widget.onScrub(_turned);
+            }
+            ..onEnd = (_) {
+              _moved ? widget.onScrubEnd() : _tap(_down);
+            }
+            ..onCancel = () {
+              if (_moved) widget.onScrubEnd();
+            },
+        ),
       },
-      onPanUpdate: (e) {
-        final d = e.localPosition - _centre;
-        final a = math.atan2(d.dy, d.dx);
-        var step = a - (_last ?? a);
-        // Across the ±π seam, the short way round.
-        if (step > math.pi) step -= 2 * math.pi;
-        if (step < -math.pi) step += 2 * math.pi;
-        _last = a;
-        _turned += step / (2 * math.pi);
-        widget.onScrub(_turned);
-      },
-      onPanEnd: (_) => widget.onScrubEnd(),
       child: SizedBox.square(
         dimension: s,
         child: Stack(
@@ -933,6 +953,17 @@ class _ClickWheelState extends State<_ClickWheel> {
         ),
       ),
     );
+  }
+}
+
+/// A pan that wins the moment the finger lands (see the wheel).
+class _EagerPan extends PanGestureRecognizer {
+  _EagerPan();
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
   }
 }
 
