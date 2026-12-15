@@ -661,7 +661,21 @@ class PhoneSearchBar extends StatefulWidget {
     this.onSubmitted,
     this.behind,
     this.growFrom = Alignment.centerRight,
+    this.closable = true,
+    this.autofocus = true,
+    this.leading = 14,
+    this.gap = 10,
   });
+
+  /// Open: the icon this far into the groove, the words [gap] after it
+  /// (the ☰ menu lines them up with its rows).
+  final double leading, gap;
+
+  /// Its ✕ (off where something else closes it, the ☰ menu).
+  final bool closable;
+
+  /// Open from the start, the keyboard comes up.
+  final bool autofocus;
 
   final TextEditingController controller;
   final bool open;
@@ -694,7 +708,7 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
   @override
   void initState() {
     super.initState();
-    if (widget.open) {
+    if (widget.open && widget.autofocus) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => mounted ? _focus.requestFocus() : null,
       );
@@ -774,7 +788,7 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                                 SizedBox(
                                   width: lerpDouble(
                                     (phoneControlFace - 20) / 2,
-                                    14,
+                                    widget.leading,
                                     t,
                                   ),
                                 ),
@@ -788,7 +802,7 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                                   ),
                                 ),
                                 if (typing) ...[
-                                  const SizedBox(width: 10),
+                                  SizedBox(width: widget.gap),
                                   Expanded(
                                     child: Opacity(
                                       opacity: (t - 0.6) / 0.4,
@@ -813,30 +827,31 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                                     ),
                                   ),
                                   // Close: back to the button (a plus, turned).
-                                  Semantics(
-                                    button: true,
-                                    label: 'Close search',
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: widget.onClose,
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                        ),
-                                        child: Opacity(
-                                          opacity: (t - 0.6) / 0.4,
-                                          child: Transform.rotate(
-                                            angle: 0.785398,
-                                            child: HonuIcon(
-                                              HonuIcons.plus,
-                                              size: 20,
-                                              color: c.textSecondary,
+                                  if (widget.closable)
+                                    Semantics(
+                                      button: true,
+                                      label: 'Close search',
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: widget.onClose,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                          ),
+                                          child: Opacity(
+                                            opacity: (t - 0.6) / 0.4,
+                                            child: Transform.rotate(
+                                              angle: 0.785398,
+                                              child: HonuIcon(
+                                                HonuIcons.plus,
+                                                size: 20,
+                                                color: c.textSecondary,
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
                                 ],
                               ],
                             ),

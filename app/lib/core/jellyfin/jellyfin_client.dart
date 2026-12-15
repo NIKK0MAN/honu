@@ -1176,6 +1176,16 @@ class Jellyfin {
     ),
   );
 
+  /// How many films, series, albums and books there are ("MovieCount",
+  /// "SeriesCount", "AlbumCount", "BookCount").
+  Future<Map<String, int>> itemCounts() async {
+    final j = await _send('GET', '/Items/Counts?userId=$userId') as Map;
+    return {
+      for (final e in j.entries)
+        if (e.value case final int n) e.key as String: n,
+    };
+  }
+
   /// One page of a library grid, and how many items match in total.
   Future<({List<MediaItem> items, int total})> libraryItems(
     Library library,

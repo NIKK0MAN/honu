@@ -21,6 +21,8 @@ import 'phone_search.dart';
 import 'phone_menu.dart';
 import 'phone_song_menu.dart';
 import 'phone_sort_sheet.dart';
+import 'phone_shell.dart'
+    show PhoneExploreButton, PhoneFilterButton, PhoneSectionTop;
 import 'phone_ui.dart';
 
 enum _View {
@@ -245,7 +247,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
         child: CustomScrollView(
           slivers: [
             SliverPadding(
-              padding: const EdgeInsets.only(top: 16, bottom: 8),
+              padding: const EdgeInsets.only(top: 8, bottom: 8),
               sliver: SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -253,9 +255,17 @@ class _PhoneMusicState extends State<PhoneMusic> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 24),
-                      // Search at the top right, as the libraries have it.
-                      child: SizedBox(
-                        height: PhoneSearchBar.height,
+                      // ☰, Sort, Explore, and search at the top right, as
+                      // the libraries have them.
+                      child: PhoneSectionTop(
+                        tools: [
+                          if (kind != null)
+                            PhoneFilterButton(
+                              on: filtersOn(_choice(kind)),
+                              onPressed: () => _openSort(kind),
+                            ),
+                          PhoneExploreButton(onPressed: _explore),
+                        ],
                         child: Row(
                           children: [
                             Expanded(
@@ -283,31 +293,6 @@ class _PhoneMusicState extends State<PhoneMusic> {
                       chosen: _view.name,
                       onChoose: (id) =>
                           _show(_View.values.firstWhere((v) => v.name == id)),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Row(
-                        spacing: 10,
-                        children: [
-                          if (kind != null)
-                            PhoneChip(
-                              icon: HonuIcons.layers,
-                              label: sortLabel(
-                                _choice(kind).sort.label,
-                                filtersOn(_choice(kind)),
-                              ),
-                              lit: filtersOn(_choice(kind)) > 0,
-                              control: true,
-                              onPressed: () => _openSort(kind),
-                            ),
-                          PhoneChip(
-                            label: 'Explore',
-                            icon: HonuIcons.grid,
-                            control: true,
-                            onPressed: _explore,
-                          ),
-                        ],
-                      ),
                     ),
                   ],
                 ),

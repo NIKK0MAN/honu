@@ -1,5 +1,5 @@
 // The music mini player on a phone (Figma M06): the TV's music pod at phone
-// size above the tab bar. The circle is the album as a spinning disc; the
+// size at the bottom. The circle is the album as a spinning disc; the
 // pill has the song, its progress and previous / play-pause / next. A tap
 // on the disc or the song opens Now Playing.
 import 'package:material_ui/material_ui.dart';

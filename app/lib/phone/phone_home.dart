@@ -10,18 +10,17 @@ import '../ui/logo.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../ui/blurhash.dart';
 import '../ui/layout.dart' show podSize;
-import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_friend.dart';
 import 'phone_album.dart' show openPhoneAlbum;
 import 'phone_details.dart';
 import 'phone_menu.dart';
-import 'phone_search.dart';
 import '../features/settings/settings_page.dart';
 import '../features/social/presence.dart';
 import '../features/social/social.dart';
 import 'phone_downloads.dart';
+import 'phone_shell.dart' show PhoneNavButton;
 import 'phone_ui.dart';
 
 class PhoneHome extends StatefulWidget {
@@ -287,11 +286,8 @@ class _PhoneHomeState extends State<PhoneHome> {
     );
   }
 
-  Widget _search() => PhoneIconButton(
-    icon: HonuIcons.search,
-    semanticLabel: 'Search',
-    onPressed: () => openPhoneSearch(context, _jf),
-  );
+  // The ☰ menu, search in it.
+  Widget _search() => const PhoneNavButton();
 
   Widget _heroView(HonuColors c) {
     final top = MediaQuery.paddingOf(context).top;

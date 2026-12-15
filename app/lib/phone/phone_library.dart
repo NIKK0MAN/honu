@@ -11,13 +11,14 @@ import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
 import '../features/onboarding/services.dart';
 import '../features/library/explore_page.dart';
-import '../ui/icons.dart';
 import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_details.dart';
 import 'phone_menu.dart';
 import 'phone_sort_sheet.dart';
+import 'phone_shell.dart'
+    show PhoneExploreButton, PhoneFilterButton, PhoneSectionTop;
 import 'phone_ui.dart';
 
 typedef _Page = ({List<MediaItem> items, int total});
@@ -378,26 +379,41 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
             sliver: SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 16,
                 children: [
-                  // The title, and the search button that grows into the
-                  // search bar over it (Figma M02b, desktop style).
-                  SizedBox(
-                    height: PhoneSearchBar.height,
+                  // ☰, the title, Sort and Explore, and the search button
+                  // that grows into the search bar over them (Figma M02b).
+                  PhoneSectionTop(
+                    searching: _search != null,
+                    tools: [
+                      PhoneFilterButton(on: n, onPressed: _openSort),
+                      PhoneExploreButton(onPressed: _explore),
+                    ],
                     child: PhoneSearchBar(
                       controller: _field,
                       open: _search != null,
                       onOpen: () => setState(() => _search = ''),
                       onClose: _closeSearch,
                       onChanged: _typed,
-                      behind: Text(
-                        widget.title,
-                        style: HonuPhoneText.title.copyWith(
-                          color: c.textPrimary,
+                      // Clear of Sort, Explore and search; a long name
+                      // shrinks to fit.
+                      behind: Padding(
+                        padding: const EdgeInsets.only(
+                          right: 3 * (phoneControl + 10),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            widget.title,
+                            style: HonuPhoneText.title.copyWith(
+                              color: c.textPrimary,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -420,34 +436,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                 ),
               ),
             ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    spacing: 10,
-                    children: [
-                      PhoneChip(
-                        icon: HonuIcons.layers,
-                        label: sortLabel(_sorts[_choice.sort]!, n),
-                        lit: n > 0,
-                        control: true,
-                        onPressed: _openSort,
-                      ),
-                      PhoneChip(
-                        label: 'Explore',
-                        icon: HonuIcons.grid,
-                        control: true,
-                        onPressed: _explore,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 20)),
           if (_total == 0)
             SliverToBoxAdapter(
               child: Padding(
@@ -503,7 +492,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
               )
           else
             SliverPadding(
-              // Room at the bottom for the tab bar.
+              // Room at the bottom for the mini player.
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 200),
               sliver: SliverLayoutBuilder(
                 builder: (context, box) {
@@ -531,7 +520,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
                 },
               ),
             ),
-          // Room at the bottom for the tab bar, under the shelves.
+          // Room at the bottom for the mini player, under the shelves.
           if (_books && _bookView != _BookView.all)
             const SliverToBoxAdapter(child: SizedBox(height: 200)),
         ],

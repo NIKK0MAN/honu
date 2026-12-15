@@ -322,10 +322,14 @@ class PhoneMenuRow extends StatefulWidget {
     this.value,
     this.danger = false,
     this.trailing,
+    this.gap = 14,
   });
   final String label;
   final VoidCallback onTap;
   final HonuIcons? icon;
+
+  /// From the icon to the label.
+  final double gap;
   final String? value;
 
   /// Deletes something (in the error colour).
@@ -372,7 +376,7 @@ class _PhoneMenuRowState extends State<PhoneMenuRow> {
                 ),
               Positioned.fill(
                 child: Row(
-                  spacing: 14,
+                  spacing: widget.gap,
                   children: [
                     if (widget.icon case final icon?)
                       HonuIcon(icon, size: 20, color: ink),
