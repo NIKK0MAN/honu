@@ -141,25 +141,34 @@ class _PhoneArtistState extends State<PhoneArtist> {
           ListView(
             padding: EdgeInsets.only(bottom: 140 + bottom),
             children: [
-              // The page's colour behind the clock and camera.
-              SizedBox(height: top),
-              LayoutBuilder(
-                builder: (context, box) => PhoneArtTap(
-                  child: SizedBox.square(
-                    dimension: box.maxWidth,
-                    child: cover == null
-                        ? ProfileTone(name: artist.name)
-                        : HonuImage(
-                            url: _jf.imageUrl(cover, maxWidth: 1200),
-                            headers: _jf.headers,
-                            width: 1200,
-                            blurHash: artist.artBlurHash,
-                          ),
+              // The page's colour behind the clock and camera; the picture
+              // in from the sides and under the camera as an album's cover.
+              SizedBox(height: math.max(0.0, top - 11) + 2 * phoneArtSide),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: phoneArtSide),
+                child: LayoutBuilder(
+                  builder: (context, box) => PhoneArtTap(
+                    child: SizedBox.square(
+                      dimension: box.maxWidth,
+                      child: cover == null
+                          ? ProfileTone(name: artist.name)
+                          : HonuImage(
+                              url: _jf.imageUrl(cover, maxWidth: 1200),
+                              headers: _jf.headers,
+                              width: 1200,
+                              blurHash: artist.artBlurHash,
+                            ),
+                    ),
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+                padding: const EdgeInsets.fromLTRB(
+                  phoneArtSide,
+                  14,
+                  phoneArtSide,
+                  0,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 6,
