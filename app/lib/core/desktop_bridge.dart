@@ -3,6 +3,8 @@
 // macos/Runner/MainFlutterWindow.swift, Windows' (its media controls,
 // SMTC) in windows/runner/flutter_window.cpp; Linux's media keys are MPRIS
 // (mpris.dart) and its fullscreen is in linux/runner/my_application.cc.
+// An iPhone has the Now Playing half (the lock screen, Control Centre,
+// AirPods), in ios/Runner/AppDelegate.swift.
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -18,10 +20,14 @@ const _channel = MethodChannel('honu/desktop');
 /// Switched on at launch (off in tests, which have no native side).
 bool desktopBridge = false;
 
-/// Whether this system has the bridge.
+/// Whether this system has the bridge (a desktop).
 bool get _here =>
     desktopBridge &&
     (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+
+/// Whether this system shows Now Playing through the bridge (a desktop, or
+/// an iPhone).
+bool get _nowPlayingHere => _here || (desktopBridge && Platform.isIOS);
 
 /// Fullscreen on or off (F, PRD IN-5).
 Future<void> toggleFullScreen() async {
@@ -33,7 +39,7 @@ Future<void> toggleFullScreen() async {
 /// keys then control.
 class NowPlayingBridge {
   NowPlayingBridge(this.local) {
-    if (!_here) return;
+    if (!_nowPlayingHere) return;
     if (Platform.isLinux) {
       _mpris = Mpris((name, {position}) => _apply(name, position))..start();
     } else {
@@ -80,7 +86,7 @@ class NowPlayingBridge {
     _at = v.position;
     _when = DateTime.now();
     final art = _art[song.id];
-    // The Mac takes the cover as bytes; Linux as a file; Windows by its
+    // The Mac and iPhone take the cover as bytes; Linux as a file; Windows by its
     // address on the server.
     final artPath = art == null || !Platform.isLinux ? null : _artFile(song.id);
     final cover = song.cover, jf = music.jellyfin;
@@ -106,7 +112,7 @@ class NowPlayingBridge {
         'duration': v.duration.inMilliseconds.toDouble(),
         'position': v.position.inMilliseconds.toDouble(),
         'playing': v.isPlaying,
-        if (Platform.isMacOS) 'art': ?art,
+        if (Platform.isMacOS || Platform.isIOS) 'art': ?art,
         'artUrl': ?artUrl,
       });
     }

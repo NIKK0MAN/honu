@@ -70,4 +70,16 @@ void main() {
     expect(overview('Tom &amp; Jerry'), 'Tom & Jerry', reason: 'no tags');
     expect(overview('Plain'), 'Plain');
   });
+
+  test('Apple’s song address: the file if Apple plays it, else AAC as HLS', () {
+    final jf = Jellyfin('http://srv', deviceId: 'd', token: 't', userId: 'u');
+    final q = Uri.parse(
+      jf.appleAudioUrl(MediaItem({'Id': 's', 'Type': 'Audio'})),
+    );
+    expect(q.path, '/Audio/s/universal');
+    expect(q.queryParameters['api_key'], 't');
+    expect(q.queryParameters['Container'], contains('flac'));
+    expect(q.queryParameters['TranscodingProtocol'], 'hls');
+    expect(q.queryParameters['AudioCodec'], 'aac');
+  });
 }

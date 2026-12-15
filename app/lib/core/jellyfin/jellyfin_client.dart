@@ -1426,6 +1426,26 @@ class Jellyfin {
   String audioUrl(MediaItem track) =>
       '$baseUrl/Audio/${track.id}/stream?static=true';
 
+  /// A song for Apple's player (the iPhone): the original file when it's a
+  /// kind Apple plays, else turned into AAC by the server, as HLS (Apple's
+  /// own streaming; the key in the address reaches its pieces too).
+  String appleAudioUrl(MediaItem track) =>
+      Uri.parse('$baseUrl/Audio/${track.id}/universal')
+          .replace(
+            queryParameters: {
+              'UserId': ?userId,
+              'DeviceId': deviceId,
+              'api_key': ?token,
+              'Container':
+                  'mp3,aac,m4a|aac,m4a|alac,m4b|aac,flac,alac,wav,aiff',
+              'TranscodingContainer': 'ts',
+              'TranscodingProtocol': 'hls',
+              'AudioCodec': 'aac',
+              'MaxStreamingBitrate': '320000',
+            },
+          )
+          .toString();
+
   /// Genre names used in a library, A–Z.
   Future<List<String>> genres(String libraryId) async {
     final r = await _send(

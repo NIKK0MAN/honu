@@ -57,6 +57,8 @@ class _FakeAudio extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   @override
   Future<void> setLooping(int id, bool l) async {}
   @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+  @override
   Future<void> setVolume(int id, double v) async {}
   @override
   Future<void> setPlaybackSpeed(int id, double s) async {}
