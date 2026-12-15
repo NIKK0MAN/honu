@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart' show startPage;
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
-import '../core/session/settings.dart' show PhoneNav;
 import '../core/jellyfin/live.dart';
 import '../core/playback/devices.dart';
 import '../core/playback/jams.dart';
@@ -227,15 +226,6 @@ class _PhoneShellState extends State<PhoneShell> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final settings = HonuServices.maybeOf(context)?.settings;
-    // The way between sections (Settings › Navigation) can change any time.
-    return ListenableBuilder(
-      listenable: Listenable.merge([?settings]),
-      builder: (context, _) => _body(c, bottom, phoneTabs(context)),
-    );
-  }
-
-  Widget _body(HonuColors c, double bottom, bool tabBar) {
     final double floor = bottom > 0 ? bottom : 16;
     return Scaffold(
       body: Stack(
@@ -271,7 +261,7 @@ class _PhoneShellState extends State<PhoneShell> {
             Positioned(
               left: 24,
               right: 24,
-              bottom: tabBar ? floor + phoneControl + 8 : floor,
+              bottom: floor + phoneControl + 8,
               // Which music shows changes as it plays, pauses or moves.
               child: ListenableBuilder(
                 listenable: Listenable.merge([music, devices, parties]),
@@ -294,17 +284,16 @@ class _PhoneShellState extends State<PhoneShell> {
                 },
               ),
             ),
-          if (tabBar)
-            Positioned(
-              left: 24,
-              right: 24,
-              bottom: floor,
-              child: PhoneTabBar(
-                tabs: tabs,
-                chosen: _tab,
-                onChoose: (i) => setState(() => _tab = i),
-              ),
+          Positioned(
+            left: 24,
+            right: 24,
+            bottom: floor,
+            child: PhoneTabBar(
+              tabs: tabs,
+              chosen: _tab,
+              onChoose: (i) => setState(() => _tab = i),
             ),
+          ),
         ],
       ),
     );
@@ -319,13 +308,6 @@ void openPhoneNav(BuildContext context) {
   context.findAncestorStateOfType<_PhoneShellState>()?._openNav(
     box.localToGlobal(Offset.zero) & box.size,
   );
-}
-
-/// The tab bar is on (Settings › Navigation), not the ☰ menu. Listens: a
-/// widget asking rebuilds when it changes.
-bool phoneTabs(BuildContext context) {
-  final settings = HonuServices.maybeOf(context)?.settings;
-  return settings?.phoneNav == PhoneNav.tabs;
 }
 
 /// A section's top row: ☰, then [child] (its title and search button),
@@ -347,9 +329,8 @@ class PhoneSectionTop extends StatelessWidget {
     height: PhoneSearchBar.height,
     child: Row(
       children: [
-        // ☰, unless the tab bar is on.
         const PhoneNavButton(),
-        if (!phoneTabs(context)) const SizedBox(width: 12),
+        const SizedBox(width: 12),
         Expanded(
           child: Stack(
             alignment: Alignment.centerRight,
@@ -430,28 +411,14 @@ class PhoneExploreButton extends StatelessWidget {
 }
 
 /// The ☰ button, top left of every section.
-/// With the tab bar on there's no ☰: [orSearch] (Home) puts search in its
-/// place, else nothing.
 class PhoneNavButton extends StatelessWidget {
-  const PhoneNavButton({super.key, this.orSearch});
-  final VoidCallback? orSearch;
+  const PhoneNavButton({super.key});
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([?HonuServices.maybeOf(context)?.settings]),
-    builder: (context, _) => !phoneTabs(context)
-        ? PhoneIconButton(
-            icon: HonuIcons.menu,
-            semanticLabel: 'Menu',
-            onPressed: () => openPhoneNav(context),
-          )
-        : orSearch != null
-        ? PhoneIconButton(
-            icon: HonuIcons.search,
-            semanticLabel: 'Search',
-            onPressed: orSearch!,
-          )
-        : const SizedBox.shrink(),
+  Widget build(BuildContext context) => PhoneIconButton(
+    icon: HonuIcons.menu,
+    semanticLabel: 'Menu',
+    onPressed: () => openPhoneNav(context),
   );
 }
 
@@ -517,6 +484,11 @@ class _NavTrayState extends State<_NavTray> {
     super.dispose();
   }
 
+  /// A row in from the tray's edges: its icon as far from the raised pill's
+  /// left edge as from its top and bottom.
+  static Widget _inset(Widget row) =>
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: row);
+
   /// Closes the tray, then [then] (a page opens over the section).
   void _go(VoidCallback then) {
     Navigator.of(context).pop();
@@ -573,42 +545,50 @@ class _NavTrayState extends State<_NavTray> {
           children: [
             if (i == widget.chosen)
               Positioned(
-                left: -10,
-                right: -10,
+                left: 0,
+                right: 0,
                 top: 4,
                 bottom: 4,
                 child: LayoutBuilder(
                   builder: (_, box) => PhonePlastic(size: box.biggest),
                 ),
               ),
-            PhoneMenuRow(
-              icon: _icons[i],
-              label: t,
-              value: _count(i),
-              onTap: () => _go(() => widget.onChoose(i)),
+            _inset(
+              PhoneMenuRow(
+                icon: _icons[i],
+                label: t,
+                value: _count(i),
+                onTap: () => _go(() => widget.onChoose(i)),
+              ),
             ),
           ],
         ),
       const PhoneMenuDivider(),
-      PhoneMenuRow(
-        icon: HonuIcons.download,
-        label: 'Downloads',
-        value: [
-          if (downloads.usedBytes > 0) byteSize(downloads.usedBytes),
-          if (saving > 0) '$saving saving',
-        ].join(' · '),
-        onTap: () => _go(widget.onDownloads),
+      _inset(
+        PhoneMenuRow(
+          icon: HonuIcons.download,
+          label: 'Downloads',
+          value: [
+            if (downloads.usedBytes > 0) byteSize(downloads.usedBytes),
+            if (saving > 0) '$saving saving',
+          ].join(' · '),
+          onTap: () => _go(widget.onDownloads),
+        ),
       ),
-      PhoneMenuRow(
-        icon: HonuIcons.settings,
-        label: 'Settings',
-        onTap: () => _go(widget.onSettings),
+      _inset(
+        PhoneMenuRow(
+          icon: HonuIcons.settings,
+          label: 'Settings',
+          onTap: () => _go(widget.onSettings),
+        ),
       ),
       const PhoneMenuDivider(),
-      PhoneMenuRow(
-        icon: HonuIcons.users,
-        label: 'Switch profile',
-        onTap: () => _go(widget.onSwitch),
+      _inset(
+        PhoneMenuRow(
+          icon: HonuIcons.users,
+          label: 'Switch profile',
+          onTap: () => _go(widget.onSwitch),
+        ),
       ),
     ];
     return AnimatedBuilder(
@@ -709,8 +689,8 @@ class _NavTrayState extends State<_NavTray> {
 }
 
 /// The tab bar (Figma M21d, Glass A): the sections' icons in a plastic
-/// pill [phoneControl] tall, the one you're on in a raised face. On when
-/// Settings › Navigation is Tab bar, instead of ☰.
+/// pill [phoneControl] tall, the one you're on in a raised face; ☰ has the
+/// rest.
 class PhoneTabBar extends StatelessWidget {
   const PhoneTabBar({
     super.key,

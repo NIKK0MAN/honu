@@ -20,7 +20,6 @@ import '../features/settings/settings_page.dart';
 import '../features/social/presence.dart';
 import '../features/social/social.dart';
 import 'phone_downloads.dart';
-import 'phone_search.dart';
 import 'phone_shell.dart' show PhoneNavButton;
 import 'phone_ui.dart';
 
@@ -287,9 +286,8 @@ class _PhoneHomeState extends State<PhoneHome> {
     );
   }
 
-  // The ☰ menu, search in it (with the tab bar on: search).
-  Widget _search() =>
-      PhoneNavButton(orSearch: () => openPhoneSearch(context, _jf));
+  // The ☰ menu, search in it.
+  Widget _search() => const PhoneNavButton();
 
   Widget _heroView(HonuColors c) {
     final top = MediaQuery.paddingOf(context).top;
