@@ -573,12 +573,14 @@ class _HonuPodState extends State<HonuPod> {
                       height: 56,
                       child: nest,
                     ),
+                  // On a phone the ridge itself, end to end: the buttons
+                  // fill its height and sit in its round ends.
                   Positioned(
                     key: const ValueKey('content'),
-                    left: 176,
-                    right: 24,
-                    top: up + 23,
-                    height: 104,
+                    left: phoneLayout ? 164 : 176,
+                    right: phoneLayout ? 11 : 24,
+                    top: up + (phoneLayout ? 36 : 23),
+                    height: phoneLayout ? 78 : 104,
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: widget.content,
@@ -646,10 +648,11 @@ class PodButton extends StatelessWidget {
   /// Drawn in place of the icon when not focused (a download's ring).
   final Widget? face;
 
+  // On a phone as tall as the ridge (78), so they sit in its round ends.
   @override
   Widget build(BuildContext context) => _RoundButton(
-    52,
-    22,
+    phoneLayout ? 78 : 52,
+    phoneLayout ? 33 : 22,
     icon,
     semanticLabel,
     onPressed,

@@ -1079,8 +1079,15 @@ class _StatusButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // A phone: the four along the ridge, as tall as it; downloads and
+    // settings are in the ☰ menu.
+    final phone = phoneLayout;
+    final k = phone ? 1.5 : 1.0;
     return Row(
       spacing: 10,
+      mainAxisAlignment: phone
+          ? MainAxisAlignment.spaceBetween
+          : MainAxisAlignment.start,
       children: [
         for (final (i, s) in HonuStatus.values.indexed)
           HonuFocusable(
@@ -1091,21 +1098,23 @@ class _StatusButtons extends StatelessWidget {
             // current status is the one named.
             builder: (context, focused) => PlasticFace(
               focused: focused,
-              radius: 26,
+              radius: 26 * k,
               child: Container(
-                height: 52,
-                padding: EdgeInsets.symmetric(horizontal: s == mine ? 20 : 18),
+                height: 52 * k,
+                padding: EdgeInsets.symmetric(
+                  horizontal: (s == mine ? 20 : 18) * k,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: 10,
                   children: [
-                    HonuStatusGlyph(s, size: 14, onFocus: focused),
+                    HonuStatusGlyph(s, size: 14 * k, onFocus: focused),
                     if (s == mine)
                       Text(
                         _name(s),
                         style: HonuText.body.copyWith(
                           color: focused ? c.focusOn : c.textPrimary,
-                          fontSize: 20,
+                          fontSize: 20 * k,
                         ),
                       ),
                   ],
@@ -1113,19 +1122,20 @@ class _StatusButtons extends StatelessWidget {
               ),
             ),
           ),
-        const Spacer(),
-        if (onDownloads case final open?)
+        if (!phone) const Spacer(),
+        if (onDownloads case final open? when !phone)
           PodButton(
             icon: HonuIcons.download,
             semanticLabel: 'Downloads',
             onPressed: open,
           ),
-        PodButton(
-          icon: HonuIcons.settings,
-          semanticLabel: 'Settings',
-          focusNode: nodes.last,
-          onPressed: onSettings,
-        ),
+        if (!phone)
+          PodButton(
+            icon: HonuIcons.settings,
+            semanticLabel: 'Settings',
+            focusNode: nodes.last,
+            onPressed: onSettings,
+          ),
       ],
     );
   }

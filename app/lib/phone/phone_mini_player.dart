@@ -59,7 +59,7 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
                     behavior: HitTestBehavior.opaque,
                     onTap: _open,
                     child: Padding(
-                      padding: const EdgeInsets.only(left: 28),
+                      padding: const EdgeInsets.only(left: 16),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
