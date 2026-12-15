@@ -632,6 +632,19 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => settings.setMaxBitrate(_jf.baseUrl, v),
           ),
         ),
+        // The ☰ menu or the tab bar, to compare.
+        if (phoneLayout)
+          _row(
+            'Navigation',
+            value: settings.phoneNav.label,
+            opens: true,
+            onSelect: () => _choose(
+              'Navigation',
+              {for (final v in PhoneNav.values) v: v.label},
+              settings.phoneNav,
+              (v) => settings.phoneNav = v,
+            ),
+          ),
         // The phone has one layout.
         if (!phoneLayout)
           _row(

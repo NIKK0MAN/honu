@@ -61,11 +61,27 @@ enum HonuIcons {
 
   /// Three lines (☰): the phone's menu of sections.
   menu,
+
+  /// A cross: close (the ☰ menu).
+  close,
+
+  /// The sections, on the phone's ☰ menu and tab bar.
+  home,
+  tv,
+  music,
 }
 
 /// Paths per icon. `f:` paths are filled; all others are stroked.
 const _paths = <HonuIcons, List<String>>{
   HonuIcons.menu: ['M4 6H20', 'M4 12H20', 'M4 18H20'],
+  HonuIcons.close: ['M6 6L18 18', 'M18 6L6 18'],
+  HonuIcons.home: ['M4 10L12 4L20 10V20H4Z', 'M10 20V14H14V20'],
+  HonuIcons.tv: ['M3 6H21V17H3Z', 'M8 21H16', 'M12 17V21'],
+  HonuIcons.music: [
+    'M9 18V6L20 4V16',
+    'M9 18A2.5 2.5 0 1 1 4 18A2.5 2.5 0 1 1 9 18Z',
+    'M20 16A2.5 2.5 0 1 1 15 16A2.5 2.5 0 1 1 20 16Z',
+  ],
   HonuIcons.volume: [
     'M11 5L6 9H3V15H6L11 19V5Z',
     'M15.5 8.5C16.4 9.4 17 10.6 17 12C17 13.4 16.4 14.6 15.5 15.5',

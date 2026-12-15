@@ -54,6 +54,15 @@ typedef SubtitleStyle = ({
   SubtitlePosition position,
 });
 
+/// How a phone moves between sections: the ☰ menu or the tab bar.
+enum PhoneNav {
+  menu('Menu'),
+  tabs('Tab bar');
+
+  const PhoneNav(this.label);
+  final String label;
+}
+
 class HonuSettings extends ChangeNotifier {
   HonuSettings(this.dir);
 
@@ -93,6 +102,14 @@ class HonuSettings extends ChangeNotifier {
         ..['activeUser'] = id
         ..['recentUsers'] = recent,
     );
+  }
+
+  /// The phone's way between sections (this device, every profile).
+  PhoneNav get phoneNav =>
+      PhoneNav.values.where((v) => v.name == _read()['phoneNav']).firstOrNull ??
+      PhoneNav.menu;
+  set phoneNav(PhoneNav v) {
+    if (v != phoneNav) _write(_read()..['phoneNav'] = v.name);
   }
 
   /// User ids, most recently used first.
