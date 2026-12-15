@@ -484,10 +484,19 @@ class _NavTrayState extends State<_NavTray> {
     super.dispose();
   }
 
-  /// A row in from the tray's edges: its icon as far from the raised pill's
-  /// left edge as from its top and bottom.
-  static Widget _inset(Widget row) =>
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: row);
+  // Lined up with ✕ (its icon centred in the ☰ button): every icon under
+  // its icon, every word where the heading starts. The tray's list starts
+  // as far in from the screen as the button.
+  static const _iconAt = (phoneControl - 20) / 2; // from the list's edge
+  static const _wordsAt = phoneControl + 12; // the heading, beside ✕
+  static const _gap = _wordsAt - _iconAt - 20; // icon to words
+
+  /// A row in from the tray's edges, its count as far in from the right as
+  /// its icon from the left (the raised pill's edges).
+  static Widget _inset(Widget row) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: _iconAt),
+    child: row,
+  );
 
   /// Closes the tray, then [then] (a page opens over the section).
   void _go(VoidCallback then) {
@@ -533,6 +542,9 @@ class _NavTrayState extends State<_NavTray> {
             open: true,
             autofocus: false,
             closable: false,
+            // The bar's face sits inset in its plastic.
+            leading: _iconAt - (phoneControl - phoneControlFace) / 2,
+            gap: _gap,
             onOpen: () {},
             onClose: () {},
           ),
@@ -555,6 +567,7 @@ class _NavTrayState extends State<_NavTray> {
               ),
             _inset(
               PhoneMenuRow(
+                gap: _gap,
                 icon: _icons[i],
                 label: t,
                 value: _count(i),
@@ -566,6 +579,7 @@ class _NavTrayState extends State<_NavTray> {
       const PhoneMenuDivider(),
       _inset(
         PhoneMenuRow(
+          gap: _gap,
           icon: HonuIcons.download,
           label: 'Downloads',
           value: [
@@ -577,6 +591,7 @@ class _NavTrayState extends State<_NavTray> {
       ),
       _inset(
         PhoneMenuRow(
+          gap: _gap,
           icon: HonuIcons.settings,
           label: 'Settings',
           onTap: () => _go(widget.onSettings),
@@ -585,6 +600,7 @@ class _NavTrayState extends State<_NavTray> {
       const PhoneMenuDivider(),
       _inset(
         PhoneMenuRow(
+          gap: _gap,
           icon: HonuIcons.users,
           label: 'Switch profile',
           onTap: () => _go(widget.onSwitch),
@@ -626,10 +642,11 @@ class _NavTrayState extends State<_NavTray> {
                         Opacity(
                           opacity: words,
                           child: ListView(
+                            // In line with the ☰ button (the tray is 4 in).
                             padding: EdgeInsets.fromLTRB(
-                              20,
+                              from.left - 4,
                               16 + from.height + 12,
-                              20,
+                              from.left - 4,
                               24 + MediaQuery.paddingOf(context).bottom,
                             ),
                             children: menu,

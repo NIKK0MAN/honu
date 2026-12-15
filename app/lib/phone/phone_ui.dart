@@ -663,7 +663,13 @@ class PhoneSearchBar extends StatefulWidget {
     this.growFrom = Alignment.centerRight,
     this.closable = true,
     this.autofocus = true,
+    this.leading = 14,
+    this.gap = 10,
   });
+
+  /// Open: the icon this far into the groove, the words [gap] after it
+  /// (the ☰ menu lines them up with its rows).
+  final double leading, gap;
 
   /// Its ✕ (off where something else closes it, the ☰ menu).
   final bool closable;
@@ -782,7 +788,7 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                                 SizedBox(
                                   width: lerpDouble(
                                     (phoneControlFace - 20) / 2,
-                                    14,
+                                    widget.leading,
                                     t,
                                   ),
                                 ),
@@ -796,7 +802,7 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                                   ),
                                 ),
                                 if (typing) ...[
-                                  const SizedBox(width: 10),
+                                  SizedBox(width: widget.gap),
                                   Expanded(
                                     child: Opacity(
                                       opacity: (t - 0.6) / 0.4,
