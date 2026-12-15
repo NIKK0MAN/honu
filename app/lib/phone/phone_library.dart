@@ -208,6 +208,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> {
     final c = _choice;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: noSwipeBack,
         builder: (_) => switch (c.sort) {
           final BookSort sort => ExplorePage.books(
             jellyfin: _jf,

@@ -3,6 +3,7 @@
 // watching and Next up as wide cards with progress, Recently added as
 // posters.
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show Drag;
 
 import '../ui/logo.dart';
 
@@ -47,6 +48,7 @@ class _PhoneHomeState extends State<PhoneHome> {
   bool _pod = false;
   final _presence = GlobalKey<PresenceState>();
   final _scroll = ScrollController();
+  Drag? _drag; // a scroll that started by closing the pod
 
   @override
   void dispose() {
@@ -179,7 +181,7 @@ class _PhoneHomeState extends State<PhoneHome> {
             ],
           ),
         ),
-        // A tap below the open pod closes it (Presence handles the rest
+        // A tap or scroll below the open pod closes it (Presence handles the rest
         // of its own box).
         if (_pod)
           Positioned.fill(
@@ -191,6 +193,14 @@ class _PhoneHomeState extends State<PhoneHome> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _presence.currentState?.back(),
+              // A scroll there closes it and scrolls the page.
+              onVerticalDragStart: (d) {
+                _presence.currentState?.back();
+                _drag = _scroll.position.drag(d, () => _drag = null);
+              },
+              onVerticalDragUpdate: (d) => _drag?.update(d),
+              onVerticalDragEnd: (d) => _drag?.end(d),
+              onVerticalDragCancel: () => _drag?.cancel(),
             ),
           ),
       ],

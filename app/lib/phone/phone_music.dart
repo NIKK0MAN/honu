@@ -209,6 +209,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
     final c = _choice(MusicKind.albums);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: noSwipeBack,
         builder: (_) => ExplorePage.music(
           jellyfin: _jf,
           libraryId: widget.library.id,
