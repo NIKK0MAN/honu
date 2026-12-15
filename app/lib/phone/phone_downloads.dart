@@ -389,8 +389,7 @@ class PhoneDownloadButton extends StatelessWidget {
   final List<MediaItem> items;
   final VoidCallback? onPressed;
 
-  /// The ring's and mark's colour (an album's equaliser colour); sage if
-  /// none.
+  /// The ring's and mark's colour; the pod's icons' if none.
   final Color? color;
 
   @override
@@ -411,7 +410,8 @@ class PhoneDownloadButton extends StatelessWidget {
         face: here || coming
             ? DownloadMark(
                 progress: here ? 1 : progress,
-                color: color ?? context.colors.accentSage,
+                // As the pod's other icons.
+                color: color ?? context.colors.textPrimary,
               )
             : null,
         semanticLabel: here

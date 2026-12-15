@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:html/parser.dart' as html;
 
 /// This build's version (Settings › About), from the release tag: release
@@ -764,6 +765,14 @@ class Jellyfin {
   String? token;
   String? userId;
 
+  /// False once a request finds no network (airplane mode, the server's
+  /// machine off); true again at the next answer. The phone's sections
+  /// show the offline message while it's false.
+  final reachable = ValueNotifier<bool>(true);
+
+  /// When the server last answered (the phone checks in when it's quiet).
+  DateTime lastAnswer = DateTime.now();
+
   HttpClient _http = _client();
   static HttpClient _client() =>
       HttpClient()..connectionTimeout = const Duration(seconds: 6);
@@ -771,9 +780,10 @@ class Jellyfin {
   /// The network went away (airplane mode): kept connections are dead, so
   /// the next request (a try again) opens new ones instead of waiting on
   /// those.
-  Never _unreachable(String detail) {
+  Never _unreachable(String detail, {bool sure = true}) {
     _http.close(force: true);
     _http = _client();
+    if (sure) reachable.value = false;
     throw JellyfinException(JellyfinError.unreachable, detail);
   }
 
@@ -808,10 +818,13 @@ class Jellyfin {
     } on SocketException catch (e) {
       _unreachable(e.message);
     } on TimeoutException {
-      _unreachable('timed out');
+      // Maybe just a slow answer: the phone's check-in decides.
+      _unreachable('timed out', sure: false);
     } on HandshakeException catch (e) {
       _unreachable(e.message);
     }
+    lastAnswer = DateTime.now();
+    reachable.value = true;
     if (res.statusCode == 401 || res.statusCode == 403) {
       throw JellyfinException(JellyfinError.unauthorized);
     }

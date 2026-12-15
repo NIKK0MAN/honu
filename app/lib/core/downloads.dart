@@ -200,7 +200,9 @@ class Downloads extends ChangeNotifier {
       final sink = part.openWrite();
       var shown = DateTime.now();
       try {
-        await for (final chunk in res) {
+        // Nothing for 20 s (the network went): it fails, and starts again
+        // when the server answers, instead of sitting there.
+        await for (final chunk in res.timeout(const Duration(seconds: 20))) {
           sink.add(chunk);
           d.bytes += chunk.length;
           // A few updates a second: enough for the bar.

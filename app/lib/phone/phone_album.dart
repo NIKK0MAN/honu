@@ -54,6 +54,8 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
   @override
   void initState() {
     super.initState();
+    // Saved songs show at once (the server's full list follows).
+    if (_saved() case final saved when saved.isNotEmpty) _tracks = saved;
     repaintedTint(
       _jf,
       _album,
@@ -209,7 +211,9 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
                           last: i == tracks.length - 1,
                           playing: playingId == t.id,
                           paused: paused,
-                          accent: tint,
+                          // The art's hue at sage's brightness: it shows
+                          // on the album's ground as sage does.
+                          accent: artAccent(context, tint),
                           saved: downloads.of(t.id),
                           onTap: () => _play(i),
                           onHold: () => showPhoneSongMenu(
@@ -269,11 +273,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
                           ),
                         ),
                       ),
-                      PhoneDownloadButton(
-                        jellyfin: _jf,
-                        items: tracks,
-                        color: tint,
-                      ),
+                      PhoneDownloadButton(jellyfin: _jf, items: tracks),
                     ],
                   ),
                 ),

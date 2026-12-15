@@ -1,6 +1,7 @@
 // The phone's signed-in shell (Figma M01): the five sections, one at a
 // time, chosen from the ☰ menu at each one's top left (search, the
 // sections, Downloads, Settings) — you mostly stay in one.
+import 'dart:async';
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
@@ -66,25 +67,57 @@ class _PhoneShellState extends State<PhoneShell> {
 
   bool _started = false;
 
-  /// The libraries couldn't be fetched: the sections say so.
+  /// No server: every section shows the offline message (one state for
+  /// the app, not page by page).
   bool _offline = false;
+
+  /// Bumped when the server's back: the sections start again, fresh,
+  /// rather than showing what they had and then loading.
+  int _era = 0;
+  Timer? _checkIn;
 
   @override
   void initState() {
     super.initState();
     _loadLibraries();
+    widget.jellyfin.reachable.addListener(_reachable);
+    // Notices the network going (or coming back) without a tap: a quiet
+    // check when nothing's asked the server for 15 s, every 5 s offline.
+    _checkIn = Timer.periodic(const Duration(seconds: 5), (_) => _check());
+  }
+
+  void _reachable() => widget.jellyfin.reachable.value ? _back() : _gone();
+
+  void _gone() {
+    if (!_offline && mounted) setState(() => _offline = true);
+  }
+
+  void _back() {
+    if (!_offline || !mounted) return;
+    setState(() {
+      _offline = false;
+      _era++;
+    });
+    _loadLibraries();
+    downloads.resume(widget.jellyfin);
+  }
+
+  Future<void> _check({bool now = false}) async {
+    final quiet = DateTime.now().difference(widget.jellyfin.lastAnswer);
+    if (!now && !_offline && quiet < const Duration(seconds: 15)) return;
+    try {
+      await widget.jellyfin.publicInfo();
+      _back();
+    } on JellyfinException catch (e) {
+      if (PhoneOffline.means(e)) _gone();
+    }
   }
 
   void _loadLibraries() {
-    if (_offline) setState(() => _offline = false);
     widget.jellyfin.libraries().then(
       (l) => mounted ? setState(() => _libraries = l) : null,
-      onError: (Object e) => mounted
-          ? setState(() {
-              _libraries = const [];
-              _offline = PhoneOffline.means(e);
-            })
-          : null,
+      onError: (Object e) =>
+          mounted ? setState(() => _libraries = const []) : null,
     );
   }
 
@@ -136,6 +169,8 @@ class _PhoneShellState extends State<PhoneShell> {
 
   @override
   void dispose() {
+    _checkIn?.cancel();
+    widget.jellyfin.reachable.removeListener(_reachable);
     _live.close();
     _social.dispose();
     devices.detach();
@@ -203,20 +238,6 @@ class _PhoneShellState extends State<PhoneShell> {
     final library = libraries
         .where((l) => l.collectionType == type)
         .firstOrNull;
-    if (library == null && _offline) {
-      return SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
-              child: PhoneNavButton(),
-            ),
-            PhoneOffline(jellyfin: widget.jellyfin, onRetry: _loadLibraries),
-          ],
-        ),
-      );
-    }
     if (library == null) {
       return SafeArea(
         child: Padding(
@@ -258,31 +279,49 @@ class _PhoneShellState extends State<PhoneShell> {
       body: Stack(
         children: [
           // Each section keeps its place (scroll) while another is open.
-          IndexedStack(
-            index: _tab,
-            children: [
-              PhoneHome(
-                jellyfin: widget.jellyfin,
-                onSection: (type) => setState(
-                  () => _tab =
-                      1 +
-                      const [
-                        'movies',
-                        'tvshows',
-                        'music',
-                        'books',
-                      ].indexOf(type),
-                ),
+          if (_offline)
+            SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
+                    child: PhoneNavButton(),
+                  ),
+                  PhoneOffline(
+                    jellyfin: widget.jellyfin,
+                    onRetry: () => _check(now: true),
+                  ),
+                ],
               ),
-              for (final (t, type) in [
-                ('Movies', 'movies'),
-                ('TV', 'tvshows'),
-                ('Music', 'music'),
-                ('Books', 'books'),
-              ])
-                _section(t, type, c),
-            ],
-          ),
+            )
+          else
+            IndexedStack(
+              key: ValueKey(_era),
+              index: _tab,
+              children: [
+                PhoneHome(
+                  jellyfin: widget.jellyfin,
+                  onSection: (type) => setState(
+                    () => _tab =
+                        1 +
+                        const [
+                          'movies',
+                          'tvshows',
+                          'music',
+                          'books',
+                        ].indexOf(type),
+                  ),
+                ),
+                for (final (t, type) in [
+                  ('Movies', 'movies'),
+                  ('TV', 'tvshows'),
+                  ('Music', 'music'),
+                  ('Books', 'books'),
+                ])
+                  _section(t, type, c),
+              ],
+            ),
           // Music playing: its pod at the bottom (Figma M06).
           if (HonuServices.maybeOf(context)?.music case final music?)
             Positioned(
