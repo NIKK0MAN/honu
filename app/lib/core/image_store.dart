@@ -1,0 +1,215 @@
+// Pictures from the server kept on a phone, so pages open with their art
+// and it's there offline. Two places:
+// - the cache: whatever was shown, up to [ImageStore.limit]; the
+//   least lately used go first. Settings can clear it.
+// - kept art: a downloaded item's pictures, beside its download, never
+//   cleared with the cache (gone when the download is).
+// A file's name is its picture's (item, kind, tag) then its exact address,
+// so offline any size of the right picture stands in.
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'downloads.dart';
+import 'home_dir.dart';
+import 'log.dart';
+
+class ImageStore {
+  ImageStore({this.cacheFolder, this.keptFolder});
+  final String? cacheFolder, keptFolder; // tests: temporary folders
+
+  /// Phones only: elsewhere pictures stay in memory, as before.
+  static bool get used => Platform.isIOS || Platform.isAndroid;
+
+  static const limit = 500 * 1000 * 1000;
+
+  Directory get cacheDir => Directory(cacheFolder ?? '$homeDir/Caches/Images');
+  Directory get keptDir => Directory(keptFolder ?? '${downloads.dir.path}/Art');
+
+  int? _size; // the cache's bytes, counted once
+  final _http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+
+  /// FNV-1a, 64 bit, in hex: a name that's the same every run.
+  static String _hash(String s) {
+    var h = 0xcbf29ce484222325;
+    for (final b in s.codeUnits) {
+      h ^= b;
+      h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+    }
+    return h.toUnsigned(64).toRadixString(16);
+  }
+
+  /// The picture's name without its size or server: its item, kind and
+  /// tag.
+  static String _group(Uri u) {
+    final at = u.path.indexOf('/Items/');
+    return _hash(
+      '${u.path.substring(at < 0 ? 0 : at)}?${u.queryParameters['tag'] ?? ''}',
+    );
+  }
+
+  static String _name(String url) => '${_group(Uri.parse(url))}-${_hash(url)}';
+
+  File _in(Directory d, String url) => File('${d.path}/${_name(url)}');
+
+  /// Any file of the same picture in [d] (another size), or null.
+  File? _any(Directory d, String url) {
+    final g = '${_group(Uri.parse(url))}-';
+    try {
+      for (final f in d.listSync().whereType<File>()) {
+        if (f.uri.pathSegments.last.startsWith(g)) return f;
+      }
+    } on FileSystemException {
+      // No folder yet.
+    }
+    return null;
+  }
+
+  /// The picture at [url]: from the cache, kept art, or the server (then
+  /// cached); with no server, any size of it on this phone.
+  Future<Uint8List> bytes(String url, Map<String, String> headers) async {
+    final hit = _in(cacheDir, url);
+    if (hit.existsSync()) {
+      unawaited(_touch(hit));
+      return hit.readAsBytes();
+    }
+    if (_any(keptDir, url) case final kept?) return kept.readAsBytes();
+    try {
+      final data = await _fetch(url, headers);
+      unawaited(_put(hit, data));
+      return data;
+    } on Object {
+      if (_any(cacheDir, url) case final other?) return other.readAsBytes();
+      rethrow;
+    }
+  }
+
+  Future<Uint8List> _fetch(String url, Map<String, String> headers) async {
+    final req = await _http.getUrl(Uri.parse(url));
+    headers.forEach(req.headers.set);
+    final res = await req.close().timeout(const Duration(seconds: 30));
+    if (res.statusCode >= 400) {
+      throw HttpException('image -> ${res.statusCode}', uri: Uri.parse(url));
+    }
+    final b = BytesBuilder(copy: false);
+    await res.forEach(b.add);
+    return b.takeBytes();
+  }
+
+  Future<void> _touch(File f) async {
+    try {
+      await f.setLastModified(DateTime.now()); // used lately: kept longer
+    } on FileSystemException {
+      // Gone meanwhile.
+    }
+  }
+
+  Future<void> _put(File f, Uint8List data) async {
+    try {
+      await f.parent.create(recursive: true);
+      await f.writeAsBytes(data);
+      // Counted once from disk (this one in it), then kept up.
+      _size = _size == null ? _count() : _size! + data.length;
+      if (_size! > limit) _trim();
+    } on FileSystemException catch (e) {
+      log('[images] could not cache: ${e.message}');
+    }
+  }
+
+  int _count() {
+    try {
+      return cacheDir.listSync().whereType<File>().fold(
+        0,
+        (sum, f) => sum + f.lengthSync(),
+      );
+    } on FileSystemException {
+      return 0;
+    }
+  }
+
+  /// The least lately used go until the cache is a tenth under its limit.
+  void _trim() {
+    final files = cacheDir.listSync().whereType<File>().toList()
+      ..sort((a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()));
+    var size = _count();
+    for (final f in files) {
+      if (size <= limit * 0.9) break;
+      size -= f.lengthSync();
+      f.deleteSync();
+    }
+    _size = size;
+  }
+
+  /// How much the cache holds (Settings).
+  int get cacheBytes => _size ??= _count();
+
+  /// Empties the cache (kept art stays).
+  void clear() {
+    try {
+      if (cacheDir.existsSync()) cacheDir.deleteSync(recursive: true);
+    } on FileSystemException catch (e) {
+      log('[images] could not clear: ${e.message}');
+    }
+    _size = 0; // what's on screen stays until it's left
+  }
+
+  /// Saves [url] as kept art (a download's), whatever's cached.
+  Future<void> keep(String url, Map<String, String> headers) async {
+    final f = _in(keptDir, url);
+    if (f.existsSync()) return;
+    try {
+      final data = await _fetch(url, headers);
+      await f.parent.create(recursive: true);
+      await f.writeAsBytes(data);
+    } on Object catch (e) {
+      log('[images] could not keep art: $e');
+    }
+  }
+
+  /// Deletes the kept art of these pictures (any size).
+  void forget(Iterable<String> urls) {
+    for (final url in urls) {
+      for (File? f; (f = _any(keptDir, url)) != null;) {
+        f!.deleteSync();
+      }
+    }
+  }
+}
+
+/// This phone's pictures.
+final imageStore = ImageStore();
+
+/// A picture from [ImageStore] (for Image's image).
+@immutable
+class StoredImage extends ImageProvider<StoredImage> {
+  const StoredImage(this.url, this.headers);
+  final String url;
+  final Map<String, String> headers;
+
+  @override
+  Future<StoredImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    StoredImage key,
+    ImageDecoderCallback decode,
+  ) => MultiFrameImageStreamCompleter(
+    codec: imageStore
+        .bytes(url, headers)
+        .then(ui.ImmutableBuffer.fromUint8List)
+        .then(decode),
+    scale: 1,
+    debugLabel: url,
+  );
+
+  @override
+  bool operator ==(Object other) => other is StoredImage && other.url == url;
+
+  @override
+  int get hashCode => url.hashCode;
+}

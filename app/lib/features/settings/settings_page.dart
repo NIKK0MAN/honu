@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads.dart' show byteSize;
+import '../../core/image_store.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/updates.dart';
 import '../../core/session/settings.dart';
@@ -658,6 +660,14 @@ class _SettingsPageState extends State<SettingsPage> {
             value: '${_onOff(settings.hardwareDecoding)} · after restart',
             onSelect: () =>
                 settings.hardwareDecoding = !settings.hardwareDecoding,
+          ),
+        // Phones keep pictures (up to 500 MB, the least used go first);
+        // downloads' own art stays.
+        if (ImageStore.used)
+          _row(
+            'Clear picture cache',
+            value: byteSize(imageStore.cacheBytes),
+            onSelect: () => setState(imageStore.clear),
           ),
       ],
       _Section.about => [

@@ -66,12 +66,25 @@ class _PhoneShellState extends State<PhoneShell> {
 
   bool _started = false;
 
+  /// The libraries couldn't be fetched: the sections say so.
+  bool _offline = false;
+
   @override
   void initState() {
     super.initState();
+    _loadLibraries();
+  }
+
+  void _loadLibraries() {
+    if (_offline) setState(() => _offline = false);
     widget.jellyfin.libraries().then(
       (l) => mounted ? setState(() => _libraries = l) : null,
-      onError: (_) => mounted ? setState(() => _libraries = const []) : null,
+      onError: (Object e) => mounted
+          ? setState(() {
+              _libraries = const [];
+              _offline = PhoneOffline.means(e);
+            })
+          : null,
     );
   }
 
@@ -190,6 +203,20 @@ class _PhoneShellState extends State<PhoneShell> {
     final library = libraries
         .where((l) => l.collectionType == type)
         .firstOrNull;
+    if (library == null && _offline) {
+      return SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
+              child: PhoneNavButton(),
+            ),
+            PhoneOffline(jellyfin: widget.jellyfin, onRetry: _loadLibraries),
+          ],
+        ),
+      );
+    }
     if (library == null) {
       return SafeArea(
         child: Padding(

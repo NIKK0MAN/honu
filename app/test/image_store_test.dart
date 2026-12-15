@@ -1,0 +1,60 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/image_store.dart';
+
+void main() {
+  late HttpServer server;
+  late Directory tmp;
+  late ImageStore store;
+  var served = 0;
+
+  setUp(() async {
+    tmp = await Directory.systemTemp.createTemp('images');
+    store = ImageStore(
+      cacheFolder: '${tmp.path}/cache',
+      keptFolder: '${tmp.path}/kept',
+    );
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((r) {
+      served++;
+      r.response
+        ..add([1, 2, 3, r.uri.queryParameters['maxWidth']!.length])
+        ..close();
+    });
+  });
+  tearDown(() async {
+    await server.close(force: true);
+    await tmp.delete(recursive: true);
+  });
+
+  String url(int width, {String id = 'a'}) =>
+      'http://127.0.0.1:${server.port}/Items/$id/Images/Primary'
+      '?tag=t&maxWidth=$width&quality=90';
+
+  test(
+    'cached once, then read from disk; offline any size stands in',
+    () async {
+      expect(await store.bytes(url(300), {}), [1, 2, 3, 3]);
+      await Future<void>.delayed(const Duration(milliseconds: 50)); // written
+      expect(await store.bytes(url(300), {}), [1, 2, 3, 3]);
+      expect(served, 1);
+      expect(store.cacheBytes, 4);
+      final big = url(1200);
+      await server.close(force: true);
+      expect(await store.bytes(big, {}), [1, 2, 3, 3]);
+      store.clear();
+      expect(store.cacheBytes, 0);
+      expect(store.bytes(big, {}), throwsA(anything));
+    },
+  );
+
+  test('kept art serves offline and goes when forgotten', () async {
+    final small = url(300);
+    await store.keep(url(1200), {});
+    await server.close(force: true);
+    expect(await store.bytes(small, {}), [1, 2, 3, 4]);
+    store.forget(['/Items/a/Images/Primary?tag=t']);
+    expect(store.bytes(small, {}), throwsA(anything));
+  });
+}

@@ -156,19 +156,15 @@ class _PhoneHomeState extends State<PhoneHome> {
     final c = context.colors;
     if (_failed) {
       return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 16,
-            children: [
-              Text(
-                'Can’t reach the server.',
-                style: HonuPhoneText.body.copyWith(color: c.textSecondary),
-              ),
-              PhoneButton(label: 'Try again', onPressed: _load),
-            ],
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+              child: _search(),
+            ),
+            PhoneOffline(jellyfin: _jf, onRetry: _load),
+          ],
         ),
       );
     }

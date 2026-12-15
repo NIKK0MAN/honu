@@ -423,3 +423,50 @@ class PhoneDownloadButton extends StatelessWidget {
     },
   );
 }
+
+/// No server (offline, or it's down): said the same on every page that
+/// needs one, with the way to what's saved here and a try again.
+class PhoneOffline extends StatelessWidget {
+  const PhoneOffline({
+    super.key,
+    required this.jellyfin,
+    required this.onRetry,
+  });
+  final Jellyfin jellyfin;
+  final VoidCallback onRetry;
+
+  /// A failure that means the server can't be reached (not a bad answer).
+  static bool means(Object e) =>
+      e is JellyfinException && e.error == JellyfinError.unreachable;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          HonuIcon(HonuIcons.wifiOff, size: 28, color: c.textSecondary),
+          const SizedBox(height: 4),
+          Text(
+            'Can’t reach the server',
+            style: HonuPhoneText.button.copyWith(color: c.textPrimary),
+          ),
+          Text(
+            'What you’ve downloaded still plays and opens.',
+            style: HonuPhoneText.body.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          PhoneButton(
+            label: 'Downloads',
+            lit: true,
+            onPressed: () => openPhoneDownloads(context, jellyfin),
+          ),
+          PhoneButton(label: 'Try again', onPressed: onRetry),
+        ],
+      ),
+    );
+  }
+}
