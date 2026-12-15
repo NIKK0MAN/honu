@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'core/downloads.dart';
 import 'core/desktop_bridge.dart';
 import 'core/log.dart';
 import 'core/playback/engine.dart';
@@ -39,6 +40,7 @@ void main() {
   soundOnlyMusic = Platform.isLinux || Platform.isMacOS || Platform.isWindows;
   // The iPhone: Apple's own player, which plays on with the phone locked.
   nativeMusic = Platform.isIOS;
+  downloads.cellular = settings.downloadOnCellular;
   desktopBridge = true;
   // The volume as you left it, saved a moment after it stops changing.
   appVolume.value = settings.volume;

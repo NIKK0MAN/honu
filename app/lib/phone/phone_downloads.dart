@@ -354,17 +354,21 @@ class _Row extends StatelessWidget {
                       color: arriving ? c.accentSage : c.textTertiary,
                     ),
                   ),
-                  if (arriving)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 3,
-                        color: c.accentSage,
-                        backgroundColor: c.borderHairline,
-                      ),
-                    ),
                 ],
+              ),
+            ),
+            // Its ring while it comes (a group: all of them together), then
+            // the saved mark.
+            SizedBox.square(
+              dimension: 20,
+              child: DownloadMark(
+                progress:
+                    items.fold(
+                      0.0,
+                      (sum, x) => sum + (x.done ? 1 : x.progress ?? 0),
+                    ) /
+                    items.length,
+                color: c.accentSage,
               ),
             ),
           ],

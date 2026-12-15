@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:material_ui/material_ui.dart';
 
 import 'home_dir.dart';
@@ -34,6 +35,17 @@ class Downloads extends ChangeNotifier {
 
   final _all = <String, Download>{};
   bool _loaded = false;
+
+  /// May use cellular data (Settings); off, downloads wait for Wi-Fi.
+  /// iPhones only for now: elsewhere they go over whatever's there.
+  bool cellular = true;
+
+  /// iPhones hand downloads to iOS (ios/Runner/AppDelegate.swift), so they
+  /// carry on locked or in the background; these are on their way there.
+  static final _iosChannel = Platform.isIOS
+      ? const MethodChannel('honu/download')
+      : null;
+  final _sent = <String>{};
   final _queue = <(Jellyfin, String)>[];
   String? _running;
   HttpClient? _http;
@@ -54,6 +66,16 @@ class Downloads extends ChangeNotifier {
     } on Object {
       // None yet, or unreadable: start empty.
     }
+    // Ones that arrived while Honu wasn't running (iOS finished them).
+    for (final d in _all.values.where((d) => !d.done)) {
+      final f = fileFor(d.item.id);
+      if (f.existsSync()) {
+        d
+          ..done = true
+          ..bytes = f.lengthSync();
+      }
+    }
+    _iosChannel?.setMethodCallHandler(_fromIos);
     // One cut off when the app closed starts again from the beginning.
     for (final d in _all.values.where((d) => !d.done)) {
       d.bytes = 0;
@@ -98,7 +120,11 @@ class Downloads extends ChangeNotifier {
     for (final item in items) {
       if (_all.containsKey(item.id)) continue;
       _all[item.id] = Download(item);
-      _queue.add((jf, item.id));
+      if (_iosChannel != null) {
+        _toIos(jf, _all[item.id]!);
+      } else {
+        _queue.add((jf, item.id));
+      }
       // Its pictures too, so it shows offline (phones keep them).
       if (ImageStore.used) {
         for (final a in _art(item)) {
@@ -125,10 +151,62 @@ class Downloads extends ChangeNotifier {
     for (final d in _all.values) {
       final id = d.item.id;
       if (d.done || id == _running || _queue.any((q) => q.$2 == id)) continue;
+      if (_iosChannel != null) {
+        // iOS keeps the ones it has (and their progress) and starts the rest.
+        if (!_sent.contains(id)) _toIos(jf, d);
+        continue;
+      }
       d.bytes = 0;
       _queue.add((jf, id));
     }
     _next();
+  }
+
+  void _toIos(Jellyfin jf, Download d) {
+    _sent.add(d.item.id);
+    _iosChannel!
+        .invokeMethod<void>('start', {
+          'id': d.item.id,
+          'name': d.item.title,
+          'url': '${jf.baseUrl}/Items/${d.item.id}/Download',
+          'headers': jf.headers,
+          'to': fileFor(d.item.id).path,
+          'cellular': cellular,
+        })
+        .catchError((Object e) {
+          _sent.remove(d.item.id);
+          log('[downloads] could not start ${d.item.name}: $e');
+        });
+  }
+
+  Future<void> _fromIos(MethodCall call) async {
+    final args = (call.arguments as Map).cast<String, Object?>();
+    final d = _all[args['id']];
+    if (d == null) return; // deleted meanwhile
+    switch (call.method) {
+      case 'progress':
+        d.bytes = args['bytes'] as int? ?? d.bytes;
+        final total = args['total'] as int? ?? -1;
+        d.total = total > 0 ? total : null;
+      case 'done':
+        _sent.remove(d.item.id);
+        final f = fileFor(d.item.id);
+        d
+          ..done = true
+          ..total = null
+          ..bytes = f.existsSync() ? f.lengthSync() : d.bytes;
+        log('[downloads] saved ${d.item.name} (${d.bytes} bytes)');
+        _save();
+      case 'failed':
+        _sent.remove(d.item.id);
+        log('[downloads] ${d.item.name} failed: ${args['error']}');
+        // Waiting again: it starts over when the server answers.
+        d
+          ..bytes = 0
+          ..total = null;
+        _save();
+    }
+    notifyListeners();
   }
 
   /// Deletes a download, or stops one on its way.
@@ -146,6 +224,9 @@ class Downloads extends ChangeNotifier {
     _queue.removeWhere((q) => q.$2 == id);
     if (_running == id) {
       _http?.close(force: true); // the transfer stops and cleans up
+    }
+    if (_sent.remove(id)) {
+      _iosChannel?.invokeMethod<void>('cancel', {'id': id});
     }
     for (final f in [fileFor(id), File('${fileFor(id).path}.part')]) {
       try {

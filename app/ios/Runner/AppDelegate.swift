@@ -1,3 +1,4 @@
+import ActivityKit
 import AVFoundation
 import Flutter
 import MediaPlayer
@@ -43,9 +44,20 @@ import UIKit
     listenToRemoteCommands()
 
     songs = Songs(messenger: registrar.messenger())
+    fetches.attach(messenger: registrar.messenger())
   }
 
   private var songs: Songs?
+
+  /// Downloads go on with the phone locked or Honu in the background: iOS
+  /// wakes Honu when they finish, and this tells it it's done.
+  override func application(
+    _ application: UIApplication,
+    handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    fetches.finished[identifier] = completionHandler
+  }
 
   /// The song the lock screen and Control Centre show, or none.
   private func nowPlaying(_ song: [String: Any]?) {
@@ -218,5 +230,197 @@ class Songs {
     players.removeValue(forKey: id)?.pause()
     status.removeValue(forKey: id)?.invalidate()
     watching.removeValue(forKey: id)?.forEach(NotificationCenter.default.removeObserver)
+  }
+}
+
+/// Downloads to this phone in iOS's background sessions (lib/core/
+/// downloads.dart asks over "honu/download"), so they carry on with the
+/// phone locked, Honu in the background or closed by iOS. Each one moves
+/// straight to the path Honu gave, so a download that finished while Honu
+/// wasn't running is found there next time. Two sessions: one may use
+/// cellular data, one waits for Wi-Fi.
+let fetches = Fetches()
+
+class Fetches: NSObject, URLSessionDownloadDelegate {
+  private var channel: FlutterMethodChannel?
+  /// iOS's "all done" for a session, called once Honu has handled them.
+  var finished: [String: () -> Void] = [:]
+  /// Where each download (by item id) goes when it arrives.
+  private var paths: [String: String] {
+    get { UserDefaults.standard.dictionary(forKey: "honu.fetchPaths") as? [String: String] ?? [:] }
+    set { UserDefaults.standard.set(newValue, forKey: "honu.fetchPaths") }
+  }
+  private var told: [String: Date] = [:]
+
+  private lazy var anyNetwork = session("dev.honu.downloads", cellular: true)
+  private lazy var wifiOnly = session("dev.honu.downloads.wifi", cellular: false)
+
+  private func session(_ id: String, cellular: Bool) -> URLSession {
+    let config = URLSessionConfiguration.background(withIdentifier: id)
+    config.allowsCellularAccess = cellular
+    config.sessionSendsLaunchEvents = true
+    config.isDiscretionary = false
+    return URLSession(configuration: config, delegate: self, delegateQueue: .main)
+  }
+
+  func attach(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "honu/download", binaryMessenger: messenger)
+    self.channel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result)
+    }
+    // Reconnect to downloads still running from before.
+    _ = anyNetwork
+    _ = wifiOnly
+  }
+
+  private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+    let id = args["id"] as? String ?? ""
+    switch call.method {
+    case "start":
+      guard let url = URL(string: args["url"] as? String ?? ""),
+        let to = args["to"] as? String
+      else { return result(nil) }
+      let cellular = args["cellular"] as? Bool ?? true
+      paths[id] = to
+      names[id] = args["name"] as? String ?? "Download"
+      tasks { all in
+        // Already on its way (from before Honu restarted): leave it.
+        if all.contains(where: { $0.taskDescription == id }) { return result(nil) }
+        var request = URLRequest(url: url)
+        for (k, v) in args["headers"] as? [String: String] ?? [:] {
+          request.setValue(v, forHTTPHeaderField: k)
+        }
+        let task = (cellular ? self.anyNetwork : self.wifiOnly).downloadTask(with: request)
+        task.taskDescription = id
+        task.resume()
+        self.coming[id] = (0, 0)
+        self.island()
+        result(nil)
+      }
+    case "cancel":
+      paths[id] = nil
+      coming[id] = nil
+      island()
+      tasks { all in
+        all.filter { $0.taskDescription == id }.forEach { $0.cancel() }
+        result(nil)
+      }
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func tasks(_ then: @escaping ([URLSessionTask]) -> Void) {
+    anyNetwork.getAllTasks { a in
+      self.wifiOnly.getAllTasks { b in DispatchQueue.main.async { then(a + b) } }
+    }
+  }
+
+  func urlSession(
+    _ session: URLSession, downloadTask: URLSessionDownloadTask,
+    didWriteData _: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
+  ) {
+    guard let id = downloadTask.taskDescription else { return }
+    // A few a second is enough for the rings.
+    if let last = told[id], Date().timeIntervalSince(last) < 0.25 { return }
+    told[id] = Date()
+    coming[id] = (totalBytesWritten, max(0, totalBytesExpectedToWrite))
+    island()
+    channel?.invokeMethod(
+      "progress",
+      arguments: ["id": id, "bytes": totalBytesWritten, "total": totalBytesExpectedToWrite])
+  }
+
+  func urlSession(
+    _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
+  ) {
+    guard let id = downloadTask.taskDescription, let to = paths[id] else { return }
+    let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
+    if status >= 400 { return }  // reported as failed below
+    let dest = URL(fileURLWithPath: to)
+    try? FileManager.default.createDirectory(
+      at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? FileManager.default.removeItem(at: dest)
+    // It must move now: iOS deletes the temporary file after this returns.
+    try? FileManager.default.moveItem(at: location, to: dest)
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    guard let id = task.taskDescription else { return }
+    told[id] = nil
+    if coming.removeValue(forKey: id) != nil { arrived += 1 }
+    island(final: coming.isEmpty)
+    let status = (task.response as? HTTPURLResponse)?.statusCode ?? 200
+    let path = paths[id]
+    paths[id] = nil
+    if error == nil, status < 400, let path = path, FileManager.default.fileExists(atPath: path) {
+      channel?.invokeMethod("done", arguments: ["id": id])
+    } else {
+      let why = error?.localizedDescription ?? "server said \(status)"
+      channel?.invokeMethod("failed", arguments: ["id": id, "error": why])
+    }
+  }
+
+  // The Dynamic Island and lock screen (ios/DownloadsActivity): what's
+  // coming, all of it together.
+  private var names: [String: String] = [:]
+  private var coming: [String: (bytes: Int64, total: Int64)] = [:]
+  private var arrived = 0
+  private var activity: Any?  // Activity<DownloadsAttributes>, iOS 16.2+
+  private var shown = Date.distantPast
+
+  private func island(final: Bool = false) {
+    guard #available(iOS 16.2, *) else { return }
+    // Once a second is plenty (and what iOS allows to show smoothly).
+    if !final && Date().timeIntervalSince(shown) < 1 && activity != nil { return }
+    shown = Date()
+    let total = coming.values.reduce(Int64(0)) { $0 + $1.total }
+    let bytes = coming.values.reduce(Int64(0)) { $0 + $1.bytes }
+    let left = coming.count
+    let all = left + arrived
+    let state = DownloadsAttributes.ContentState(
+      title: left == 1
+        ? (names[coming.keys.first!] ?? "Download")
+        : left == 0
+          ? "\(arrived) \(arrived == 1 ? "download" : "downloads")"
+          : "\(arrived) of \(all)",
+      progress: left == 0
+        ? 1 : (Double(arrived) + (total > 0 ? Double(bytes) / Double(total) : 0) * Double(left))
+          / Double(max(1, all)),
+      left: left)
+    let content = ActivityContent(state: state, staleDate: nil)
+    if let current = activity as? Activity<DownloadsAttributes> {
+      Task {
+        if left == 0 {
+          await current.end(content, dismissalPolicy: .after(Date().addingTimeInterval(4)))
+        } else {
+          await current.update(content)
+        }
+      }
+      if left == 0 {
+        activity = nil
+        arrived = 0
+      }
+    } else if left > 0, ActivityAuthorizationInfo().areActivitiesEnabled {
+      activity = try? Activity.request(
+        attributes: DownloadsAttributes(), content: content, pushType: nil)
+    }
+  }
+
+  func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    guard let id = session.configuration.identifier else { return }
+    DispatchQueue.main.async { self.finished.removeValue(forKey: id)?() }
+  }
+}
+
+/// The same as ios/DownloadsActivity's (iOS matches them by name).
+@available(iOS 16.1, *)
+struct DownloadsAttributes: ActivityAttributes {
+  struct ContentState: Codable, Hashable {
+    var title: String
+    var progress: Double
+    var left: Int
   }
 }

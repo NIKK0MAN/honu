@@ -6,7 +6,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/downloads.dart' show byteSize;
+import '../../core/downloads.dart' show byteSize, downloads;
 import '../../core/image_store.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/updates.dart';
@@ -660,6 +660,16 @@ class _SettingsPageState extends State<SettingsPage> {
             value: '${_onOff(settings.hardwareDecoding)} · after restart',
             onSelect: () =>
                 settings.hardwareDecoding = !settings.hardwareDecoding,
+          ),
+        // New downloads only; ones on their way keep going as they were.
+        if (Platform.isIOS)
+          _row(
+            'Download over cellular',
+            value: _onOff(settings.downloadOnCellular),
+            onSelect: () {
+              settings.downloadOnCellular = !settings.downloadOnCellular;
+              downloads.cellular = settings.downloadOnCellular;
+            },
           ),
         // Phones keep pictures (up to 500 MB, the least used go first);
         // downloads' own art stays.
