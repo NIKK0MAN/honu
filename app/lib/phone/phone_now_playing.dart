@@ -57,7 +57,15 @@ Future<void> _leaveFor(
 }
 
 // The pull-down pill over the art.
-const _pillWidth = 36.0, _pillHeight = 5.0, _pillGap = 10.0;
+const _pillWidth = 36.0, _pillHeight = 5.0;
+
+/// The art's gap to the screen's sides; above it, under the camera, twice
+/// that (the pull-down pill halfway). The menu's body keeps the same gap.
+const phoneArtSide = 16.0;
+
+/// The screen's corner radius on today's iPhones: the menu's top corners
+/// are rounded [phoneArtSide] inside it, so their curves run alongside.
+const _screenCorner = 55.0;
 
 String _time(Duration d) =>
     '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
@@ -215,75 +223,63 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
               // far below the camera as above the art, which moves down
               // only that far.
               final camera = math.max(0.0, top - 11); // the island's bottom
-              final pillTop = camera + _pillGap;
-              final artTop = pillTop + _pillHeight + _pillGap;
-              final artBottom = artTop + w;
-              // The wheel as big as it was before the pill (as big as the
-              // room left then), as far below the art as above the phone's
-              // bottom.
+              final artTop = camera + 2 * phoneArtSide;
+              final pillTop = camera + phoneArtSide - _pillHeight / 2;
+              final art = w - 2 * phoneArtSide;
+              final artBottom = artTop + art;
+              // The song under the art.
+              final textTop = artBottom + 14;
+              final textBottom = textTop + 54;
+              // The wheel as big as the room left, as far below the song
+              // as above the phone's bottom.
               final wheel = math.min(
                 w - 56,
-                box.maxHeight - bottom - (top + w) - 32,
+                box.maxHeight - bottom - textBottom - 24,
               );
               final wheelTop =
-                  artBottom + (box.maxHeight - artBottom - wheel) / 2;
+                  textBottom + (box.maxHeight - textBottom - wheel) / 2;
+              // The menu's body comes down over the art and the song.
+              final menuBottom = textBottom + 4;
               final centre = Offset(w / 2, wheelTop + wheel / 2);
               final ringR = 148 * wheel / 310;
               final side = _sideAngle(
                 Offset(w / 2, wheelTop + wheel / 2),
                 ringR,
-                artBottom,
+                menuBottom,
               );
               return AnimatedBuilder(
                 animation: _grow,
                 builder: (context, _) {
                   final t = _grow.value;
-                  final shape = _menuShape(centre, ringR, w, artBottom, t);
+                  final shape = _menuShape(centre, ringR, w, menuBottom, t);
                   return Stack(
                     fit: StackFit.expand,
                     children: [
                       Positioned(
-                        left: 0,
+                        left: phoneArtSide,
                         top: artTop,
-                        width: w,
-                        height: w,
+                        width: art,
+                        height: art,
                         child: PhoneArtTap(
-                          child: cover == null
-                              ? ColoredBox(color: tint ?? c.surfaceGlass)
-                              : HonuImage(
-                                  url: jf.imageUrl(cover, maxWidth: 1200),
-                                  headers: jf.headers,
-                                  width: 1200,
-                                  blurHash: coverHash,
-                                ),
-                        ),
-                      ),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: artBottom - 150,
-                        height: 150,
-                        child: IgnorePointer(
-                          child: _fade(
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Color(0x00000000),
-                                    Color(0x99000000),
-                                  ],
-                                ),
-                              ),
-                            ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(phoneArtSide),
+                            child: cover == null
+                                ? ColoredBox(color: tint ?? c.surfaceGlass)
+                                : HonuImage(
+                                    url: jf.imageUrl(cover, maxWidth: 1200),
+                                    headers: jf.headers,
+                                    width: 1200,
+                                    blurHash: coverHash,
+                                  ),
                           ),
                         ),
                       ),
+                      // The song under the art, in line with its edges.
                       Positioned(
-                        left: 24,
-                        right: 24,
-                        bottom: box.maxHeight - artBottom + 20,
+                        left: phoneArtSide,
+                        right: phoneArtSide,
+                        top: textTop,
+                        height: textBottom - textTop,
                         child: _fade(
                           Row(
                             // The heart halfway between the name and artist.
@@ -481,8 +477,8 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                       // Pulled down past its top, a list closes the tray too
                       // (it takes the swipe otherwise).
                       Positioned(
-                        left: 0,
-                        right: 0,
+                        left: phoneArtSide,
+                        right: phoneArtSide,
                         top: artTop,
                         // The buttons' gap to the seek ring's outer edge, the same above
                         // them to the queue.
@@ -657,22 +653,34 @@ Path _menuShape(Offset c, double r, double w, double artBottom, double t) {
   // The body is a rounded bar from the start (a pod's body, not a flat
   // line), so the neck never ends in sharp tips; then it slides up.
   final thick = r * 0.4 * out;
-  final top = ui.lerpDouble(bottom - thick, 0, up)!;
+  // Up to [phoneArtSide] below the screen's top, as far in as from its sides.
+  final top = ui.lerpDouble(bottom - thick, phoneArtSide, up)!;
   final rf = math.max(0.5, r * 0.335 * out);
   final fy = bottom + rf;
   final dy = c.dy - fy;
   final fx = c.dx + math.sqrt(math.max(0, math.pow(r + rf, 2) - dy * dy));
-  final half = math.max(ui.lerpDouble(r * 0.5, w / 2, out)!, fx - c.dx + thick);
+  final half = math.max(
+    ui.lerpDouble(r * 0.5, w / 2 - phoneArtSide, out)!,
+    fx - c.dx + thick,
+  );
   final a = math.atan2(c.dy - fy, c.dx - fx); // fillet centre to ring centre
   final p = math.atan2(fy - c.dy, fx - c.dx); // ring centre to fillet centre
+  final low = Radius.circular(math.min(thick / 2, half - (fx - c.dx)));
+  // Its top corners round as the screen's do, [phoneArtSide] inside them.
+  final high = Radius.circular(
+    ui.lerpDouble(low.x, _screenCorner - phoneArtSide, up)!,
+  );
   final body = Path()
     ..addRRect(
-      RRect.fromLTRBR(
+      RRect.fromLTRBAndCorners(
         c.dx - half,
         top,
         c.dx + half,
         bottom,
-        Radius.circular(math.min(thick / 2, half - (fx - c.dx))),
+        topLeft: high,
+        topRight: high,
+        bottomLeft: low,
+        bottomRight: low,
       ),
     );
   final neck = Path()

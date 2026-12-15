@@ -114,32 +114,48 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
           ListView(
             padding: EdgeInsets.only(bottom: 140 + bottom),
             children: [
-              // The page's colour behind the clock and camera.
-              SizedBox(height: top),
-              LayoutBuilder(
-                builder: (context, box) => PhoneArtTap(
-                  child: SizedBox.square(
-                    dimension: box.maxWidth,
-                    child: cover == null
-                        ? ColoredBox(color: tint ?? c.surfaceGlass)
-                        : HonuImage(
-                            url: _jf.imageUrl(cover, maxWidth: 1200),
-                            headers: _jf.headers,
-                            width: 1200,
-                            blurHash: album.artBlurHash,
-                          ),
+              // The page's colour behind the clock and camera; the cover
+              // in from the sides and under the camera as Now Playing's.
+              SizedBox(height: math.max(0.0, top - 11) + 2 * phoneArtSide),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: phoneArtSide),
+                child: LayoutBuilder(
+                  builder: (context, box) => PhoneArtTap(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(phoneArtSide),
+                      child: SizedBox.square(
+                        dimension: box.maxWidth,
+                        child: cover == null
+                            ? ColoredBox(color: tint ?? c.surfaceGlass)
+                            : HonuImage(
+                                url: _jf.imageUrl(cover, maxWidth: 1200),
+                                headers: _jf.headers,
+                                width: 1200,
+                                blurHash: album.artBlurHash,
+                              ),
+                      ),
+                    ),
                   ),
                 ),
               ),
+              // Its name under the cover where Now Playing has the song's.
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+                padding: const EdgeInsets.fromLTRB(
+                  phoneArtSide,
+                  14,
+                  phoneArtSide,
+                  12,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 6,
+                  spacing: 4,
                   children: [
                     Text(
                       album.name,
-                      style: HonuPhoneText.title.copyWith(color: c.textPrimary),
+                      style: HonuPhoneText.title.copyWith(
+                        fontSize: 24,
+                        color: c.textPrimary,
+                      ),
                     ),
                     // The artist's name opens their page.
                     GestureDetector(
@@ -282,7 +298,8 @@ class _Song extends StatelessWidget {
       onLongPress: onHold,
       child: Container(
         height: 52,
-        margin: const EdgeInsets.symmetric(horizontal: 24),
+        // In line with the cover's edges.
+        margin: const EdgeInsets.symmetric(horizontal: phoneArtSide),
         decoration: BoxDecoration(
           border: last
               ? null
