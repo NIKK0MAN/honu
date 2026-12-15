@@ -147,7 +147,9 @@ class _HonuAppState extends State<HonuApp> {
             ),
           ),
         ),
-        home: startPage(signedOut: widget.store.profiles.isEmpty),
+        home: phoneLayout && widget.store.profiles.isNotEmpty
+            ? const PhoneResumePage()
+            : startPage(signedOut: widget.store.profiles.isEmpty),
       ),
     );
   }

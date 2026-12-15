@@ -11,6 +11,7 @@ import '../features/player/player_page.dart';
 import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import 'phone_album.dart' show openPhoneAlbum;
 import 'phone_details.dart';
 import 'phone_now_playing.dart';
 import 'phone_menu.dart';
@@ -107,6 +108,32 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
   Future<void> _open(List<Download> items) async {
     final first = items.first.item;
     if (!items.first.done) return;
+    // Online: its page, to choose what to do (play, shuffle, an episode).
+    // Offline the pages can't load, so it plays (or opens) at once.
+    if (!_offline) {
+      if (first.isTrack) {
+        return openPhoneAlbum(
+          context,
+          _jf,
+          MediaItem({
+            'Id': first.albumId ?? first.id,
+            'Type': 'MusicAlbum',
+            'Name': first.album ?? first.name,
+          }),
+        );
+      }
+      return openPhoneItem(
+        context,
+        _jf,
+        first.isEpisode
+            ? MediaItem({
+                'Id': first.seriesId,
+                'Type': 'Series',
+                'Name': first.title,
+              })
+            : first,
+      );
+    }
     if (first.isTrack) {
       final music = HonuServices.maybeOf(context)?.music;
       if (music == null) return;
@@ -123,16 +150,6 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
         MaterialPageRoute<void>(
           builder: (_) => PlayerPage(jellyfin: _jf, item: first),
         ),
-      );
-    } else if (!_offline) {
-      openPhoneItem(
-        context,
-        _jf,
-        MediaItem({
-          'Id': first.seriesId,
-          'Type': 'Series',
-          'Name': first.title,
-        }),
       );
     } else {
       // Offline: the episodes in order, the first one playing.

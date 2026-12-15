@@ -3,6 +3,7 @@
 // watching and Next up as wide cards with progress, Recently added as
 // posters.
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show Drag;
 
 import '../ui/logo.dart';
 
@@ -13,6 +14,7 @@ import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_friend.dart';
+import 'phone_album.dart' show openPhoneAlbum;
 import 'phone_details.dart';
 import 'phone_menu.dart';
 import 'phone_search.dart';
@@ -23,14 +25,23 @@ import 'phone_downloads.dart';
 import 'phone_ui.dart';
 
 class PhoneHome extends StatefulWidget {
-  const PhoneHome({super.key, required this.jellyfin});
+  const PhoneHome({super.key, required this.jellyfin, this.onSection});
   final Jellyfin jellyfin;
+
+  /// A Recently added heading tapped: its library's section (movies,
+  /// tvshows).
+  final ValueChanged<String>? onSection;
 
   @override
   State<PhoneHome> createState() => _PhoneHomeState();
 }
 
-typedef _Row = ({String title, List<MediaItem> items, bool wide});
+typedef _Row = ({
+  String title,
+  List<MediaItem> items,
+  bool wide,
+  String? section,
+});
 
 class _PhoneHomeState extends State<PhoneHome> {
   Jellyfin get _jf => widget.jellyfin;
@@ -47,6 +58,7 @@ class _PhoneHomeState extends State<PhoneHome> {
   bool _pod = false;
   final _presence = GlobalKey<PresenceState>();
   final _scroll = ScrollController();
+  Drag? _drag; // a scroll that started by closing the pod
 
   @override
   void dispose() {
@@ -74,13 +86,22 @@ class _PhoneHomeState extends State<PhoneHome> {
       final libraries = await _jf.libraries();
       final shown = [
         for (final l in libraries)
-          if (l.collectionType == 'movies' || l.collectionType == 'tvshows') l,
+          if (const [
+            'movies',
+            'tvshows',
+            'music',
+            'books',
+          ].contains(l.collectionType))
+            l,
       ];
       final r = await Future.wait([
         _jf.suggestions(),
         _jf.continueWatching(),
         _jf.nextUp(),
-        for (final l in shown) _jf.latest(l.id),
+        for (final l in shown)
+          l.collectionType == 'music'
+              ? _jf.latestAlbums(l.id)
+              : _jf.latest(l.id),
       ]);
       if (!mounted) return;
       // Next up without what's already in Continue watching.
@@ -88,7 +109,7 @@ class _PhoneHomeState extends State<PhoneHome> {
       setState(() {
         _hero = r[0].where((i) => i.backdrop != null).take(6).toList();
         _rows = <_Row>[
-          (title: 'Continue watching', items: r[1], wide: true),
+          (title: 'Continue watching', items: r[1], wide: true, section: null),
           (
             title: 'Next up',
             items: [
@@ -96,9 +117,15 @@ class _PhoneHomeState extends State<PhoneHome> {
                 if (!resumed.contains(i.seriesId ?? i.id)) i,
             ],
             wide: true,
+            section: null,
           ),
           for (final (i, l) in shown.indexed)
-            (title: 'Recently added · ${l.name}', items: r[3 + i], wide: false),
+            (
+              title: 'Recently added · ${l.name}',
+              items: r[3 + i],
+              wide: false,
+              section: l.collectionType,
+            ),
         ].where((row) => row.items.isNotEmpty).toList();
         _loaded = true;
       });
@@ -156,9 +183,18 @@ class _PhoneHomeState extends State<PhoneHome> {
                   ),
                 ),
               for (final row in _rows) ...[
-                PhoneHeading(row.title),
+                PhoneHeading(
+                  row.title,
+                  onTap: row.section == null || widget.onSection == null
+                      ? null
+                      : () => widget.onSection!(row.section!),
+                ),
                 SizedBox(
-                  height: row.wide ? 160 : 210,
+                  height: row.wide
+                      ? 160
+                      : row.section == 'music'
+                      ? 190
+                      : 210,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -166,12 +202,18 @@ class _PhoneHomeState extends State<PhoneHome> {
                     separatorBuilder: (_, _) => const SizedBox(width: 12),
                     itemBuilder: (_, i) => GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => openPhoneItem(context, _jf, row.items[i]),
+                      onTap: () => row.items[i].isAlbum
+                          ? openPhoneAlbum(context, _jf, row.items[i])
+                          : openPhoneItem(context, _jf, row.items[i]),
                       onLongPress: () =>
                           showPhoneHoldMenu(context, _jf, row.items[i]),
                       child: row.wide
                           ? _WideCard(jellyfin: _jf, item: row.items[i])
-                          : _PosterCard(jellyfin: _jf, item: row.items[i]),
+                          : _PosterCard(
+                              jellyfin: _jf,
+                              item: row.items[i],
+                              square: row.section == 'music',
+                            ),
                     ),
                   ),
                 ),
@@ -179,7 +221,7 @@ class _PhoneHomeState extends State<PhoneHome> {
             ],
           ),
         ),
-        // A tap below the open pod closes it (Presence handles the rest
+        // A tap or scroll below the open pod closes it (Presence handles the rest
         // of its own box).
         if (_pod)
           Positioned.fill(
@@ -191,6 +233,14 @@ class _PhoneHomeState extends State<PhoneHome> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _presence.currentState?.back(),
+              // A scroll there closes it and scrolls the page.
+              onVerticalDragStart: (d) {
+                _presence.currentState?.back();
+                _drag = _scroll.position.drag(d, () => _drag = null);
+              },
+              onVerticalDragUpdate: (d) => _drag?.update(d),
+              onVerticalDragEnd: (d) => _drag?.end(d),
+              onVerticalDragCancel: () => _drag?.cancel(),
             ),
           ),
       ],
@@ -440,23 +490,30 @@ class _WideCard extends StatelessWidget {
 
 /// A poster with its title under it (Recently added).
 class _PosterCard extends StatelessWidget {
-  const _PosterCard({required this.jellyfin, required this.item});
+  const _PosterCard({
+    required this.jellyfin,
+    required this.item,
+    this.square = false,
+  });
   final Jellyfin jellyfin;
   final MediaItem item;
 
+  /// An album's cover: square, a little wider.
+  final bool square;
+
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 110,
+    width: square ? 140 : 110,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          height: 165,
+          height: square ? 140 : 165,
           child: PhoneArt(
             jellyfin: jellyfin,
             item: item,
-            image: item.poster,
-            width: 110,
+            image: square ? item.cover : item.poster,
+            width: square ? 140 : 110,
           ),
         ),
         const SizedBox(height: 8),

@@ -81,5 +81,10 @@ void main() {
     expect(q.queryParameters['Container'], contains('flac'));
     expect(q.queryParameters['TranscodingProtocol'], 'hls');
     expect(q.queryParameters['AudioCodec'], 'aac');
+    // Full quality: a FLAC's ~1,000 kbps is under the cap.
+    expect(
+      int.parse(q.queryParameters['MaxStreamingBitrate']!),
+      greaterThan(10000000),
+    );
   });
 }

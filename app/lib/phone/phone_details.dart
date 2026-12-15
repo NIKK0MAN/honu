@@ -738,7 +738,17 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                   ),
                 ],
               ),
-              PhoneBackButton(tint: _tint),
+              // Back stays over Friends and below, even with the art
+              // tapped bare: it fades back in past halfway there.
+              ListenableBuilder(
+                listenable: _scroll,
+                builder: (context, _) => PhoneBackButton(
+                  tint: _tint,
+                  always:
+                      _scroll.hasClients &&
+                      _scroll.offset > (_firstHeight ?? screen) / 2,
+                ),
+              ),
               if (_picking case final picked?)
                 Positioned(
                   left: 24,

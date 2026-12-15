@@ -160,9 +160,10 @@ class MediaItem {
         : path.substring(dot + 1).toUpperCase();
   }
 
-  /// A song's (or album's) first artist, to open their page.
+  /// A song's (or album's) album artist, else its first artist, to open
+  /// their page: the one [artist] names.
   ({String id, String name})? get artistRef {
-    for (final key in ['ArtistItems', 'AlbumArtists']) {
+    for (final key in ['AlbumArtists', 'ArtistItems']) {
       final first = (raw[key] as List?)?.firstOrNull as Map?;
       if (first?['Id'] case final String id) {
         return (id: id, name: first!['Name'] as String? ?? '');
@@ -1428,7 +1429,8 @@ class Jellyfin {
 
   /// A song for Apple's player (the iPhone): the original file when it's a
   /// kind Apple plays, else turned into AAC by the server, as HLS (Apple's
-  /// own streaming; the key in the address reaches its pieces too).
+  /// own streaming; the key in the address reaches its pieces too). No
+  /// bitrate cap, so a FLAC plays as the original, not squeezed.
   String appleAudioUrl(MediaItem track) =>
       Uri.parse('$baseUrl/Audio/${track.id}/universal')
           .replace(
@@ -1441,7 +1443,7 @@ class Jellyfin {
               'TranscodingContainer': 'ts',
               'TranscodingProtocol': 'hls',
               'AudioCodec': 'aac',
-              'MaxStreamingBitrate': '320000',
+              'MaxStreamingBitrate': '400000000',
             },
           )
           .toString();

@@ -12,6 +12,42 @@ import '../ui/user_face.dart';
 import 'phone_sign_in.dart';
 import 'phone_ui.dart';
 
+/// The phone at launch: straight into the last profile's Home (you go
+/// to Who's watching from Settings' Switch profile); Who's watching when
+/// that profile is gone or its sign-in has run out.
+class PhoneResumePage extends StatefulWidget {
+  const PhoneResumePage({super.key});
+
+  @override
+  State<PhoneResumePage> createState() => _PhoneResumePageState();
+}
+
+class _PhoneResumePageState extends State<PhoneResumePage> {
+  bool _choose = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _resume());
+  }
+
+  Future<void> _resume() async {
+    final services = HonuServices.of(context);
+    final last = services.settings.activeUser;
+    final p = services.store.profiles
+        .where((p) => p.userId == last)
+        .firstOrNull;
+    final jf = p == null ? null : await services.store.open(p);
+    if (!mounted) return;
+    if (jf == null) return setState(() => _choose = true);
+    services.goHome(context, jf);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _choose ? const PhoneWhosWatchingPage() : const Scaffold();
+}
+
 class PhoneWhosWatchingPage extends StatelessWidget {
   const PhoneWhosWatchingPage({super.key});
 

@@ -534,20 +534,42 @@ class PhoneArt extends StatelessWidget {
 
 /// A row heading (Figma "Continue watching").
 class PhoneHeading extends StatelessWidget {
-  const PhoneHeading(this.text, {super.key});
+  const PhoneHeading(this.text, {super.key, this.onTap});
   final String text;
 
+  /// Tappable (a chevron after it): goes where the row comes from.
+  final VoidCallback? onTap;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 28, 24, 12),
-    child: Text(
-      text,
-      style: HonuPhoneText.title.copyWith(
-        fontSize: 19,
-        color: context.colors.textPrimary,
-      ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final style = HonuPhoneText.title.copyWith(
+      fontSize: 19,
+      color: c.textPrimary,
+    );
+    final heading = Padding(
+      padding: const EdgeInsets.fromLTRB(24, 28, 24, 12),
+      child: onTap == null
+          ? Text(text, style: style)
+          : Row(
+              spacing: 6,
+              children: [
+                Flexible(child: Text(text, style: style)),
+                HonuIcon(HonuIcons.chev, size: 16, color: c.textTertiary),
+              ],
+            ),
+    );
+    return onTap == null
+        ? heading
+        : Semantics(
+            button: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: heading,
+            ),
+          );
+  }
 }
 
 /// The TV's pod (a play circle joined to a pill), fitted to [width]: the

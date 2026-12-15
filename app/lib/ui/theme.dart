@@ -68,6 +68,10 @@ class _Clipped extends PageTransitionsBuilder {
   }
 }
 
+/// A phone page whose own dragging the swipe back would fight (Explore's
+/// wall): back only by its button.
+const noSwipeBack = RouteSettings(name: 'no-swipe-back');
+
 /// A phone page swiped right, from anywhere on it, slides back to the one
 /// before, as iOS's edge swipe does. Around the page, so its rows that
 /// scroll sideways get the swipe first.
@@ -87,7 +91,10 @@ class _SwipeBackState extends State<_SwipeBack> {
   PageRoute<dynamic> get _route => widget.route;
 
   void _start(DragStartDetails _) {
-    _on = _route.isCurrent && _route.popGestureEnabled;
+    _on =
+        _route.isCurrent &&
+        _route.popGestureEnabled &&
+        _route.settings.name != noSwipeBack.name;
     if (!_on) return;
     _width = context.size?.width ?? 1;
     _route.handleStartBackGesture(progress: 1);
