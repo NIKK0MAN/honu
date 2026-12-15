@@ -14,20 +14,6 @@ final _open = <int, NativeSongController>{};
 var _nextId = 0;
 var _listening = false;
 
-/// Downloaded files Apple's player opens (anything else plays through mdk).
-const nativeSongFiles = {
-  'mp3',
-  'm4a',
-  'aac',
-  'mp4',
-  'flac',
-  'alac',
-  'wav',
-  'aif',
-  'aiff',
-  'caf',
-};
-
 class NativeSongController extends VideoPlayerController {
   NativeSongController(super.uri, {super.httpHeaders}) : super.networkUrl();
 
@@ -73,10 +59,11 @@ class NativeSongController extends VideoPlayerController {
     );
   }
 
-  Future<void> _call(String method, [Map<String, Object?> args = const {}]) =>
-      _gone
-      ? Future.value()
-      : _channel.invokeMethod<void>(method, {'id': _id, ...args});
+  Future<void> _call(String method, [Map<String, Object?> args = const {}]) {
+    return _gone
+        ? Future.value()
+        : _channel.invokeMethod<void>(method, {'id': _id, ...args});
+  }
 
   @override
   Future<void> play() async {

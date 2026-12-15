@@ -150,8 +150,10 @@ class Songs {
 
   /// Opens a song; answers its length in ms once it can play, or an error.
   private func open(_ id: Int, _ args: [String: Any], _ result: @escaping FlutterResult) {
-    guard let link = args["url"] as? String, let url = URL(string: link) else {
-      return result(FlutterError(code: "url", message: "Bad address", details: nil))
+    guard let link = args["url"] as? String, let given = URL(string: link),
+      let url = Songs.playable(given)
+    else {
+      return result(FlutterError(code: "url", message: "Can't play \(link)", details: nil))
     }
     let headers = args["headers"] as? [String: String] ?? [:]
     let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
@@ -182,6 +184,34 @@ class Songs {
         self?.channel.invokeMethod("ended", arguments: id)
       }
     }
+  }
+
+  /// Downloads are saved without an extension, which Apple's player needs:
+  /// a link named by the file's kind, read from its first bytes. Nil for a
+  /// kind it doesn't play.
+  static func playable(_ url: URL) -> URL? {
+    guard url.isFileURL, url.pathExtension.isEmpty else { return url }
+    guard let file = FileHandle(forReadingAtPath: url.path) else { return nil }
+    let head = [UInt8](file.readData(ofLength: 12))
+    file.closeFile()
+    func starts(_ s: String, at i: Int = 0) -> Bool {
+      head.count >= i + s.utf8.count && Array(head[i..<i + s.utf8.count]) == Array(s.utf8)
+    }
+    let kind: String
+    if starts("fLaC") { kind = "flac" }
+    else if starts("ftyp", at: 4) { kind = "m4a" }
+    else if starts("RIFF") { kind = "wav" }
+    else if starts("FORM") { kind = "aiff" }
+    else if starts("caff") { kind = "caf" }
+    else if starts("ID3") || (head.count > 1 && head[0] == 0xFF && head[1] & 0xE0 == 0xE0) {
+      kind = head.count > 1 && head[1] & 0x06 == 0 ? "aac" : "mp3"  // ADTS has layer 0
+    } else { return nil }
+    let named = FileManager.default.temporaryDirectory
+      .appendingPathComponent(url.lastPathComponent).appendingPathExtension(kind)
+    if !FileManager.default.fileExists(atPath: named.path) {
+      try? FileManager.default.linkItem(at: url, to: named)
+    }
+    return FileManager.default.fileExists(atPath: named.path) ? named : nil
   }
 
   private func close(_ id: Int) {

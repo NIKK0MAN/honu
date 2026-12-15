@@ -459,18 +459,12 @@ bool soundOnlyMusic = false;
 /// Songs play through Apple's own player (the iPhone); off in tests.
 bool nativeMusic = false;
 
-/// A song's player: Apple's when [nativeMusic] (a downloaded file only if
-/// Apple opens its kind), sound only when [soundOnlyMusic], else the video
-/// player's own.
+/// A song's player: Apple's when [nativeMusic], sound only when
+/// [soundOnlyMusic], else the video player's own.
 VideoPlayerController _song(
   Uri uri, {
   Map<String, String> httpHeaders = const {},
-}) =>
-    nativeMusic &&
-        (!uri.isScheme('file') ||
-            nativeSongFiles.contains(
-              uri.pathSegments.last.split('.').last.toLowerCase(),
-            ))
+}) => nativeMusic
     ? NativeSongController(uri, httpHeaders: httpHeaders)
     : soundOnlyMusic
     ? SoundOnlyController(uri, httpHeaders: httpHeaders)
