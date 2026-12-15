@@ -184,7 +184,19 @@ class _PhoneShellState extends State<PhoneShell> {
           IndexedStack(
             index: _tab,
             children: [
-              PhoneHome(jellyfin: widget.jellyfin),
+              PhoneHome(
+                jellyfin: widget.jellyfin,
+                onSection: (type) => setState(
+                  () => _tab =
+                      1 +
+                      const [
+                        'movies',
+                        'tvshows',
+                        'music',
+                        'books',
+                      ].indexOf(type),
+                ),
+              ),
               for (final (t, type) in [
                 ('Movies', 'movies'),
                 ('TV', 'tvshows'),

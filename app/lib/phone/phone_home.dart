@@ -24,14 +24,23 @@ import 'phone_downloads.dart';
 import 'phone_ui.dart';
 
 class PhoneHome extends StatefulWidget {
-  const PhoneHome({super.key, required this.jellyfin});
+  const PhoneHome({super.key, required this.jellyfin, this.onSection});
   final Jellyfin jellyfin;
+
+  /// A Recently added heading tapped: its library's section (movies,
+  /// tvshows).
+  final ValueChanged<String>? onSection;
 
   @override
   State<PhoneHome> createState() => _PhoneHomeState();
 }
 
-typedef _Row = ({String title, List<MediaItem> items, bool wide});
+typedef _Row = ({
+  String title,
+  List<MediaItem> items,
+  bool wide,
+  String? section,
+});
 
 class _PhoneHomeState extends State<PhoneHome> {
   Jellyfin get _jf => widget.jellyfin;
@@ -90,7 +99,7 @@ class _PhoneHomeState extends State<PhoneHome> {
       setState(() {
         _hero = r[0].where((i) => i.backdrop != null).take(6).toList();
         _rows = <_Row>[
-          (title: 'Continue watching', items: r[1], wide: true),
+          (title: 'Continue watching', items: r[1], wide: true, section: null),
           (
             title: 'Next up',
             items: [
@@ -98,9 +107,15 @@ class _PhoneHomeState extends State<PhoneHome> {
                 if (!resumed.contains(i.seriesId ?? i.id)) i,
             ],
             wide: true,
+            section: null,
           ),
           for (final (i, l) in shown.indexed)
-            (title: 'Recently added · ${l.name}', items: r[3 + i], wide: false),
+            (
+              title: 'Recently added · ${l.name}',
+              items: r[3 + i],
+              wide: false,
+              section: l.collectionType,
+            ),
         ].where((row) => row.items.isNotEmpty).toList();
         _loaded = true;
       });
@@ -158,7 +173,12 @@ class _PhoneHomeState extends State<PhoneHome> {
                   ),
                 ),
               for (final row in _rows) ...[
-                PhoneHeading(row.title),
+                PhoneHeading(
+                  row.title,
+                  onTap: row.section == null || widget.onSection == null
+                      ? null
+                      : () => widget.onSection!(row.section!),
+                ),
                 SizedBox(
                   height: row.wide ? 160 : 210,
                   child: ListView.separated(
