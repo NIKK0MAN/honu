@@ -121,8 +121,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
                 padding: const EdgeInsets.symmetric(horizontal: phoneArtSide),
                 child: LayoutBuilder(
                   builder: (context, box) => PhoneArtTap(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(phoneArtSide),
+                    child: SizedBox(
                       child: SizedBox.square(
                         dimension: box.maxWidth,
                         child: cover == null

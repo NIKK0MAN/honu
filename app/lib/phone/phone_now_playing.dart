@@ -59,6 +59,9 @@ Future<void> _leaveFor(
 // The pull-down pill over the art.
 const _pillWidth = 36.0, _pillHeight = 5.0;
 
+/// The song's name's line height, so the heart beside it centres on it.
+const _nameLine = 30.0;
+
 /// The art's gap to the screen's sides; above it, under the camera, twice
 /// that (the pull-down pill halfway). The menu's body keeps the same gap.
 const phoneArtSide = 16.0;
@@ -273,8 +276,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         width: art,
                         height: art,
                         child: PhoneArtTap(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(phoneArtSide),
+                          child: SizedBox.expand(
                             child: cover == null
                                 ? ColoredBox(color: tint ?? c.surfaceGlass)
                                 : HonuImage(
@@ -297,8 +299,8 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           opacity: (1 - 2 * t).clamp(0.0, 1.0),
                           child: _fade(
                             Row(
-                              // The heart halfway between the name and artist.
-                              crossAxisAlignment: CrossAxisAlignment.center,
+                              // The heart in line with the song's name.
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
                                   child: Column(
@@ -326,6 +328,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                                           overflow: TextOverflow.ellipsis,
                                           style: HonuPhoneText.title.copyWith(
                                             fontSize: 24,
+                                            height: _nameLine / 24,
                                             color: c.textPrimary,
                                           ),
                                         ),
@@ -361,14 +364,17 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                                 if (!film)
                                   GestureDetector(
                                     onTap: () => _favourite(track),
-                                    child: HonuIcon(
-                                      track.isFavorite
-                                          ? HonuIcons.heartFilled
-                                          : HonuIcons.heart,
-                                      size: 24,
-                                      color: track.isFavorite
-                                          ? c.accentSage
-                                          : c.textPrimary,
+                                    child: SizedBox(
+                                      height: _nameLine,
+                                      child: HonuIcon(
+                                        track.isFavorite
+                                            ? HonuIcons.heartFilled
+                                            : HonuIcons.heart,
+                                        size: 24,
+                                        color: track.isFavorite
+                                            ? c.accentSage
+                                            : c.textPrimary,
+                                      ),
                                     ),
                                   ),
                               ],
