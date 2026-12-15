@@ -216,6 +216,12 @@ class HonuSettings extends ChangeNotifier {
   bool get hdrOnServer => _read()['hdrOnServer'] as bool? ?? false;
   set hdrOnServer(bool on) => _write(_read()..['hdrOnServer'] = on);
 
+  /// Downloads may use cellular data (on an iPhone); off, they wait for
+  /// Wi-Fi. Device-wide.
+  bool get downloadOnCellular => _read()['downloadOnCellular'] as bool? ?? true;
+  set downloadOnCellular(bool on) =>
+      _write(_read()..['downloadOnCellular'] = on);
+
   /// Honu's own volume on this device (desktop, PL-14), 0 to 1.
   double get volume =>
       ((_read()['volume'] as num?)?.toDouble() ?? 1).clamp(0.0, 1.0);

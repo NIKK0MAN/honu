@@ -24,7 +24,7 @@ import 'phone_song_menu.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_shell.dart'
     show PhoneExploreButton, PhoneFilterButton, PhoneSectionTop;
-import 'phone_downloads.dart' show PhoneOffline;
+import 'phone_downloads.dart' show DownloadMark, PhoneOffline;
 import 'phone_ui.dart';
 
 enum _View {
@@ -491,6 +491,20 @@ class _PhoneMusicState extends State<PhoneMusic> {
                         ),
                     ],
                   ),
+                ),
+                // Saving or saved: its mark, as the album page's.
+                ListenableBuilder(
+                  listenable: downloads,
+                  builder: (context, _) => switch (downloads.of(t.id)) {
+                    final d? => SizedBox.square(
+                      dimension: 11,
+                      child: DownloadMark(
+                        progress: d.done ? 1 : d.progress ?? 0,
+                        color: c.accentSage,
+                      ),
+                    ),
+                    null => const SizedBox.shrink(),
+                  },
                 ),
                 Text(
                   '${time.inMinutes}:${(time.inSeconds % 60).toString().padLeft(2, '0')}',
