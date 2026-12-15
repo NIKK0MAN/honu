@@ -13,11 +13,9 @@ import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_album.dart' show openPhoneAlbum;
 import 'phone_details.dart';
-import 'phone_now_playing.dart';
 import 'phone_menu.dart';
 import '../ui/pod.dart';
 import 'phone_ui.dart';
-import '../features/onboarding/services.dart';
 
 void openPhoneDownloads(BuildContext context, Jellyfin jf) => Navigator.of(
   context,
@@ -108,20 +106,27 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
   Future<void> _open(List<Download> items) async {
     final first = items.first.item;
     if (!items.first.done) return;
+    // An album opens its page, online or not (offline it lists what's
+    // saved here), with its cover and colour from a song's record.
+    if (first.isTrack) {
+      return openPhoneAlbum(
+        context,
+        _jf,
+        MediaItem({
+          'Id': first.albumId ?? first.id,
+          'Type': 'MusicAlbum',
+          'Name': first.album ?? first.name,
+          'AlbumId': first.albumId,
+          'AlbumPrimaryImageTag': first.raw['AlbumPrimaryImageTag'],
+          'ImageBlurHashes': first.raw['ImageBlurHashes'],
+          'AlbumArtist': first.raw['AlbumArtist'],
+          'ProductionYear': first.raw['ProductionYear'],
+        }),
+      );
+    }
     // Online: its page, to choose what to do (play, shuffle, an episode).
     // Offline the pages can't load, so it plays (or opens) at once.
     if (!_offline) {
-      if (first.isTrack) {
-        return openPhoneAlbum(
-          context,
-          _jf,
-          MediaItem({
-            'Id': first.albumId ?? first.id,
-            'Type': 'MusicAlbum',
-            'Name': first.album ?? first.name,
-          }),
-        );
-      }
       return openPhoneItem(
         context,
         _jf,
@@ -134,12 +139,7 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
             : first,
       );
     }
-    if (first.isTrack) {
-      final music = HonuServices.maybeOf(context)?.music;
-      if (music == null) return;
-      music.play(_jf, [for (final d in items) d.item], here: true);
-      openPhoneNowPlaying(context, music);
-    } else if (first.isBook) {
+    if (first.isBook) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ReaderPage(jellyfin: _jf, book: first),
@@ -383,10 +383,15 @@ class PhoneDownloadButton extends StatelessWidget {
     required this.jellyfin,
     required this.items,
     this.onPressed,
+    this.color,
   });
   final Jellyfin jellyfin;
   final List<MediaItem> items;
   final VoidCallback? onPressed;
+
+  /// The ring's and mark's colour (an album's equaliser colour); sage if
+  /// none.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -395,8 +400,20 @@ class PhoneDownloadButton extends StatelessWidget {
       final saved = [for (final i in items) downloads.of(i.id)];
       final here = items.isNotEmpty && saved.every((d) => d?.done == true);
       final coming = saved.any((d) => d != null && !d.done);
+      // All of them together: each saved one whole, the rest as far as
+      // they've come.
+      final progress = items.isEmpty
+          ? 0.0
+          : saved.fold(0.0, (sum, d) => sum + (d?.progress ?? 0)) /
+                items.length;
       return PodButton(
         icon: HonuIcons.download,
+        face: here || coming
+            ? DownloadMark(
+                progress: here ? 1 : progress,
+                color: color ?? context.colors.accentSage,
+              )
+            : null,
         semanticLabel: here
             ? 'Downloaded. Delete from this phone'
             : coming
@@ -445,17 +462,20 @@ class PhoneOffline extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        // The icon and words centred over the buttons.
+        crossAxisAlignment: CrossAxisAlignment.center,
         spacing: 8,
         children: [
           HonuIcon(HonuIcons.wifiOff, size: 28, color: c.textSecondary),
           const SizedBox(height: 4),
           Text(
             'Can’t reach the server',
+            textAlign: TextAlign.center,
             style: HonuPhoneText.button.copyWith(color: c.textPrimary),
           ),
           Text(
             'What you’ve downloaded still plays and opens.',
+            textAlign: TextAlign.center,
             style: HonuPhoneText.body.copyWith(color: c.textSecondary),
           ),
           const SizedBox(height: 12),
@@ -469,4 +489,77 @@ class PhoneOffline extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A download's state in one mark (sized by its box): a ring filling in
+/// [color] while it comes, then a filled circle with a down arrow once it's
+/// on this phone.
+class DownloadMark extends StatelessWidget {
+  const DownloadMark({super.key, required this.progress, required this.color});
+
+  /// 0–1; 1: here.
+  final double progress;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _MarkPainter(progress, color, context.colors.ground),
+  );
+}
+
+class _MarkPainter extends CustomPainter {
+  _MarkPainter(this.progress, this.color, this.cut);
+  final double progress;
+  final Color color, cut;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.shortestSide / 2, c = size.center(Offset.zero);
+    if (progress >= 1) {
+      canvas.drawCircle(c, r, Paint()..color = color);
+      final arrow = Paint()
+        ..color = cut
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.22
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      canvas
+        ..drawLine(c.translate(0, -r * 0.5), c.translate(0, r * 0.45), arrow)
+        ..drawPath(
+          Path()
+            ..moveTo(c.dx - r * 0.42, c.dy + r * 0.05)
+            ..lineTo(c.dx, c.dy + r * 0.47)
+            ..lineTo(c.dx + r * 0.42, c.dy + r * 0.05),
+          arrow,
+        );
+      return;
+    }
+    final w = r * 0.24;
+    final ring = Rect.fromCircle(center: c, radius: r - w / 2);
+    canvas.drawArc(
+      ring,
+      0,
+      6.2832,
+      false,
+      Paint()
+        ..color = color.withValues(alpha: 0.25)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w,
+    );
+    canvas.drawArc(
+      ring,
+      -1.5708,
+      6.2832 * progress.clamp(0.0, 1.0),
+      false,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter old) =>
+      old.progress != progress || old.color != color || old.cut != cut;
 }

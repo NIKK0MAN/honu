@@ -118,6 +118,19 @@ class Downloads extends ChangeNotifier {
   static String _artUrl(Jellyfin jf, (String, String, String) a) =>
       jf.imageUrl(a, maxWidth: 1200);
 
+  /// Starts again what didn't finish: cut off when the app closed, or by
+  /// the network going (called when the server answers again).
+  void resume(Jellyfin jf) {
+    _load();
+    for (final d in _all.values) {
+      final id = d.item.id;
+      if (d.done || id == _running || _queue.any((q) => q.$2 == id)) continue;
+      d.bytes = 0;
+      _queue.add((jf, id));
+    }
+    _next();
+  }
+
   /// Deletes a download, or stops one on its way.
   void remove(String id) {
     _load();

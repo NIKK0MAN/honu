@@ -31,7 +31,9 @@ class ImageStore {
   Directory get keptDir => Directory(keptFolder ?? '${downloads.dir.path}/Art');
 
   int? _size; // the cache's bytes, counted once
-  final _http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  HttpClient _http = _client();
+  static HttpClient _client() =>
+      HttpClient()..connectionTimeout = const Duration(seconds: 8);
 
   /// FNV-1a, 64 bit, in hex: a name that's the same every run.
   static String _hash(String s) {
@@ -83,6 +85,9 @@ class ImageStore {
       unawaited(_put(hit, data));
       return data;
     } on Object {
+      // Its connections may be dead (airplane mode): new ones next time.
+      _http.close(force: true);
+      _http = _client();
       if (_any(cacheDir, url) case final other?) return other.readAsBytes();
       rethrow;
     }

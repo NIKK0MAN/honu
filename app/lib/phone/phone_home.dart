@@ -9,6 +9,7 @@ import '../ui/logo.dart';
 import '../ui/nav.dart' show HonuAvatar, HonuAvatarStack;
 import '../ui/user_face.dart';
 
+import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../ui/blurhash.dart';
 import '../ui/layout.dart' show podSize;
@@ -119,6 +120,8 @@ class _PhoneHomeState extends State<PhoneHome> {
         // No Honu Social: no row.
       }
       if (!mounted) return;
+      // The server answers: downloads cut off carry on.
+      downloads.resume(_jf);
       // Next up without what's already in Continue watching.
       final resumed = {for (final i in r[1]) i.seriesId ?? i.id};
       setState(() {

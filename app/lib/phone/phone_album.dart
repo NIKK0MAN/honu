@@ -8,6 +8,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/playback/devices.dart';
 import '../core/playback/music.dart';
@@ -61,9 +62,21 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
         .tracks(_album)
         .then(
           (t) => mounted ? setState(() => _tracks = t) : null,
-          onError: (_) => mounted ? setState(() => _tracks = const []) : null,
+          // No server: its songs saved on this phone, in order.
+          onError: (_) => mounted ? setState(() => _tracks = _saved()) : null,
         );
   }
+
+  List<MediaItem> _saved() =>
+      [
+        for (final d in downloads.all)
+          if (d.done && d.item.albumId == _album.id) d.item,
+      ]..sort(
+        (a, b) => ((a.parentIndexNumber ?? 0) * 1000 + (a.indexNumber ?? 0))
+            .compareTo(
+              (b.parentIndexNumber ?? 0) * 1000 + (b.indexNumber ?? 0),
+            ),
+      );
 
   MusicPlayer? get _music => HonuServices.maybeOf(context)?.music;
 
@@ -179,7 +192,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
               // The song playing here, or on the device with the music
               // (as the mini player shows it): its equaliser.
               ListenableBuilder(
-                listenable: Listenable.merge([?music, devices]),
+                listenable: Listenable.merge([?music, devices, downloads]),
                 builder: (context, _) {
                   final here = music != null && music.active;
                   final other = here ? null : devices.elsewhere;
@@ -197,6 +210,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
                           playing: playingId == t.id,
                           paused: paused,
                           accent: tint,
+                          saved: downloads.of(t.id),
                           onTap: () => _play(i),
                           onHold: () => showPhoneSongMenu(
                             context,
@@ -255,7 +269,11 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
                           ),
                         ),
                       ),
-                      PhoneDownloadButton(jellyfin: _jf, items: tracks),
+                      PhoneDownloadButton(
+                        jellyfin: _jf,
+                        items: tracks,
+                        color: tint,
+                      ),
                     ],
                   ),
                 ),
@@ -280,12 +298,17 @@ class _Song extends StatelessWidget {
     this.playing = false,
     this.paused = false,
     this.accent,
+    this.saved,
   });
   final MediaItem track;
   final int index;
   final VoidCallback onTap, onHold;
   final bool last, playing, paused;
   final Color? accent;
+
+  /// Its download, if any: a ring while it comes, then the saved mark,
+  /// left of its time, as tall as the time's figures.
+  final Download? saved;
 
   @override
   Widget build(BuildContext context) {
@@ -331,6 +354,14 @@ class _Song extends StatelessWidget {
                     .copyWith(color: c.textPrimary),
               ),
             ),
+            if (saved case final d?)
+              SizedBox.square(
+                dimension: 11,
+                child: DownloadMark(
+                  progress: d.done ? 1 : d.progress ?? 0,
+                  color: accent ?? c.accentSage,
+                ),
+              ),
             Text(
               '${time.inMinutes}:${(time.inSeconds % 60).toString().padLeft(2, '0')}',
               style: HonuPhoneText.label.copyWith(color: c.textTertiary),

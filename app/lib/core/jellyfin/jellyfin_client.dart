@@ -764,7 +764,18 @@ class Jellyfin {
   String? token;
   String? userId;
 
-  final _http = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+  HttpClient _http = _client();
+  static HttpClient _client() =>
+      HttpClient()..connectionTimeout = const Duration(seconds: 6);
+
+  /// The network went away (airplane mode): kept connections are dead, so
+  /// the next request (a try again) opens new ones instead of waiting on
+  /// those.
+  Never _unreachable(String detail) {
+    _http.close(force: true);
+    _http = _client();
+    throw JellyfinException(JellyfinError.unreachable, detail);
+  }
 
   Map<String, String> get headers => {
     'Authorization': authHeader(deviceId: deviceId, token: token),
@@ -795,11 +806,11 @@ class Jellyfin {
       res = await req.close().timeout(timeout);
       text = await res.transform(utf8.decoder).join();
     } on SocketException catch (e) {
-      throw JellyfinException(JellyfinError.unreachable, e.message);
+      _unreachable(e.message);
     } on TimeoutException {
-      throw JellyfinException(JellyfinError.unreachable, 'timed out');
+      _unreachable('timed out');
     } on HandshakeException catch (e) {
-      throw JellyfinException(JellyfinError.unreachable, e.message);
+      _unreachable(e.message);
     }
     if (res.statusCode == 401 || res.statusCode == 403) {
       throw JellyfinException(JellyfinError.unauthorized);

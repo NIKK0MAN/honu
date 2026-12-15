@@ -197,7 +197,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
     if (!mounted) return;
     await showPhoneSortSheet<MusicSort>(
       context,
-      eyebrow: _view.label,
+      eyebrow: _view.kind == null ? _View.albums.label : _view.label,
       sorts: {for (final s in MusicSort.forKind(kind)) s: s.label},
       choice: _choice(kind),
       reset: (sort: MusicSort.name, only: const {}, genre: null, decade: null),
@@ -207,7 +207,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
       onChanged: (c) {
         _choices[kind] = c;
         _settings?.setSortFor(_sortKey(kind), c.sort.name);
-        _show(_view);
+        _show(_view.kind == kind ? _view : _View.albums);
       },
     );
   }
@@ -289,11 +289,13 @@ class _PhoneMusicState extends State<PhoneMusic> {
                       // the libraries have them.
                       child: PhoneSectionTop(
                         tools: [
-                          if (kind != null)
-                            PhoneFilterButton(
-                              on: filtersOn(_choice(kind)),
-                              onPressed: () => _openSort(kind),
-                            ),
+                          // On For you and Playlists it filters albums
+                          // (and shows them once chosen).
+                          PhoneFilterButton(
+                            on: filtersOn(_choice(kind ?? MusicKind.albums)),
+                            onPressed: () =>
+                                _openSort(kind ?? MusicKind.albums),
+                          ),
                           PhoneExploreButton(onPressed: _explore),
                         ],
                         child: Row(
