@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart' show Drag;
 
 import '../ui/logo.dart';
+import '../ui/nav.dart' show HonuAvatar, HonuAvatarStack;
+import '../ui/user_face.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../ui/blurhash.dart';
@@ -52,6 +54,10 @@ class _PhoneHomeState extends State<PhoneHome> {
   final _heroPage = PageController(initialPage: 6000);
   List<_Row> _rows = [];
   bool _loaded = false;
+
+  /// Friends are watching (as the desktop's Home): who watched each.
+  static const _friendsTitle = 'Friends are watching';
+  Map<String, List<String>> _watchers = const {};
 
   /// Your status pod (or a friend's) is open: the page under it waits.
   bool _pod = false;
@@ -103,10 +109,21 @@ class _PhoneHomeState extends State<PhoneHome> {
               : _jf.latest(l.id),
       ]);
       if (!mounted) return;
+      // What friends watched lately, when Honu Social's on the server.
+      var recent = const <({String itemId, List<String> userIds})>[];
+      var friends = const <MediaItem>[];
+      try {
+        recent = await _jf.socialRecent();
+        friends = await _jf.itemsById([for (final f in recent) f.itemId]);
+      } on JellyfinException {
+        // No Honu Social: no row.
+      }
+      if (!mounted) return;
       // Next up without what's already in Continue watching.
       final resumed = {for (final i in r[1]) i.seriesId ?? i.id};
       setState(() {
         _hero = r[0].where((i) => i.backdrop != null).take(6).toList();
+        _watchers = {for (final f in recent) f.itemId: f.userIds};
         _rows = <_Row>[
           (title: 'Continue watching', items: r[1], wide: true, section: null),
           (
@@ -118,6 +135,7 @@ class _PhoneHomeState extends State<PhoneHome> {
             wide: true,
             section: null,
           ),
+          (title: _friendsTitle, items: friends, wide: false, section: null),
           for (final (i, l) in shown.indexed)
             (
               title: 'Recently added · ${l.name}',
@@ -212,6 +230,9 @@ class _PhoneHomeState extends State<PhoneHome> {
                               jellyfin: _jf,
                               item: row.items[i],
                               square: row.section == 'music',
+                              watchers: row.title == _friendsTitle
+                                  ? _watchers[row.items[i].id]
+                                  : null,
                             ),
                     ),
                   ),
@@ -490,12 +511,24 @@ class _PosterCard extends StatelessWidget {
     required this.jellyfin,
     required this.item,
     this.square = false,
+    this.watchers,
   });
   final Jellyfin jellyfin;
   final MediaItem item;
 
+  /// Friends who watched it (their ids): their faces top right, as the
+  /// desktop's; a tap on them opens the first's profile.
+  final List<String>? watchers;
+
   /// An album's cover: square, a little wider.
   final bool square;
+
+  static String _name(String id) =>
+      [
+        for (final f in Social.current?.friends ?? const <Friend>[])
+          if (f.id == id) f.name,
+      ].firstOrNull ??
+      'Friend';
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -505,11 +538,40 @@ class _PosterCard extends StatelessWidget {
       children: [
         SizedBox(
           height: square ? 140 : 165,
-          child: PhoneArt(
-            jellyfin: jellyfin,
-            item: item,
-            image: square ? item.cover : item.poster,
-            width: square ? 140 : 110,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              PhoneArt(
+                jellyfin: jellyfin,
+                item: item,
+                image: square ? item.cover : item.poster,
+                width: square ? 140 : 110,
+              ),
+              if (watchers case final ids? when ids.isNotEmpty)
+                Positioned(
+                  right: 6,
+                  top: 6,
+                  child: GestureDetector(
+                    onTap: () => openPhoneProfile(context, jellyfin, ids.first),
+                    child: HonuAvatarStack(
+                      diameter: 26,
+                      overlap: 8,
+                      avatars: [
+                        for (final id in ids.take(3))
+                          HonuAvatar(
+                            name: _name(id),
+                            diameter: 26,
+                            image: UserFace(
+                              url: jellyfin.userImageUrl(id, maxWidth: 120),
+                              headers: jellyfin.headers,
+                              name: _name(id),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 8),
