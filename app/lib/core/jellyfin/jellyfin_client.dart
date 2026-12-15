@@ -1428,7 +1428,8 @@ class Jellyfin {
 
   /// A song for Apple's player (the iPhone): the original file when it's a
   /// kind Apple plays, else turned into AAC by the server, as HLS (Apple's
-  /// own streaming; the key in the address reaches its pieces too).
+  /// own streaming; the key in the address reaches its pieces too). No
+  /// bitrate cap, so a FLAC plays as the original, not squeezed.
   String appleAudioUrl(MediaItem track) =>
       Uri.parse('$baseUrl/Audio/${track.id}/universal')
           .replace(
@@ -1441,7 +1442,7 @@ class Jellyfin {
               'TranscodingContainer': 'ts',
               'TranscodingProtocol': 'hls',
               'AudioCodec': 'aac',
-              'MaxStreamingBitrate': '320000',
+              'MaxStreamingBitrate': '400000000',
             },
           )
           .toString();
