@@ -1,4 +1,4 @@
-// The watch party's pod on a phone (Figma M20b), above the tab bar.
+// The watch party's pod on a phone (Figma M20b), at the bottom.
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';

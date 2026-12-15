@@ -58,10 +58,14 @@ enum HonuIcons {
 
   /// A chevron pointing up: close (an open review).
   up,
+
+  /// Three lines (☰): the phone's menu of sections.
+  menu,
 }
 
 /// Paths per icon. `f:` paths are filled; all others are stroked.
 const _paths = <HonuIcons, List<String>>{
+  HonuIcons.menu: ['M4 6H20', 'M4 12H20', 'M4 18H20'],
   HonuIcons.volume: [
     'M11 5L6 9H3V15H6L11 19V5Z',
     'M15.5 8.5C16.4 9.4 17 10.6 17 12C17 13.4 16.4 14.6 15.5 15.5',

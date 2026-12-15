@@ -1,5 +1,6 @@
-// The phone's signed-in shell (Figma M01): the five sections under a
-// floating plastic tab bar (Glass A) at the bottom.
+// The phone's signed-in shell (Figma M01): the five sections, one at a
+// time, chosen from the ☰ menu at each one's top left (search, the
+// sections, Downloads, Settings) — you mostly stay in one.
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
@@ -13,6 +14,8 @@ import '../core/playback/remote_film.dart';
 import '../core/playback/remote_music.dart';
 import '../features/onboarding/services.dart';
 import '../features/player/player_page.dart';
+import '../features/settings/settings_page.dart';
+import '../ui/icons.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../features/social/social.dart';
@@ -21,6 +24,9 @@ import 'phone_library.dart';
 import 'phone_mini_player.dart';
 import 'phone_party_pod.dart';
 import 'phone_music.dart';
+import 'phone_downloads.dart';
+import 'phone_search.dart';
+import 'phone_sort_sheet.dart' show PhoneMenuRow, PhoneSheet, PhoneSheetRow;
 import 'phone_ui.dart';
 
 class PhoneShell extends StatefulWidget {
@@ -123,6 +129,84 @@ class _PhoneShellState extends State<PhoneShell> {
     super.dispose();
   }
 
+  void _openNav() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: context.colors.overlayDim,
+    builder: (sheet) {
+      final c = sheet.colors;
+      void go(VoidCallback then) {
+        Navigator.of(sheet).pop();
+        then();
+      }
+
+      return PhoneSheet(
+        eyebrow: 'Honu',
+        title: tabs[_tab],
+        children: [
+          // Search everything: the search page, its field ready.
+          Semantics(
+            button: true,
+            label: 'Search',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => go(() => openPhoneSearch(context, widget.jellyfin)),
+              child: LayoutBuilder(
+                builder: (_, box) => PhonePlastic(
+                  size: Size(box.maxWidth, phoneControl),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: Row(
+                      spacing: 10,
+                      children: [
+                        HonuIcon(
+                          HonuIcons.search,
+                          size: 20,
+                          color: c.textSecondary,
+                        ),
+                        Text(
+                          'Search',
+                          style: HonuPhoneText.button.copyWith(
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final (i, t) in tabs.indexed)
+            PhoneSheetRow(
+              label: t,
+              chosen: i == _tab,
+              onTap: () => go(() => setState(() => _tab = i)),
+            ),
+          const SizedBox(height: 8),
+          PhoneMenuRow(
+            icon: HonuIcons.download,
+            label: 'Downloads',
+            onTap: () => go(() => openPhoneDownloads(context, widget.jellyfin)),
+          ),
+          PhoneMenuRow(
+            icon: HonuIcons.settings,
+            label: 'Settings',
+            onTap: () => go(
+              () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SettingsPage(jellyfin: widget.jellyfin),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   /// The music the mini player shows: this phone's, or another device's
   /// when nothing plays here.
   /// A film playing on the box comes before music paused here.
@@ -151,6 +235,8 @@ class _PhoneShellState extends State<PhoneShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 8,
             children: [
+              const PhoneNavButton(),
+              const SizedBox(height: 8),
               Text(
                 title,
                 style: HonuPhoneText.title.copyWith(color: c.textPrimary),
@@ -206,12 +292,12 @@ class _PhoneShellState extends State<PhoneShell> {
                 _section(t, type, c),
             ],
           ),
-          // Music playing: its pod just above the tab bar (Figma M06).
+          // Music playing: its pod at the bottom (Figma M06).
           if (HonuServices.maybeOf(context)?.music case final music?)
             Positioned(
               left: 24,
               right: 24,
-              bottom: (bottom > 0 ? bottom : 16) + phoneControl + 8,
+              bottom: bottom > 0 ? bottom : 16,
               // Which music shows changes as it plays, pauses or moves.
               child: ListenableBuilder(
                 listenable: Listenable.merge([music, devices, parties]),
@@ -234,89 +320,125 @@ class _PhoneShellState extends State<PhoneShell> {
                 },
               ),
             ),
-          Positioned(
-            left: 24,
-            right: 24,
-            bottom: bottom > 0 ? bottom : 16,
-            child: PhoneTabBar(
-              tabs: tabs,
-              chosen: _tab,
-              onChoose: (i) => setState(() => _tab = i),
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-/// The tab bar (Figma "Tab bar · Glass A"): a plastic pill [phoneControl] tall, the
-/// tab you're on in a resting plastic face.
-class PhoneTabBar extends StatelessWidget {
-  const PhoneTabBar({
-    super.key,
-    required this.tabs,
-    required this.chosen,
-    required this.onChoose,
-  });
+/// The ☰ menu (Figma M-nav): search, the sections (yours marked),
+/// Downloads and Settings, in the phone's sheet.
+void openPhoneNav(BuildContext context) =>
+    context.findAncestorStateOfType<_PhoneShellState>()?._openNav();
 
-  final List<String> tabs;
-  final int chosen;
-  final ValueChanged<int> onChoose;
+/// A section's top row: ☰, then [child] (its title and search button),
+/// with [tools] (Sort, Explore) just left of the search button, fading
+/// while the search bar is open over them.
+class PhoneSectionTop extends StatelessWidget {
+  const PhoneSectionTop({
+    super.key,
+    required this.child,
+    this.tools = const [],
+    this.searching = false,
+  });
+  final Widget child;
+  final List<Widget> tools;
+  final bool searching;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return LayoutBuilder(
-      // Figma "Soft · Nav bars": a slim bar as tall as the page controls,
-      // the chosen tab a raised dome inset as a back button's face is.
-      builder: (context, box) => PhonePlastic(
-        size: Size(box.maxWidth, phoneControl),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: (phoneControl - phoneControlFace) / 2,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget build(BuildContext context) => SizedBox(
+    height: PhoneSearchBar.height,
+    child: Row(
+      children: [
+        const PhoneNavButton(),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Stack(
+            alignment: Alignment.centerRight,
             children: [
-              for (final (i, t) in tabs.indexed)
-                Semantics(
-                  button: true,
-                  selected: i == chosen,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onChoose(i),
-                    child: SizedBox(
-                      height: phoneControl,
-                      child: Center(
-                        child: () {
-                          final label = Container(
-                            height: phoneControlFace,
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Text(
-                              t,
-                              style:
-                                  (i == chosen
-                                          ? HonuPhoneText.bodyMedium
-                                          : HonuPhoneText.body)
-                                      .copyWith(
-                                        color: i == chosen
-                                            ? c.textPrimary
-                                            : c.textSecondary,
-                                      ),
-                            ),
-                          );
-                          return i == chosen ? PhoneFace(child: label) : label;
-                        }(),
-                      ),
+              child,
+              Positioned(
+                right: phoneControl + 10,
+                child: IgnorePointer(
+                  ignoring: searching,
+                  child: AnimatedOpacity(
+                    opacity: searching ? 0 : 1,
+                    duration: const Duration(milliseconds: 150),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 10,
+                      children: tools,
                     ),
                   ),
                 ),
+              ),
             ],
           ),
         ),
+      ],
+    ),
+  );
+}
+
+/// Sort and filter, as an icon by search; a sage dot while filters are on.
+class PhoneFilterButton extends StatelessWidget {
+  const PhoneFilterButton({
+    super.key,
+    required this.on,
+    required this.onPressed,
+  });
+  final int on; // filters on
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      PhoneIconButton(
+        icon: HonuIcons.layers,
+        semanticLabel: on > 0 ? 'Sort and filter, $on on' : 'Sort and filter',
+        onPressed: onPressed,
       ),
-    );
-  }
+      if (on > 0)
+        Positioned(
+          right: 4,
+          top: 4,
+          child: IgnorePointer(
+            child: Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: context.colors.accentSage,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// Explore, as an icon by search.
+class PhoneExploreButton extends StatelessWidget {
+  const PhoneExploreButton({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => PhoneIconButton(
+    icon: HonuIcons.grid,
+    semanticLabel: 'Explore',
+    onPressed: onPressed,
+  );
+}
+
+/// The ☰ button, top left of every section.
+class PhoneNavButton extends StatelessWidget {
+  const PhoneNavButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => PhoneIconButton(
+    icon: HonuIcons.menu,
+    semanticLabel: 'Menu',
+    onPressed: () => openPhoneNav(context),
+  );
 }
