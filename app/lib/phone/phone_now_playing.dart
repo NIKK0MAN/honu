@@ -676,8 +676,8 @@ Path _menuShape(Offset c, double r, double w, double artBottom, double t) {
   // The body is a rounded bar from the start (a pod's body, not a flat
   // line), so the neck never ends in sharp tips; then it slides up.
   final thick = r * 0.4 * out;
-  // Up to [phoneArtSide] below the screen's top, as far in as from its sides.
-  final top = ui.lerpDouble(bottom - thick, phoneArtSide, up)!;
+  // Up past the screen's top (its top corners out of sight).
+  final top = ui.lerpDouble(bottom - thick, -_screenCorner, up)!;
   final rf = math.max(0.5, r * 0.335 * out);
   final fy = bottom + rf;
   final dy = c.dy - fy;
