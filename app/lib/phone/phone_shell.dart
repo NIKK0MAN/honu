@@ -193,7 +193,7 @@ class _PhoneShellState extends State<PhoneShell> {
     if (library == null) {
       return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 8,
