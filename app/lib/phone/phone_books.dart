@@ -83,40 +83,38 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> {
             children: [
               // As tall as a movie's art (420 under the status bar), the
               // cover (2:3) in its middle.
-              PhoneArtTap(
-                child: ColoredBox(
-                  color: tint ?? c.surfaceGlass,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      0,
-                      top + _coverRoom,
-                      0,
-                      _coverRoom,
-                    ),
-                    child: Center(
-                      child: SizedBox(
-                        width: _coverHeight * 2 / 3,
-                        height: _coverHeight,
-                        child: cover == null
-                            ? null
-                            : DecoratedBox(
-                                decoration: const BoxDecoration(
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Color(0x66000000),
-                                      offset: Offset(0, 12),
-                                      blurRadius: 24,
-                                    ),
-                                  ],
-                                ),
-                                child: PhoneArt(
-                                  jellyfin: _jf,
-                                  item: book,
-                                  image: cover,
-                                  width: _coverHeight * 2 / 3,
-                                ),
+              ColoredBox(
+                color: tint ?? c.surfaceGlass,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    0,
+                    top + _coverRoom,
+                    0,
+                    _coverRoom,
+                  ),
+                  child: Center(
+                    child: SizedBox(
+                      width: _coverHeight * 2 / 3,
+                      height: _coverHeight,
+                      child: cover == null
+                          ? null
+                          : DecoratedBox(
+                              decoration: const BoxDecoration(
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Color(0x66000000),
+                                    offset: Offset(0, 12),
+                                    blurRadius: 24,
+                                  ),
+                                ],
                               ),
-                      ),
+                              child: PhoneArt(
+                                jellyfin: _jf,
+                                item: book,
+                                image: cover,
+                                width: _coverHeight * 2 / 3,
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -172,7 +170,6 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> {
               ),
             ],
           ),
-          PhoneBackButton(tint: tint),
           Positioned(
             left: 24,
             right: 24,

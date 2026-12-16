@@ -1327,7 +1327,10 @@ class _EqualiserPainter extends CustomPainter {
     final reach = size.shortestSide / 2 - inner - 1;
     final paint = Paint()
       ..color = color
-      ..strokeWidth = 2.2
+      ..strokeWidth =
+          2.2 *
+          size.shortestSide /
+          30 // thicker when bigger
       ..strokeCap = StrokeCap.round;
     final t = beat.value * 2 * math.pi;
     for (var i = 0; i < _bars; i++) {

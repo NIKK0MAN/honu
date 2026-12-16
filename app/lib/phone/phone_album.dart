@@ -126,111 +126,141 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
       backgroundColor: base,
       body: Stack(
         children: [
-          ListView(
-            padding: EdgeInsets.only(bottom: 140 + bottom),
-            children: [
-              // The page's colour behind the clock and camera; the cover
-              // in from the sides and under the camera as Now Playing's.
-              SizedBox(height: math.max(0.0, top - 11) + 2 * phoneArtSide),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: phoneArtSide),
-                child: LayoutBuilder(
-                  builder: (context, box) => PhoneArtTap(
-                    child: SizedBox(
-                      child: SizedBox.square(
-                        dimension: box.maxWidth,
-                        child: cover == null
-                            ? ColoredBox(color: tint ?? c.surfaceGlass)
-                            : HonuImage(
-                                url: _jf.imageUrl(cover, maxWidth: 1200),
-                                headers: _jf.headers,
-                                width: 1200,
-                                blurHash: album.artBlurHash,
-                              ),
+          CustomScrollView(
+            slivers: [
+              SliverList.list(
+                children: [
+                  // The page's colour behind the clock and camera; the cover
+                  // in from the sides and under the camera as Now Playing's.
+                  SizedBox(height: math.max(0.0, top - 11) + 2 * phoneArtSide),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: phoneArtSide,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, box) => SizedBox(
+                        child: SizedBox.square(
+                          dimension: box.maxWidth,
+                          child: cover == null
+                              ? ColoredBox(color: tint ?? c.surfaceGlass)
+                              : HonuImage(
+                                  url: _jf.imageUrl(cover, maxWidth: 1200),
+                                  headers: _jf.headers,
+                                  width: 1200,
+                                  blurHash: album.artBlurHash,
+                                ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-              // Its name under the cover where Now Playing has the song's.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  phoneArtSide,
-                  14,
-                  phoneArtSide,
-                  12,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    Text(
-                      album.name,
-                      style: HonuPhoneText.title.copyWith(
-                        fontSize: 24,
-                        color: c.textPrimary,
-                      ),
+                  // Its name under the cover where Now Playing has the song's.
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      phoneArtSide,
+                      14,
+                      phoneArtSide,
+                      12,
                     ),
-                    // The artist's name opens their page.
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => openPhoneArtistOf(context, _jf, album),
-                      child: Text(
-                        HonuText.label(
-                          [
-                            ?album.artist,
-                            if (album.year != null) '${album.year}',
-                            if (length.isNotEmpty) length,
-                          ].join(' · '),
-                        ),
-                        style: HonuPhoneText.meta.copyWith(
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // The song playing here, or on the device with the music
-              // (as the mini player shows it): its equaliser.
-              ListenableBuilder(
-                listenable: Listenable.merge([?music, devices, downloads]),
-                builder: (context, _) {
-                  final here = music != null && music.active;
-                  final other = here ? null : devices.elsewhere;
-                  final playingId = here
-                      ? music.current?.id
-                      : other?.playing?.id;
-                  final paused = here ? !music.playing : other?.paused ?? true;
-                  return Column(
-                    children: [
-                      for (final (i, t) in tracks.indexed)
-                        _Song(
-                          track: t,
-                          index: i,
-                          last: i == tracks.length - 1,
-                          playing: playingId == t.id,
-                          paused: paused,
-                          // The art's hue at sage's brightness: it shows
-                          // on the album's ground as sage does.
-                          accent: artAccent(context, tint),
-                          saved: downloads.of(t.id),
-                          onTap: () => _play(i),
-                          onHold: () => showPhoneSongMenu(
-                            context,
-                            _jf,
-                            t,
-                            onPlayNow: () => _play(i),
-                            hereAlbumId: _album.id,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          album.name,
+                          style: HonuPhoneText.title.copyWith(
+                            fontSize: 24,
+                            color: c.textPrimary,
                           ),
                         ),
-                    ],
-                  );
-                },
+                        // The artist's name opens their page.
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => openPhoneArtistOf(context, _jf, album),
+                          child: Text(
+                            HonuText.label(
+                              [
+                                ?album.artist,
+                                if (album.year != null) '${album.year}',
+                                if (length.isNotEmpty) length,
+                              ].join(' · '),
+                            ),
+                            style: HonuPhoneText.meta.copyWith(
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
+              if (_tracks == null)
+                // Songs on their way: the equaliser in the album's colour,
+                // centred between its name and the pod.
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      bottom:
+                          (bottom > 0 ? bottom : 16) +
+                          (MediaQuery.sizeOf(context).width - 48) * 150 / 660,
+                    ),
+                    child: Center(
+                      child: PhoneLoading(color: artAccent(context, tint)),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.only(bottom: 140 + bottom),
+                  sliver: SliverToBoxAdapter(
+                    // The song playing here, or on the device with the
+                    // music (as the mini player shows it): its equaliser.
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([
+                        ?music,
+                        devices,
+                        downloads,
+                      ]),
+                      builder: (context, _) {
+                        final here = music != null && music.active;
+                        final other = here ? null : devices.elsewhere;
+                        final playingId = here
+                            ? music.current?.id
+                            : other?.playing?.id;
+                        final paused = here
+                            ? !music.playing
+                            : other?.paused ?? true;
+                        return Column(
+                          children: [
+                            for (final (i, t) in tracks.indexed)
+                              _Song(
+                                track: t,
+                                index: i,
+                                last: i == tracks.length - 1,
+                                playing: playingId == t.id,
+                                paused: paused,
+                                // The art's hue at sage's brightness: it shows
+                                // on the album's ground as sage does.
+                                accent: artAccent(context, tint),
+                                saved: downloads.of(t.id),
+                                onTap: () => _play(i),
+                                onHold: () => showPhoneSongMenu(
+                                  context,
+                                  _jf,
+                                  t,
+                                  onPlayNow: () => _play(i),
+                                  hereAlbumId: _album.id,
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
             ],
           ),
-          PhoneBackButton(tint: tint),
           Positioned(
             left: 24,
             right: 24,

@@ -204,7 +204,6 @@ class _PhoneFriendState extends State<PhoneFriend> {
                   ],
                 ],
               ),
-              const PhoneBackButton(),
             ],
           );
         },

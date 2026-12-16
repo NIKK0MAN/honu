@@ -34,9 +34,12 @@ import 'social.dart';
 // Your avatar: with its plastic collar (a sixth of it each side) as tall
 // as the nav bar (82) and centred on it (y 95), the collar's right edge on
 // the 96 margin.
-const _meSize = 82 * 48 / 64;
-const _meRect = Rect.fromLTWH(
-  1824 - 82 + (82 - _meSize) / 2,
+// A phone: the beads at the pod's scale, so yours is 44 points, the
+// phone's button size.
+double get _k => phoneLayout ? podScale : 1;
+double get _meSize => _meBead * 48 / 64;
+Rect get _meRect => Rect.fromLTWH(
+  1824 - _meBead + (_meBead - _meSize) / 2,
   95 - _meSize / 2,
   _meSize,
   _meSize,
@@ -44,9 +47,12 @@ const _meRect = Rect.fromLTWH(
 // Friends in the row (Figma "Soft · Avatar beads", B cluster): each in a
 // bead of plastic 64 across, 2 apart, joined to yours by a neck; the
 // beads centred on the nav bar like yours.
-const _meBead = 82.0, _bead = 64.0, _beadStep = _bead + 2, _rowSize = 48.0;
-const _meBeadLeft = 1824.0 - _meBead;
-double _beadCentre(int k) => _meBeadLeft - 2 - _bead / 2 - _beadStep * k;
+double get _meBead => 82 * _k;
+double get _bead => 64 * _k;
+double get _beadStep => _bead + 2 * _k;
+double get _rowSize => 48 * _k;
+double get _meBeadLeft => 1824.0 - _meBead;
+double _beadCentre(int k) => _meBeadLeft - 2 * _k - _bead / 2 - _beadStep * k;
 // The pod's top lines up with the nav bar's (Figma had it at 70).
 const _podTop = 54.0;
 // Its right end stays at 1824 when pods are scaled ([podScale], desktop).
@@ -781,7 +787,8 @@ class _Beads extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const y = 95.0, me = Offset(_meBeadLeft + _meBead / 2, y);
+    const y = 95.0;
+    final me = Offset(_meBeadLeft + _meBead / 2, y);
     final beads = <(Offset, double)>[(me, _meBead / 2)];
     for (var k = 0; k < n.ceil(); k++) {
       final grow = (n - k).clamp(0.0, 1.0);

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/playback/music.dart';
+import '../features/music/album_page.dart' show MusicEqualiser;
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
 import '../ui/plastic.dart';
@@ -178,61 +179,6 @@ class PhoneIconButton extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    ),
-  );
-}
-
-/// The art tapped on any page: back (and Now Playing's song) hidden, to
-/// see it whole, on every page until the art is tapped again.
-final phoneArtBare = ValueNotifier(false);
-
-/// A page's art, which hides or shows back (and the song) when tapped.
-class PhoneArtTap extends StatelessWidget {
-  const PhoneArtTap({super.key, required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: () => phoneArtBare.value = !phoneArtBare.value,
-    child: child,
-  );
-}
-
-/// Back on a page's art (an album, film, show or book): small, in its top
-/// left, as far in from the art's top as from the screen's side (the pod's
-/// margin). A [Stack]'s child.
-class PhoneBackButton extends StatelessWidget {
-  const PhoneBackButton({super.key, this.tint, this.always = false});
-
-  /// The page's art colour, as its pod.
-  final Color? tint;
-
-  /// Shown even while the art's tapped away (a page with no art to see).
-  final bool always;
-
-  @override
-  Widget build(BuildContext context) => Positioned(
-    left: 24,
-    top: MediaQuery.paddingOf(context).top + 24,
-    child: ValueListenableBuilder(
-      valueListenable: phoneArtBare,
-      builder: (context, bare, child) {
-        final hidden = bare && !always;
-        return IgnorePointer(
-          ignoring: hidden,
-          child: AnimatedOpacity(
-            opacity: hidden ? 0 : 1,
-            duration: const Duration(milliseconds: 200),
-            child: child,
-          ),
-        );
-      },
-      child: PhoneIconButton(
-        icon: HonuIcons.back,
-        semanticLabel: 'Back',
-        tint: tint,
-        onPressed: () => Navigator.of(context).maybePop(),
       ),
     ),
   );
@@ -951,6 +897,80 @@ class PhonePoster extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Honu's loading mark: the green equaliser, beating while [moving].
+class PhoneLoading extends StatelessWidget {
+  const PhoneLoading({
+    super.key,
+    this.size = 44,
+    this.moving = true,
+    this.color,
+  });
+  final double size;
+  final bool moving;
+
+  /// Sage unless given (an album's own colour).
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading',
+    child: SizedBox.square(
+      dimension: size,
+      child: MusicEqualiser(
+        moving: moving,
+        color: color ?? context.colors.accentSage,
+      ),
+    ),
+  );
+}
+
+/// Pull down to refresh, with the equaliser in place of the spinner:
+/// still while pulling, beating once let go until [onRefresh] is done.
+class PhoneRefresh extends StatefulWidget {
+  const PhoneRefresh({super.key, required this.onRefresh, required this.child});
+  final Future<void> Function() onRefresh;
+  final Widget child;
+
+  @override
+  State<PhoneRefresh> createState() => _PhoneRefreshState();
+}
+
+class _PhoneRefreshState extends State<PhoneRefresh> {
+  RefreshIndicatorStatus? _status;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _status;
+    final shown =
+        s != null &&
+        s != RefreshIndicatorStatus.done &&
+        s != RefreshIndicatorStatus.canceled;
+    return Stack(
+      children: [
+        RefreshIndicator.noSpinner(
+          onRefresh: widget.onRefresh,
+          onStatusChange: (s) => setState(() => _status = s),
+          child: widget.child,
+        ),
+        Positioned(
+          top: MediaQuery.paddingOf(context).top + 8,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: shown ? 1 : 0,
+              duration: const Duration(milliseconds: 200),
+              child: Center(
+                child: PhoneLoading(moving: s != RefreshIndicatorStatus.drag),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

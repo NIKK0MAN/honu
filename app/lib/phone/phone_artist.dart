@@ -147,18 +147,16 @@ class _PhoneArtistState extends State<PhoneArtist> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: phoneArtSide),
                 child: LayoutBuilder(
-                  builder: (context, box) => PhoneArtTap(
-                    child: SizedBox.square(
-                      dimension: box.maxWidth,
-                      child: cover == null
-                          ? ProfileTone(name: artist.name)
-                          : HonuImage(
-                              url: _jf.imageUrl(cover, maxWidth: 1200),
-                              headers: _jf.headers,
-                              width: 1200,
-                              blurHash: artist.artBlurHash,
-                            ),
-                    ),
+                  builder: (context, box) => SizedBox.square(
+                    dimension: box.maxWidth,
+                    child: cover == null
+                        ? ProfileTone(name: artist.name)
+                        : HonuImage(
+                            url: _jf.imageUrl(cover, maxWidth: 1200),
+                            headers: _jf.headers,
+                            width: 1200,
+                            blurHash: artist.artBlurHash,
+                          ),
                   ),
                 ),
               ),
@@ -262,7 +260,6 @@ class _PhoneArtistState extends State<PhoneArtist> {
                 ],
             ],
           ),
-          PhoneBackButton(tint: tint),
           Positioned(
             left: 24,
             right: 24,

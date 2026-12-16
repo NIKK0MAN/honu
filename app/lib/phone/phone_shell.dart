@@ -44,7 +44,7 @@ class PhoneShell extends StatefulWidget {
   State<PhoneShell> createState() => _PhoneShellState();
 }
 
-class _PhoneShellState extends State<PhoneShell> {
+class _PhoneShellState extends State<PhoneShell> with WidgetsBindingObserver {
   static const tabs = ['Home', 'Movies', 'TV', 'Music', 'Books'];
   int _tab = 0;
 
@@ -80,6 +80,7 @@ class _PhoneShellState extends State<PhoneShell> {
   void initState() {
     super.initState();
     _loadLibraries();
+    WidgetsBinding.instance.addObserver(this);
     widget.jellyfin.reachable.addListener(_reachable);
     // Notices the network going (or coming back) without a tap: a quiet
     // check when nothing's asked the server for 15 s, every 5 s offline.
@@ -89,7 +90,42 @@ class _PhoneShellState extends State<PhoneShell> {
   void _reachable() => widget.jellyfin.reachable.value ? _back() : _gone();
 
   void _gone() {
-    if (!_offline && mounted) setState(() => _offline = true);
+    if (!_offline && !_waking && mounted) setState(() => _offline = true);
+  }
+
+  /// Just back from the lock screen: the network takes a moment to come
+  /// back, so the equaliser shows (not the offline page) while it's
+  /// asked a few times; offline only when it never answers.
+  bool _waking = false;
+
+  bool _asking = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return unawaited(_wake());
+    // Locked or away: requests failing now (the network going) mean
+    // nothing, and on the way back the equaliser shows, not offline.
+    if (!_waking && mounted) setState(() => _waking = true);
+  }
+
+  Future<void> _wake() async {
+    if (_asking) return;
+    _asking = true;
+    setState(() => _waking = true);
+    var answered = false;
+    for (var i = 0; i < 4 && !answered && mounted; i++) {
+      if (i > 0) await Future<void>.delayed(const Duration(seconds: 1));
+      try {
+        await widget.jellyfin.publicInfo();
+        answered = true;
+      } on JellyfinException {
+        // Not yet.
+      }
+    }
+    _asking = false;
+    if (!mounted) return;
+    setState(() => _waking = false);
+    answered ? _back() : _gone();
   }
 
   void _back() {
@@ -170,6 +206,7 @@ class _PhoneShellState extends State<PhoneShell> {
   @override
   void dispose() {
     _checkIn?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     widget.jellyfin.reachable.removeListener(_reachable);
     _live.close();
     _social.dispose();
@@ -234,7 +271,7 @@ class _PhoneShellState extends State<PhoneShell> {
 
   Widget _section(String title, String type, HonuColors c) {
     final libraries = _libraries;
-    if (libraries == null) return const SizedBox.expand();
+    if (libraries == null) return const Center(child: PhoneLoading());
     final library = libraries
         .where((l) => l.collectionType == type)
         .firstOrNull;
@@ -279,7 +316,9 @@ class _PhoneShellState extends State<PhoneShell> {
       body: Stack(
         children: [
           // Each section keeps its place (scroll) while another is open.
-          if (_offline)
+          if (_offline && _waking)
+            const Center(child: PhoneLoading())
+          else if (_offline)
             SafeArea(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

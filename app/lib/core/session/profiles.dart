@@ -232,8 +232,7 @@ class ProfileStore {
   Future<Jellyfin?> open(Profile profile, {String? at}) async {
     final token = await vault.read(profile.key);
     if (token == null) return null;
-    final url =
-        at ?? (await reachable(profile)).firstOrNull ?? profile.addresses.first;
+    final url = at ?? await firstReachable(profile) ?? profile.addresses.first;
     return Jellyfin(
       url,
       deviceId: deviceId,
@@ -242,19 +241,39 @@ class ProfileStore {
     )..userName = profile.userName;
   }
 
+  /// Whether [url] answers now as [profile]'s server.
+  Future<bool> _answers(Profile profile, String url) =>
+      Jellyfin(url, deviceId: deviceId)
+          .publicInfo()
+          .timeout(const Duration(seconds: 3))
+          .then<bool>(
+            (info) => profile.serverId == null || info.id == profile.serverId,
+            onError: (Object _) => false,
+          );
+
+  /// [profile]'s first address to answer (home's, at home), without
+  /// waiting for the others to time out (home's, away). Null: none did.
+  Future<String?> firstReachable(Profile profile) {
+    if (profile.addresses.length < 2) {
+      return Future.value(profile.addresses.firstOrNull);
+    }
+    final found = Completer<String?>();
+    var left = profile.addresses.length;
+    for (final url in profile.addresses) {
+      _answers(profile, url).then((ok) {
+        if (ok && !found.isCompleted) found.complete(url);
+        if (--left == 0 && !found.isCompleted) found.complete(null);
+      });
+    }
+    return found.future;
+  }
+
   /// [profile]'s addresses that answer now, as its server, in its order.
   /// One address is taken as is (nothing to choose between).
   Future<List<String>> reachable(Profile profile) async {
     if (profile.addresses.length < 2) return profile.addresses;
     final answers = await Future.wait([
-      for (final url in profile.addresses)
-        Jellyfin(url, deviceId: deviceId)
-            .publicInfo()
-            .timeout(const Duration(seconds: 3))
-            .then<bool>(
-              (info) => profile.serverId == null || info.id == profile.serverId,
-              onError: (Object _) => false,
-            ),
+      for (final url in profile.addresses) _answers(profile, url),
     ]);
     return [
       for (final (i, url) in profile.addresses.indexed)

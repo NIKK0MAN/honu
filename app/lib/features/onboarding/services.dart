@@ -6,6 +6,7 @@ import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/music.dart';
 import '../../core/session/profiles.dart';
 import '../../core/session/settings.dart';
+import '../../ui/layout.dart' show phoneLayout;
 import '../../ui/pod_lane.dart';
 
 class HonuServices extends InheritedWidget {
@@ -45,7 +46,14 @@ class HonuServices extends InheritedWidget {
     // Someone else's music doesn't carry over to this profile.
     if (music?.jellyfin?.userId != jellyfin.userId) music?.stop();
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => homeBuilder(jellyfin)),
+      // The phone fades Home in (no slide from the side on opening).
+      phoneLayout
+          ? PageRouteBuilder<void>(
+              pageBuilder: (_, _, _) => homeBuilder(jellyfin),
+              transitionsBuilder: (_, a, _, child) =>
+                  FadeTransition(opacity: a, child: child),
+            )
+          : MaterialPageRoute(builder: (_) => homeBuilder(jellyfin)),
       (_) => false,
     );
   }

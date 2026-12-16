@@ -53,8 +53,16 @@ class _PhoneHomeState extends State<PhoneHome> {
   // Starts far along so it loops both ways: 6000 is a whole number of
   // rounds for any slide count up to 6 (the hero's most).
   final _heroPage = PageController(initialPage: 6000);
-  List<_Row> _rows = [];
+  List<MediaItem> _resume = [], _nextUp = [], _friendItems = [];
+  List<_Row> _latestRows = [];
   bool _loaded = false;
+
+  List<_Row> get _rows => <_Row>[
+    (title: 'Continue watching', items: _resume, wide: true, section: null),
+    (title: 'Next up', items: _nextUp, wide: true, section: null),
+    (title: _friendsTitle, items: _friendItems, wide: false, section: null),
+    ..._latestRows,
+  ].where((row) => row.items.isNotEmpty).toList();
 
   /// Friends are watching (as the desktop's Home): who watched each.
   static const _friendsTitle = 'Friends are watching';
@@ -88,6 +96,55 @@ class _PhoneHomeState extends State<PhoneHome> {
 
   Future<void> _load() async {
     setState(() => _failed = false);
+    // What's seen first (the hero, Continue watching, Next up) shows as
+    // soon as it's here; the rows under it follow as they come.
+    final latest = _latest(), friends = _friends();
+    try {
+      final r = await Future.wait([
+        _jf.suggestions(),
+        _jf.continueWatching(),
+        _jf.nextUp(),
+      ]);
+      if (!mounted) return;
+      // Next up without what's already in Continue watching.
+      final resumed = {for (final i in r[1]) i.seriesId ?? i.id};
+      setState(() {
+        _hero = r[0].where((i) => i.backdrop != null).take(6).toList();
+        _resume = r[1];
+        _nextUp = [
+          for (final i in r[2])
+            if (!resumed.contains(i.seriesId ?? i.id)) i,
+        ];
+        _loaded = true;
+      });
+      // Every slide's logo loads now, not when it's swiped to.
+      for (final slide in _hero) {
+        if (slide.logo case final logo?) {
+          precacheImage(
+            logoImage(_jf.imageUrl(logo, maxWidth: 900), _jf.headers),
+            context,
+          ).ignore();
+        }
+      }
+      // The server answers: downloads cut off carry on.
+      downloads.resume(_jf);
+    } on JellyfinException {
+      if (mounted) setState(() => _failed = true);
+      return;
+    }
+    final rows = await latest;
+    if (mounted && rows != null) setState(() => _latestRows = rows);
+    final watched = await friends;
+    if (mounted && watched != null) {
+      setState(() {
+        _watchers = watched.$1;
+        _friendItems = watched.$2;
+      });
+    }
+  }
+
+  /// Recently added, a row for each library shown; null: not now.
+  Future<List<_Row>?> _latest() async {
     try {
       final libraries = await _jf.libraries();
       final shown = [
@@ -100,57 +157,34 @@ class _PhoneHomeState extends State<PhoneHome> {
           ].contains(l.collectionType))
             l,
       ];
-      final r = await Future.wait([
-        _jf.suggestions(),
-        _jf.continueWatching(),
-        _jf.nextUp(),
+      final items = await Future.wait([
         for (final l in shown)
           l.collectionType == 'music'
               ? _jf.latestAlbums(l.id)
               : _jf.latest(l.id),
       ]);
-      if (!mounted) return;
-      // What friends watched lately, when Honu Social's on the server.
-      var recent = const <({String itemId, List<String> userIds})>[];
-      var friends = const <MediaItem>[];
-      try {
-        recent = await _jf.socialRecent();
-        friends = await _jf.itemsById([for (final f in recent) f.itemId]);
-      } on JellyfinException {
-        // No Honu Social: no row.
-      }
-      if (!mounted) return;
-      // The server answers: downloads cut off carry on.
-      downloads.resume(_jf);
-      // Next up without what's already in Continue watching.
-      final resumed = {for (final i in r[1]) i.seriesId ?? i.id};
-      setState(() {
-        _hero = r[0].where((i) => i.backdrop != null).take(6).toList();
-        _watchers = {for (final f in recent) f.itemId: f.userIds};
-        _rows = <_Row>[
-          (title: 'Continue watching', items: r[1], wide: true, section: null),
+      return [
+        for (final (i, l) in shown.indexed)
           (
-            title: 'Next up',
-            items: [
-              for (final i in r[2])
-                if (!resumed.contains(i.seriesId ?? i.id)) i,
-            ],
-            wide: true,
-            section: null,
+            title: 'Recently added · ${l.name}',
+            items: items[i],
+            wide: false,
+            section: l.collectionType,
           ),
-          (title: _friendsTitle, items: friends, wide: false, section: null),
-          for (final (i, l) in shown.indexed)
-            (
-              title: 'Recently added · ${l.name}',
-              items: r[3 + i],
-              wide: false,
-              section: l.collectionType,
-            ),
-        ].where((row) => row.items.isNotEmpty).toList();
-        _loaded = true;
-      });
+      ];
     } on JellyfinException {
-      if (mounted) setState(() => _failed = true);
+      return null;
+    }
+  }
+
+  /// What friends watched lately, when Honu Social's on the server.
+  Future<(Map<String, List<String>>, List<MediaItem>)?> _friends() async {
+    try {
+      final recent = await _jf.socialRecent();
+      final items = await _jf.itemsById([for (final f in recent) f.itemId]);
+      return ({for (final f in recent) f.itemId: f.userIds}, items);
+    } on JellyfinException {
+      return null; // no Honu Social: no row
     }
   }
 
@@ -171,11 +205,11 @@ class _PhoneHomeState extends State<PhoneHome> {
         ),
       );
     }
-    if (!_loaded) return const SizedBox.expand();
+    if (!_loaded) return const Center(child: PhoneLoading());
     final s = _scale(context);
     return Stack(
       children: [
-        RefreshIndicator(
+        PhoneRefresh(
           onRefresh: _load,
           child: ListView(
             controller: _scroll,
@@ -320,6 +354,9 @@ class _PhoneHomeState extends State<PhoneHome> {
         children: [
           // Endless: past the last slide comes the first again, and back.
           PageView.builder(
+            // The slides either side are built (their pictures loading)
+            // before they're swiped to.
+            allowImplicitScrolling: true,
             itemCount: n > 1 ? null : 1,
             controller: _heroPage,
             onPageChanged: (i) => setState(() => _heroIndex = i % n),
