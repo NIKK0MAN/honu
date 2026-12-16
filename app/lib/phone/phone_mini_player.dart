@@ -38,7 +38,6 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
       final track = music.current;
       if (track == null) return const SizedBox();
       final c = context.colors;
-      final total = music.value.duration.inMilliseconds;
       final tint = blurHashColour(track.artBlurHash);
       // A film on the box: this pod is its remote (Figma M09).
       final film = music is RemoteFilm ? music : null;
@@ -59,7 +58,7 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
                     behavior: HitTestBehavior.opaque,
                     onTap: _open,
                     child: Padding(
-                      padding: const EdgeInsets.only(left: 16),
+                      padding: const EdgeInsets.only(left: 24),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -83,20 +82,6 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
                             overflow: TextOverflow.ellipsis,
                             style: HonuText.labelStyle.copyWith(
                               color: c.textTertiary,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: LinearProgressIndicator(
-                              value: total == 0
-                                  ? 0
-                                  : (music.value.position.inMilliseconds /
-                                            total)
-                                        .clamp(0.0, 1.0),
-                              minHeight: 4,
-                              color: artAccent(context, tint),
-                              backgroundColor: c.borderHairline,
                             ),
                           ),
                         ],

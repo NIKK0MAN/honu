@@ -62,10 +62,10 @@ Rect get _circle => Rect.fromLTWH(
 // them over its top edge, the last centred between the pill's last two
 // buttons, others stepping left as the buttons do; as the mini player's disc
 // does on a page's pod.
-double get _nestSize => 56 * podScale;
-double get _nestStep => 60 * podScale;
-double get _nestRight => 1824 - 52 * podScale;
-double get _nestTop => _podTop + (23 + 56 / 3 - 56) * podScale;
+double get _nestSize => podPerchSize * podScale;
+double get _nestStep => podPerchStep * podScale;
+double get _nestRight => 1824 - (660 - podPerchX - podPerchSize / 2) * podScale;
+double get _nestTop => _podTop + (13.667 - podPerchSize / 2) * podScale;
 
 // As the mini player's disc and pill.
 const _fade = Duration(milliseconds: 150);

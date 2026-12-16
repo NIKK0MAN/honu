@@ -134,6 +134,10 @@ class PhoneButton extends StatelessWidget {
 const phoneControl = 44.0;
 const phoneControlFace = phoneControl * 48 / 64;
 
+/// The pod's long part, at [width] (the pod's own): the tab bar is this
+/// tall, the same weight as a pod.
+double phonePodPill(double width) => width * 104 / 660;
+
 /// A round plastic icon button (back, search): a body [phoneControl]
 /// across with a raised face in it, like the TV's back button.
 class PhoneIconButton extends StatelessWidget {
@@ -637,10 +641,10 @@ class PhonePod extends StatelessWidget {
         // the pill's top edge (the desktop's nested disc).
         if (shown)
           Positioned(
-            left: 580 - 28,
-            top: 23 - 28 + 56 / 3 - 28,
-            width: 56,
-            height: 56,
+            left: podPerchX - podPerchSize / 2,
+            top: 13.667 - podPerchSize / 2,
+            width: podPerchSize,
+            height: podPerchSize,
             child: PhoneMiniDisc(music: music, nested: true),
           ),
       ],
