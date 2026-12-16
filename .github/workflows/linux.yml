@@ -149,7 +149,7 @@ jobs:
           # - libass: libmdk loads the system one for subtitles (fvp README); bundling Ubuntu's
           #   older copy made libmdk call a missing function and crash.
           printf '[Desktop Entry]\nType=Application\nName=Honu\nExec=honu\nIcon=honu\nCategories=AudioVideo;\n' > honu.desktop
-          cp assets/logo.png honu.png
+          cp linux/honu.png honu.png
           # Only fvp/libmdk's own folder goes on the library path. Everything else resolves
           # through RUNPATH, so host libraries (e.g. SteamOS's FFmpeg, which libmdk also loads)
           # keep getting the host's own dependencies instead of the bundled Ubuntu copies.
