@@ -9,6 +9,7 @@ import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
 import '../features/library/explore_page.dart';
+import '../features/music/new_playlist.dart';
 import '../ui/icons.dart';
 import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
@@ -391,7 +392,9 @@ class _PhoneMusicState extends State<PhoneMusic> {
 
   /// Albums, artists (round) or playlists, three across.
   Widget _grid(HonuColors c, {required bool round}) {
-    if (_total == 0) return _empty(c, 'Nothing here yet.');
+    // Playlists start with a New playlist case (Figma M22a).
+    final first = _view == _View.playlists ? 1 : 0;
+    if (_total == 0 && first == 0) return _empty(c, 'Nothing here yet.');
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
       sliver: SliverLayoutBuilder(
@@ -405,8 +408,10 @@ class _PhoneMusicState extends State<PhoneMusic> {
               mainAxisSpacing: 16,
               mainAxisExtent: w + (round ? 30 : 50),
             ),
-            itemCount: _items.length,
+            itemCount: _items.length + first,
             itemBuilder: (context, i) {
+              if (first == 1 && i == 0) return _newPlaylist(c, w);
+              i -= first;
               if (i >= _items.length - 9) {
                 WidgetsBinding.instance.addPostFrameCallback((_) => _more());
               }
@@ -425,6 +430,38 @@ class _PhoneMusicState extends State<PhoneMusic> {
       ),
     );
   }
+
+  Widget _newPlaylist(HonuColors c, double w) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: () async {
+      if (await showNewPlaylist(context, _jf) != null && mounted) {
+        _show(_View.playlists);
+      }
+    },
+    child: Column(
+      children: [
+        Container(
+          width: w,
+          height: w,
+          decoration: BoxDecoration(
+            color: c.surfaceGlass,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Center(
+            child: HonuIcon(HonuIcons.plus, size: 28, color: c.textPrimary),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'New playlist',
+          style: HonuPhoneText.body.copyWith(
+            fontSize: 13,
+            color: c.textPrimary,
+          ),
+        ),
+      ],
+    ),
+  );
 
   /// Songs in the queue's rows: cover, name, artist and time.
   Widget _songs(HonuColors c) {

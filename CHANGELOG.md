@@ -5,6 +5,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- New playlist: the first case in Music › Playlists. Name it, add a cover picture (a file on desktop, Photos on the phone; not on the TV) and choose who can see it: only you, everyone on the server, or chosen friends, each able to listen or also edit. Honu Social gains `POST /HonuSocial/Playlist/{id}/Image` so a playlist's owner can set its cover (Jellyfin lets only admins set pictures); update the plugin on the server for covers.
 - Artist pages: your top 20 songs by that artist (your most played on this server), five at a time in the queue's rows above their albums; swipe (or Left/Right) for the next five, dots show the page. Playing one queues the rest of the 20. On desktop, TV and phone; hidden for artists you haven't played.
 - Phone app (iPhone and Android): its own layout of the same app, from Figma's mobile page.
   - Sign in (address, password or Quick Connect), Who's watching, and a tab bar for Home, Movies, TV, Music and Books.

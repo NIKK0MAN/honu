@@ -31,6 +31,7 @@ import '../onboarding/services.dart';
 import '../library/explore_page.dart';
 import 'album_menu.dart';
 import 'album_page.dart';
+import 'new_playlist.dart';
 import 'artist_page.dart';
 import 'cover_tint.dart';
 import 'song_menu.dart';
@@ -491,7 +492,7 @@ class _MusicViewState extends State<MusicView> {
           ),
         ];
       case _View.playlists:
-        return [_albumGrid(_playlists, pad)];
+        return [_albumGrid(_playlists, pad, newPlaylist: true)];
       case _View.albums:
         return [_albumGrid(_items, pad, paged: true)];
       case _View.artists:
@@ -575,8 +576,10 @@ class _MusicViewState extends State<MusicView> {
     List<MediaItem> items,
     EdgeInsets pad, {
     bool paged = false,
+    bool newPlaylist = false,
   }) {
     const extent = 330.0, gap = 40.0;
+    final first = newPlaylist ? 1 : 0;
     return SliverPadding(
       padding: pad,
       sliver: SliverGrid.builder(
@@ -587,8 +590,10 @@ class _MusicViewState extends State<MusicView> {
           mainAxisSpacing: gap,
           mainAxisExtent: extent,
         ),
-        itemCount: items.length,
+        itemCount: items.length + first,
         itemBuilder: (context, i) {
+          if (newPlaylist && i == 0) return _newPlaylistTile();
+          i -= first;
           if (paged) _maybeMore(i);
           final a = items[i];
           return AlbumMenu(
@@ -596,7 +601,7 @@ class _MusicViewState extends State<MusicView> {
             album: a,
             child: HonuAlbum(
               discTint: coverTint(_jf, a),
-              focusNode: i == 0 ? _firstItem : null,
+              focusNode: i + first == 0 ? _firstItem : null,
               title: a.name,
               subtitle: a.isPlaylist ? null : a.artist,
               art: _art(a, 480),
@@ -607,6 +612,26 @@ class _MusicViewState extends State<MusicView> {
           );
         },
       ),
+    );
+  }
+
+  /// The Playlists view's first case: makes a new playlist (Figma 10f).
+  Widget _newPlaylistTile() {
+    final c = context.colors;
+    return HonuAlbum(
+      focusNode: _firstItem,
+      title: 'New playlist',
+      art: ColoredBox(
+        color: c.surfaceGlass,
+        child: Center(
+          child: HonuIcon(HonuIcons.plus, size: 48, color: c.textPrimary),
+        ),
+      ),
+      widen: false,
+      onFocusChange: (on) => on ? liftToLane() : null,
+      onSelect: () async {
+        if (await showNewPlaylist(context, _jf) != null) _load();
+      },
     );
   }
 

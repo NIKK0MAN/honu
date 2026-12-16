@@ -31,6 +31,8 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Honu uses a photo you pick as a playlist’s cover.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Honu connects to your Jellyfin server and the Honu box on your home network.</string>
 	<key>UIApplicationSceneManifest</key>
