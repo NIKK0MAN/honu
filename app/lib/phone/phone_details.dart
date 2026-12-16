@@ -498,7 +498,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
               ListView(
                 controller: _scroll,
                 physics: _FriendsStop(
-                  // Friends' heading just under the back button.
+                  // Friends' heading just under the clock.
                   stop: _firstHeight == null || _firstHeight! > screen + 1
                       ? null
                       : _firstHeight,
@@ -608,8 +608,8 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                       ],
                     ),
                   ),
-                  // The second screen: at least as tall as the phone
-                  // under the back button, so Friends can reach the top.
+                  // The second screen: at least as tall as the phone,
+                  // so Friends can reach the top.
                   ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: screen - 140 - bottom,
@@ -617,9 +617,9 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Under the clock and back button at Friends' stop:
-                        // the page's ground, none of the first screen.
-                        SizedBox(height: top + 48),
+                        // Under the clock at Friends' stop: the page's
+                        // ground, none of the first screen.
+                        SizedBox(height: top + 8),
                         if (_reviews case final reviews?) ...[
                           PhoneHeading(reviewsTitle(reviews)),
                           // The desktop's cards, at a phone's size.
