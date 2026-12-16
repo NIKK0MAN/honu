@@ -621,12 +621,14 @@ class _MusicViewState extends State<MusicView> {
     return HonuAlbum(
       focusNode: _firstItem,
       title: 'New playlist',
+      // Flat, like the phone's (M22a): no disc to slide out.
       art: ColoredBox(
         color: c.surfaceGlass,
         child: Center(
-          child: HonuIcon(HonuIcons.plus, size: 48, color: c.textPrimary),
+          child: HonuIcon(HonuIcons.plus, size: 64, color: c.textPrimary),
         ),
       ),
+      slideDisc: false,
       widen: false,
       onFocusChange: (on) => on ? liftToLane() : null,
       onSelect: () async {

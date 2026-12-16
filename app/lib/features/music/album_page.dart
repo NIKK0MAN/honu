@@ -880,6 +880,7 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                                             _UnderPointer(
                                                               pointer: _dragAt,
                                                               child: HonuGlass(
+                                                                radius: 0,
                                                                 child: child,
                                                               ),
                                                             ),
