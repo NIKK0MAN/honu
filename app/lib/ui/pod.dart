@@ -17,6 +17,13 @@ import 'pod_lane.dart';
 import 'theme.dart';
 import 'tokens.dart';
 
+/// Where a perch (the mini player's disc, a nested face) sits on the pill:
+/// over the gap between its last two buttons, then stepping left. A
+/// phone's bigger buttons move it a little; its faces are 62 across.
+double get podPerchX => phoneLayout ? 575 : 580;
+double get podPerchStep => phoneLayout ? 66 : 60;
+double get podPerchSize => phoneLayout ? 62 : 56;
+
 /// Outline of the pod in a 660×150 box (Figma "Soft · Pod over colour"):
 /// a 150 px circle and a 510×104 pill, joined by a neck that curves into
 /// both. With [up] > 0 the pill grows a panel that many px upwards (pod
@@ -433,7 +440,8 @@ class _HonuPodState extends State<HonuPod> {
 
   Widget _perched(BuildContext context, bool closing) {
     final faces = [
-      for (var k = 0; k < (widget.nestCount?.call() ?? 0); k++) 580.0 - 60 * k,
+      for (var k = 0; k < (widget.nestCount?.call() ?? 0); k++)
+        podPerchX - podPerchStep * k,
     ];
     final disc = widget.disc ?? (podPageNests(context) && perchedDisc.value);
     if (faces.isNotEmpty) _faces = faces;
@@ -449,7 +457,7 @@ class _HonuPodState extends State<HonuPod> {
           context,
           closing,
           [for (final x in _faces) (x, facesT)],
-          (580.0, discT),
+          (podPerchX, discT),
         ),
       ),
     );
@@ -573,10 +581,12 @@ class _HonuPodState extends State<HonuPod> {
                       height: 56,
                       child: nest,
                     ),
+                  // On a phone from the ridge's ends, 8 in: the buttons
+                  // (centred in the pill) sit in its round ends.
                   Positioned(
                     key: const ValueKey('content'),
-                    left: 176,
-                    right: 24,
+                    left: phoneLayout ? 172 : 176,
+                    right: phoneLayout ? 19 : 24,
                     top: up + 23,
                     height: 104,
                     child: Align(
@@ -646,10 +656,12 @@ class PodButton extends StatelessWidget {
   /// Drawn in place of the icon when not focused (a download's ring).
   final Widget? face;
 
+  // On a phone bigger (62), in the ridge's round ends with its shade
+  // round them.
   @override
   Widget build(BuildContext context) => _RoundButton(
-    52,
-    22,
+    phoneLayout ? 62 : 52,
+    phoneLayout ? 26 : 22,
     icon,
     semanticLabel,
     onPressed,

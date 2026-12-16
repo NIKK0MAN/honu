@@ -99,7 +99,10 @@ class PhoneButton extends StatelessWidget {
           opacity: onPressed == null ? 0.5 : 1,
           child: LayoutBuilder(
             builder: (context, box) {
-              final size = Size(width.isFinite ? width : box.maxWidth, 52);
+              final size = Size(
+                width.isFinite ? width : box.maxWidth,
+                phoneControl,
+              );
               return lit
                   ? Stack(
                       alignment: Alignment.center,
@@ -108,7 +111,7 @@ class PhoneButton extends StatelessWidget {
                           size: size,
                           child: PlasticFace(
                             focused: true,
-                            radius: 52,
+                            radius: phoneControl,
                             child: const SizedBox.expand(),
                           ),
                         ),
@@ -126,10 +129,14 @@ class PhoneButton extends StatelessWidget {
 
 /// Page controls (Figma "Soft · Page controls"): back and search
 /// buttons, the search bar and the tab bar are one height; their faces (a
-/// dome, or a groove) are 48/64 of it, as the TV's. 52 rather than half the
-/// TV's 69, so they stay big enough to tap.
-const phoneControl = 52.0;
+/// dome, or a groove) are 48/64 of it, as the TV's. Every button on the phone is
+/// this tall: Apple's 44-point smallest comfortable tap.
+const phoneControl = 44.0;
 const phoneControlFace = phoneControl * 48 / 64;
+
+/// The pod's long part, at [width] (the pod's own): the tab bar is this
+/// tall, the same weight as a pod.
+double phonePodPill(double width) => width * 104 / 660;
 
 /// A round plastic icon button (back, search): a body [phoneControl]
 /// across with a raised face in it, like the TV's back button.
@@ -224,7 +231,6 @@ class PhoneBackButton extends StatelessWidget {
       child: PhoneIconButton(
         icon: HonuIcons.back,
         semanticLabel: 'Back',
-        size: 40,
         tint: tint,
         onPressed: () => Navigator.of(context).maybePop(),
       ),
@@ -469,7 +475,7 @@ class PhoneChip extends StatelessWidget {
                 ),
               )
             : SizedBox(
-                height: 36,
+                height: phoneControl,
                 child: lit
                     ? PhoneFace(
                         lit: true,
@@ -635,10 +641,10 @@ class PhonePod extends StatelessWidget {
         // the pill's top edge (the desktop's nested disc).
         if (shown)
           Positioned(
-            left: 580 - 28,
-            top: 23 - 28 + 56 / 3 - 28,
-            width: 56,
-            height: 56,
+            left: podPerchX - podPerchSize / 2,
+            top: 13.667 - podPerchSize / 2,
+            width: podPerchSize,
+            height: podPerchSize,
             child: PhoneMiniDisc(music: music, nested: true),
           ),
       ],

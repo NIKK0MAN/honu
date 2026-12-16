@@ -327,7 +327,10 @@ class _PhoneShellState extends State<PhoneShell> {
             Positioned(
               left: 24,
               right: 24,
-              bottom: floor + phoneControl + 8,
+              bottom:
+                  floor +
+                  phonePodPill(MediaQuery.sizeOf(context).width - 48) +
+                  8,
               // Which music shows changes as it plays, pauses or moves.
               child: ListenableBuilder(
                 listenable: Listenable.merge([music, devices, parties]),
@@ -791,50 +794,52 @@ class PhoneTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return LayoutBuilder(
-      builder: (context, box) => PhonePlastic(
-        size: Size(box.maxWidth, phoneControl),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: (phoneControl - phoneControlFace) / 2,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final (i, t) in tabs.indexed)
-                Semantics(
-                  button: true,
-                  selected: i == chosen,
-                  label: t,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onChoose(i),
-                    child: SizedBox(
-                      height: phoneControl,
-                      child: Center(
-                        child: () {
-                          final icon = SizedBox(
-                            width: 60,
-                            height: phoneControlFace,
-                            child: Center(
-                              child: HonuIcon(
-                                icons[i],
-                                size: 22,
-                                color: i == chosen
-                                    ? c.textPrimary
-                                    : c.textSecondary,
+      builder: (context, box) {
+        // As tall as a pod's long part; the chosen tab's face 48/64 of it.
+        final h = phonePodPill(box.maxWidth), face = h * 48 / 64;
+        return PhonePlastic(
+          size: Size(box.maxWidth, h),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: (h - face) / 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final (i, t) in tabs.indexed)
+                  Semantics(
+                    button: true,
+                    selected: i == chosen,
+                    label: t,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onChoose(i),
+                      child: SizedBox(
+                        height: h,
+                        child: Center(
+                          child: () {
+                            final icon = SizedBox(
+                              width: 64,
+                              height: face,
+                              child: Center(
+                                child: HonuIcon(
+                                  icons[i],
+                                  size: 22,
+                                  color: i == chosen
+                                      ? c.textPrimary
+                                      : c.textSecondary,
+                                ),
                               ),
-                            ),
-                          );
-                          return i == chosen ? PhoneFace(child: icon) : icon;
-                        }(),
+                            );
+                            return i == chosen ? PhoneFace(child: icon) : icon;
+                          }(),
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

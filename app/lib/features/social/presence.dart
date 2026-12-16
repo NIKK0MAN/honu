@@ -62,10 +62,10 @@ Rect get _circle => Rect.fromLTWH(
 // them over its top edge, the last centred between the pill's last two
 // buttons, others stepping left as the buttons do; as the mini player's disc
 // does on a page's pod.
-double get _nestSize => 56 * podScale;
-double get _nestStep => 60 * podScale;
-double get _nestRight => 1824 - 52 * podScale;
-double get _nestTop => _podTop + (23 + 56 / 3 - 56) * podScale;
+double get _nestSize => podPerchSize * podScale;
+double get _nestStep => podPerchStep * podScale;
+double get _nestRight => 1824 - (660 - podPerchX - podPerchSize / 2) * podScale;
+double get _nestTop => _podTop + (13.667 - podPerchSize / 2) * podScale;
 
 // As the mini player's disc and pill.
 const _fade = Duration(milliseconds: 150);
@@ -1079,8 +1079,15 @@ class _StatusButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // A phone: the four along the ridge, as tall as it; downloads and
+    // settings are in the ☰ menu.
+    final phone = phoneLayout;
+    final k = phone ? 62 / 52 : 1.0; // as tall as the phone's pod buttons
     return Row(
       spacing: 10,
+      mainAxisAlignment: phone
+          ? MainAxisAlignment.spaceBetween
+          : MainAxisAlignment.start,
       children: [
         for (final (i, s) in HonuStatus.values.indexed)
           HonuFocusable(
@@ -1091,21 +1098,28 @@ class _StatusButtons extends StatelessWidget {
             // current status is the one named.
             builder: (context, focused) => PlasticFace(
               focused: focused,
-              radius: 26,
+              radius: 26 * k,
               child: Container(
-                height: 52,
-                padding: EdgeInsets.symmetric(horizontal: s == mine ? 20 : 18),
+                height: 52 * k,
+                // On a phone the ones not chosen are circles.
+                width: phone && s != mine ? 52 * k : null,
+                alignment: Alignment.center,
+                padding: phone && s != mine
+                    ? null
+                    : EdgeInsets.symmetric(
+                        horizontal: (s == mine ? 20 : 18) * k,
+                      ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: 10,
                   children: [
-                    HonuStatusGlyph(s, size: 14, onFocus: focused),
+                    HonuStatusGlyph(s, size: 14 * k, onFocus: focused),
                     if (s == mine)
                       Text(
                         _name(s),
                         style: HonuText.body.copyWith(
                           color: focused ? c.focusOn : c.textPrimary,
-                          fontSize: 20,
+                          fontSize: 20 * k,
                         ),
                       ),
                   ],
@@ -1113,19 +1127,20 @@ class _StatusButtons extends StatelessWidget {
               ),
             ),
           ),
-        const Spacer(),
-        if (onDownloads case final open?)
+        if (!phone) const Spacer(),
+        if (onDownloads case final open? when !phone)
           PodButton(
             icon: HonuIcons.download,
             semanticLabel: 'Downloads',
             onPressed: open,
           ),
-        PodButton(
-          icon: HonuIcons.settings,
-          semanticLabel: 'Settings',
-          focusNode: nodes.last,
-          onPressed: onSettings,
-        ),
+        if (!phone)
+          PodButton(
+            icon: HonuIcons.settings,
+            semanticLabel: 'Settings',
+            focusNode: nodes.last,
+            onPressed: onSettings,
+          ),
       ],
     );
   }
