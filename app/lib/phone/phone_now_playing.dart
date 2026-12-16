@@ -1319,16 +1319,7 @@ class _QueueList extends StatelessWidget {
               ),
               child: child,
             ),
-            onReorderItem: (from, to) {
-              // The player moves a song one place at a time.
-              var i = next + from;
-              final target = next + to;
-              while (i != target) {
-                final by = target > i ? 1 : -1;
-                music.move(i, by);
-                i += by;
-              }
-            },
+            onReorderItem: (from, to) => music.reorder(next + from, next + to),
             itemBuilder: (_, i) => PhoneQueueRow(
               key: ValueKey((q[next + i].id, next + i)),
               track: q[next + i],

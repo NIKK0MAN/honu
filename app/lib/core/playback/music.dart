@@ -434,6 +434,16 @@ class MusicPlayer extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Moves song [from] to place [to] (a dragged song dropped), one place at
+  /// a time with [move].
+  void reorder(int from, int to) {
+    while (from != to) {
+      final by = to > from ? 1 : -1;
+      move(from, by);
+      from += by;
+    }
+  }
+
   /// Takes song [i] out of the queue; removing the current one moves on.
   void removeAt(int i) {
     if (i < 0 || i >= _queue.length) return;

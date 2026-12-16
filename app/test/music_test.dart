@@ -422,6 +422,18 @@ void main() {
     expect(music.current?.name, 'Still Water');
     music.move(0, -1); // off the top: nothing happens
     expect(music.queue.first.name, 'Still Water');
+    // A dragged song dropped further along, then back (queue drag).
+    final order = music.queue.map((s) => s.name).toList();
+    music.reorder(1, 3);
+    expect(music.queue.map((s) => s.name), [
+      order[0],
+      order[2],
+      order[3],
+      order[1],
+    ]);
+    music.reorder(3, 1);
+    expect(music.queue.map((s) => s.name), order);
+    expect(music.current?.name, 'Still Water');
 
     music.next();
     await settle();

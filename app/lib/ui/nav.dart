@@ -163,15 +163,19 @@ class HonuSearchField extends StatelessWidget {
                       Semantics(
                         label: 'Search',
                         textField: true,
-                        child: EditableText(
-                          controller: controller,
-                          focusNode: focusNode,
-                          style: HonuText.button.copyWith(color: ink),
-                          cursorColor: ink,
-                          backgroundCursorColor: c.textTertiary,
-                          selectionColor: c.accentSage.withValues(alpha: 0.4),
-                          maxLines: 1,
-                          onSubmitted: onSubmitted,
+                        child: MouseSelection(
+                          builder: (key) => EditableText(
+                            key: key,
+                            rendererIgnoresPointer: true,
+                            controller: controller,
+                            focusNode: focusNode,
+                            style: HonuText.button.copyWith(color: ink),
+                            cursorColor: ink,
+                            backgroundCursorColor: c.textTertiary,
+                            selectionColor: c.accentSage.withValues(alpha: 0.4),
+                            maxLines: 1,
+                            onSubmitted: onSubmitted,
+                          ),
                         ),
                       ),
                     ],

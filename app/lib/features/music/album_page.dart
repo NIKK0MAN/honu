@@ -19,6 +19,7 @@ import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
 import '../../ui/fitted_title.dart';
 import '../../ui/focusable.dart';
+import '../../ui/glass.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
 import '../../ui/message.dart';
@@ -106,6 +107,9 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   }
 
   final _list = ScrollController();
+
+  /// Where the pointer is while a queue song is dragged.
+  final _dragAt = ValueNotifier(Offset.zero);
 
   // Now Playing's pod menu (Figma 11): shuffle, repeat, instant mix. It
   // grows out of the pod; B or the settings button closes it.
@@ -306,6 +310,7 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
       n.dispose();
     }
     _list.dispose();
+    _dragAt.dispose();
     _playingOnNode.dispose();
     _volumeNode.dispose();
     devices.removeListener(_devicesChanged);
@@ -506,6 +511,50 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
         ? music.queue.sublist(math.min(music.index, music.queue.length))
         : _tracks;
     final current = music?.current;
+    // Queue songs can be dragged to a new place on desktop; not another
+    // device's queue, which can't be reordered from here.
+    final drag = inQueue && desktopLayout && music is! RemoteMusic;
+    final upNext = Padding(
+      key: const ValueKey('up next'),
+      padding: const EdgeInsets.fromLTRB(16, 20, 0, 8),
+      child: Text(
+        HonuText.label(
+          'Up next · ${rows.length - 1} '
+          'song${rows.length == 2 ? '' : 's'}',
+        ),
+        style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+      ),
+    );
+    Widget row(int i, MediaItem track) => TrackRow(
+      key: ValueKey((_tab, track.id, i)),
+      focusNode: _rowNode(i),
+      number: track.indexNumber ?? i + 1,
+      title: track.name,
+      length: track.runtime,
+      playing: inQueue ? i == 0 : current?.id == track.id,
+      paused: !(music?.playing ?? false),
+      accent: artAccent(context, blurHashColour(current?.artBlurHash)),
+      // Queue songs come from anywhere: art
+      // and artist instead of a number. A
+      // playlist's songs show their artist.
+      showArt: inQueue,
+      cover: inQueue ? _cover(track) : null,
+      // The playing song has its
+      // bars; no words beside them.
+      subtitle: inQueue
+          ? [
+              ?track.artist,
+              // In a jam: who added it (MU-8).
+              if (jams.addedBy(music, music.index + i) case final who?)
+                'Added by $who',
+            ].join('  ·  ')
+          : _album.isPlaylist
+          ? track.artist
+          : null,
+      onSelect: () => inQueue ? music.jumpTo(music.index + i) : _play(start: i),
+      onMenu: () =>
+          _songMenu(track, inQueue ? music.index + i : i, inQueue: inQueue),
+    );
     final followed = '${current?.id}/${_tracks.length}';
     if (followed != _followed) {
       _followed = followed;
@@ -751,80 +800,60 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                               CrossAxisAlignment.start,
                                           children: [
                                             for (final (i, track)
-                                                in rows.indexed) ...[
-                                              if (inQueue && i == 1)
-                                                Padding(
-                                                  key: const ValueKey(
-                                                    'up next',
-                                                  ),
-                                                  padding:
-                                                      const EdgeInsets.fromLTRB(
-                                                        16,
-                                                        20,
-                                                        0,
-                                                        8,
+                                                in rows.indexed.take(
+                                                  drag ? 1 : rows.length,
+                                                )) ...[
+                                              if (inQueue && i == 1) upNext,
+                                              row(i, track),
+                                            ],
+                                            // Desktop: click and drag an
+                                            // up-next song to move it.
+                                            if (drag && rows.length > 1) ...[
+                                              upNext,
+                                              Listener(
+                                                onPointerDown: (e) =>
+                                                    _dragAt.value = e.position,
+                                                onPointerMove: (e) =>
+                                                    _dragAt.value = e.position,
+                                                child: ReorderableListView.builder(
+                                                  // shortcut: no auto-scroll
+                                                  // past the visible rows (the
+                                                  // page scrolls, not this
+                                                  // list); scroll the wheel
+                                                  // while dragging. Make the
+                                                  // page a CustomScrollView if
+                                                  // long queues need it.
+                                                  shrinkWrap: true,
+                                                  physics:
+                                                      const NeverScrollableScrollPhysics(),
+                                                  buildDefaultDragHandles:
+                                                      false,
+                                                  itemCount: rows.length - 1,
+                                                  proxyDecorator:
+                                                      (child, _, _) =>
+                                                          _UnderPointer(
+                                                            pointer: _dragAt,
+                                                            child: HonuGlass(
+                                                              child: child,
+                                                            ),
+                                                          ),
+                                                  onReorderItem: (from, to) =>
+                                                      music.reorder(
+                                                        music.index + 1 + from,
+                                                        music.index + 1 + to,
                                                       ),
-                                                  child: Text(
-                                                    HonuText.label(
-                                                      'Up next · ${rows.length - 1} '
-                                                      'song${rows.length == 2 ? '' : 's'}',
-                                                    ),
-                                                    style: HonuText.labelStyle
-                                                        .copyWith(
-                                                          color: c.textTertiary,
+                                                  itemBuilder: (_, i) =>
+                                                      ReorderableDragStartListener(
+                                                        key: ValueKey((
+                                                          rows[i + 1].id,
+                                                          i,
+                                                        )),
+                                                        index: i,
+                                                        child: row(
+                                                          i + 1,
+                                                          rows[i + 1],
                                                         ),
-                                                  ),
-                                                ),
-                                              TrackRow(
-                                                key: ValueKey((_tab, i)),
-                                                focusNode: _rowNode(i),
-                                                number:
-                                                    track.indexNumber ?? i + 1,
-                                                title: track.name,
-                                                length: track.runtime,
-                                                playing: inQueue
-                                                    ? i == 0
-                                                    : current?.id == track.id,
-                                                paused:
-                                                    !(music?.playing ?? false),
-                                                accent: artAccent(
-                                                  context,
-                                                  blurHashColour(
-                                                    current?.artBlurHash,
-                                                  ),
-                                                ),
-                                                // Queue songs come from anywhere: art
-                                                // and artist instead of a number. A
-                                                // playlist's songs show their artist.
-                                                showArt: inQueue,
-                                                cover: inQueue
-                                                    ? _cover(track)
-                                                    : null,
-                                                // The playing song has its
-                                                // bars; no words beside them.
-                                                subtitle: inQueue
-                                                    ? [
-                                                        ?track.artist,
-                                                        // In a jam: who added it (MU-8).
-                                                        if (jams.addedBy(
-                                                              music,
-                                                              music.index + i,
-                                                            )
-                                                            case final who?)
-                                                          'Added by $who',
-                                                      ].join('  ·  ')
-                                                    : _album.isPlaylist
-                                                    ? track.artist
-                                                    : null,
-                                                onSelect: () => inQueue
-                                                    ? music.jumpTo(
-                                                        music.index + i,
-                                                      )
-                                                    : _play(start: i),
-                                                onMenu: () => _songMenu(
-                                                  track,
-                                                  inQueue ? music.index + i : i,
-                                                  inQueue: inQueue,
+                                                      ),
                                                 ),
                                               ),
                                             ],
@@ -1034,6 +1063,30 @@ class _ToSongs extends Action<DirectionalFocusIntent> {
 
 /// Figma 11: the circle plays/pauses;
 /// the pill has previous, next and the time.
+/// A dragged queue song, kept under the pointer. Flutter places it in
+/// window pixels, but the app is drawn on a scaled canvas (TvCanvas), so
+/// it would drift off the pointer; this moves it back.
+class _UnderPointer extends StatelessWidget {
+  const _UnderPointer({required this.pointer, required this.child});
+  final ValueNotifier<Offset> pointer;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final box = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final origin = box.localToGlobal(Offset.zero);
+    final scale = box.localToGlobal(const Offset(1, 0)).dx - origin.dx;
+    return ValueListenableBuilder(
+      valueListenable: pointer,
+      builder: (_, at, child) => Transform.translate(
+        offset: (at - origin) * (1 / scale - 1),
+        child: child,
+      ),
+      child: child,
+    );
+  }
+}
+
 class _PlayerPod extends StatelessWidget {
   const _PlayerPod({
     required this.music,
