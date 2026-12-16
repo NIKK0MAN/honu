@@ -1705,9 +1705,39 @@ class Jellyfin {
   Future<Map<String, dynamic>> me() async {
     final r = (await _send('GET', '/Users/Me') as Map).cast<String, dynamic>();
     userName = r['Name'] as String? ?? userName;
-    final tag = r['PrimaryImageTag'] as String?;
-    tag == null ? userImageTags.remove(userId) : userImageTags[userId!] = tag;
+    // 'none': no picture (the address then finds none, rather than an old
+    // picture already drawn at the plain address).
+    userImageTags[userId!] = r['PrimaryImageTag'] as String? ?? 'none';
     return r;
+  }
+
+  // Your own profile (SO-8). Jellyfin 12 lets users change their own name
+  // and picture unless an admin turned off their "preference access"
+  // (Jellyfin answers 403, as JellyfinError.unauthorized).
+
+  /// Renames you: you sign in with the new name too.
+  Future<void> rename(String name) async {
+    final record = await me();
+    await _send('POST', '/Users/$userId', body: record..['Name'] = name);
+    await me();
+  }
+
+  /// Makes [bytes] (a JPEG or PNG) your picture.
+  Future<void> setPicture(List<int> bytes, {required bool png}) async {
+    await _send(
+      'POST',
+      '/Users/$userId/Images/Primary',
+      body: base64Encode(bytes),
+      contentType: ContentType('image', png ? 'png' : 'jpeg'),
+      timeout: const Duration(seconds: 60),
+    );
+    await me();
+  }
+
+  /// Takes your picture away (your colour shows instead).
+  Future<void> removePicture() async {
+    await _send('DELETE', '/Users/$userId/Images/Primary');
+    await me();
   }
 
   /// Ends this device's session on the server (sign out).

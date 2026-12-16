@@ -187,8 +187,9 @@ class Social extends ChangeNotifier {
       // A friend's new picture shows on the next check (an older plugin
       // sends no version: their picture shows as first loaded).
       for (final f in (r['Friends'] as List? ?? const []).cast<Map>()) {
-        if (f['ImageTag'] case final String tag) {
-          Jellyfin.userImageTags[f['Id'] as String] = tag;
+        if (f.containsKey('ImageTag')) {
+          Jellyfin.userImageTags[f['Id'] as String] =
+              f['ImageTag'] as String? ?? 'none';
         }
       }
       for (final f in friends) {
