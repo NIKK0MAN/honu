@@ -4,8 +4,10 @@
 // on the disc or the song opens Now Playing.
 import 'package:material_ui/material_ui.dart';
 
+import '../core/playback/devices.dart';
 import '../core/playback/music.dart';
 import '../core/playback/remote_film.dart';
+import '../core/playback/remote_music.dart';
 import '../features/music/mini_player.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
@@ -76,12 +78,19 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
                             HonuText.label(
                               film != null
                                   ? 'On ${film.deviceName ?? 'the TV'}'
+                                  // Music on another device: its name in
+                                  // the artist's place, as the desktop's.
+                                  : music is RemoteMusic
+                                  ? 'On ${devices.elsewhere?.name ?? 'another device'}'
                                   : track.artist ?? '',
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: HonuText.labelStyle.copyWith(
-                              color: c.textTertiary,
+                              // Another device's name in sage, as the desktop's.
+                              color: film != null || music is RemoteMusic
+                                  ? c.accentSage
+                                  : c.textTertiary,
                             ),
                           ),
                         ],

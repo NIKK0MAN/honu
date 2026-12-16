@@ -47,6 +47,16 @@ class Devices extends ChangeNotifier {
     // music moving here reports nothing for a moment: the last music it
     // had shows on through that, rather than an empty Now Playing.
     final last = _last;
+    // A show just closed over music paused there: that music, paused,
+    // until the device reports it (the pod goes straight from one to the
+    // other, not through nothing).
+    final ended = last == null ? null : _filmEnded[last.d.sessionId];
+    if (last != null &&
+        ended != null &&
+        DateTime.now().difference(ended) < const Duration(seconds: 12) &&
+        _all.any((d) => d.sessionId == last.d.sessionId)) {
+      return _pausedCopy(last.d);
+    }
     if (last != null &&
         DateTime.now().difference(last.at) < const Duration(seconds: 4) &&
         _all.any((d) => d.sessionId == last.d.sessionId)) {
@@ -58,12 +68,93 @@ class Devices extends ChangeNotifier {
   /// Another device playing a film or an episode (playing before
   /// paused), if any: a phone shows it and is its remote.
   OtherDevice? get film {
+    final now = DateTime.now();
     final films = [
       for (final d in _all)
-        if (d.playing case final p? when !p.isTrack) d,
+        if (d.playing case final p? when !p.isTrack)
+          d
+        // An older desktop with its music paused under a show reports each
+        // in turn (both every 10 s, as one device): the show stays while
+        // its last report is recent and the music there is still paused.
+        else if (_films[d.sessionId] case final f?
+            when now.difference(f.at) < const Duration(seconds: 15) &&
+                d.playing != null &&
+                d.paused)
+          _runOn(f.d, f.at),
     ];
     return films.where((d) => !d.paused).firstOrNull ?? films.firstOrNull;
   }
+
+  /// Each playing device's last report to the server, and when it was
+  /// first seen here.
+  final _moved = <String, ({String checkIn, DateTime when})>{};
+
+  /// [d], unless it's gone quiet while "playing" (a laptop closed, which
+  /// can't say so): paused after 25 s without a new report (it reports
+  /// every 10 s), nothing playing after 3 minutes, so its time doesn't
+  /// run on.
+  OtherDevice _unlessQuiet(OtherDevice d, String? checkIn) {
+    if (d.paused || d.playing == null || checkIn == null) {
+      _moved.remove(d.sessionId);
+      return d;
+    }
+    final was = _moved[d.sessionId];
+    if (was == null || was.checkIn != checkIn) {
+      _moved[d.sessionId] = (checkIn: checkIn, when: _heard);
+      return d;
+    }
+    final quiet = _heard.difference(was.when);
+    if (quiet < const Duration(seconds: 25)) return d;
+    final gone = quiet > const Duration(minutes: 3);
+    return (
+      sessionId: d.sessionId,
+      name: d.name,
+      playing: gone ? null : d.playing,
+      paused: true,
+      position: d.position,
+      queue: d.queue,
+      queueIndex: d.queueIndex,
+      repeat: d.repeat,
+      shuffle: d.shuffle,
+      volume: d.volume,
+    );
+  }
+
+  /// When each device's film was last seen to stop (see [elsewhere]).
+  final _filmEnded = <String, DateTime>{};
+
+  OtherDevice _pausedCopy(OtherDevice d) => (
+    sessionId: d.sessionId,
+    name: d.name,
+    playing: d.playing,
+    paused: true,
+    position: d.position,
+    queue: d.queue,
+    queueIndex: d.queueIndex,
+    repeat: d.repeat,
+    shuffle: d.shuffle,
+    volume: d.volume,
+  );
+
+  /// Each device's film when last reported (see [film]).
+  final _films = <String, ({OtherDevice d, DateTime at})>{};
+
+  /// [d] as reported at [at], its place moved on to the last report
+  /// (positionOf moves it on from there).
+  OtherDevice _runOn(OtherDevice d, DateTime at) => d.paused
+      ? d
+      : (
+          sessionId: d.sessionId,
+          name: d.name,
+          playing: d.playing,
+          paused: d.paused,
+          position: d.position + _heard.difference(at),
+          queue: d.queue,
+          queueIndex: d.queueIndex,
+          repeat: d.repeat,
+          shuffle: d.shuffle,
+          volume: d.volume,
+        );
 
   /// The music last seen on another device (see [elsewhere]).
   ({OtherDevice d, DateTime at})? _last;
@@ -181,8 +272,21 @@ class Devices extends ChangeNotifier {
     if (jf == null) return;
     try {
       final before = {for (final d in _all) d.sessionId: d};
-      _all = await jf.otherDevices();
       _heard = DateTime.now();
+      _all = [
+        for (final d in await jf.otherDevices())
+          _unlessQuiet(d, jf.checkIns[d.sessionId]),
+      ];
+      for (final d in _all) {
+        if (d.playing case final p? when !p.isTrack) {
+          _films[d.sessionId] = (d: d, at: _heard);
+        } else if (d.playing == null) {
+          // Stopped: the remote closes now.
+          if (_films.remove(d.sessionId) != null) {
+            _filmEnded[d.sessionId] = _heard;
+          }
+        }
+      }
       // The device the music went to reports it now: no stand-in needed.
       if (_all.any(
         (d) =>

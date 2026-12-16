@@ -1912,6 +1912,10 @@ class Jellyfin {
   /// Your other devices (MU-7): every session of yours but this one, with
   /// what each is playing. Only your own, even for an admin (who may
   /// control everyone's).
+  /// Each device's last playback report to the server, as the server
+  /// wrote it (a marker: changes with each report, compared as is).
+  final checkIns = <String, String>{};
+
   Future<List<OtherDevice>> otherDevices() async {
     final r = await _send(
       'GET',
@@ -1920,6 +1924,11 @@ class Jellyfin {
     // Honu devices share their queues (Honu Social): the server keeps one
     // only from a device's last stopped song, often stale.
     final shared = await sharedQueues();
+    for (final s in r.cast<Map>()) {
+      if (s['LastPlaybackCheckIn'] case final String at) {
+        checkIns[s['Id'] as String] = at;
+      }
+    }
     return [
       for (final s in r.cast<Map>())
         if (s['UserId'] == userId &&

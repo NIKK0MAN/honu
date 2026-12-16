@@ -31,6 +31,13 @@ class MainFlutterWindow: NSWindow {
     }
     listenToMediaKeys()
     zoomOnTitleBarDoubleClick()
+    // The Mac going to sleep (the lid closed): music pauses, as the Mac's
+    // own apps do, and stays paused on waking.
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.desktop?.invokeMethod("command", arguments: ["name": "pause"])
+    }
 
     super.awakeFromNib()
   }

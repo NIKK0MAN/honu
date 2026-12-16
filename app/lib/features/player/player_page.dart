@@ -18,6 +18,7 @@ import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/jellyfin/live.dart';
 import '../../core/log.dart';
 import '../../core/playback/keep_awake.dart';
+import '../../core/playback/music.dart';
 import '../../core/playback/parties.dart';
 import '../../core/playback/remote.dart';
 import '../../core/playback/sync_play.dart';
@@ -119,6 +120,9 @@ class _Player extends StatefulWidget {
 }
 
 class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
+  /// The music this film paused (quiet in the background until closed).
+  MusicPlayer? _music;
+
   Jellyfin get _jf => widget.jellyfin;
 
   /// Where the picture comes from (the file, or the server's conversion)
@@ -276,7 +280,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     // First open: the server picks tracks from the language settings.
     // Music playing in the background pauses for the film.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      HonuServices.maybeOf(context)?.music?.pause();
+      _music = HonuServices.maybeOf(context)?.music
+        ?..pause()
+        ..underVideo = true;
       final picked = widget.tracks;
       if (picked != null) {
         _audio = picked.audio;
@@ -1162,6 +1168,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    _music?.underVideo = false;
     if (phoneLayout) {
       SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
