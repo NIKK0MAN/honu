@@ -234,7 +234,7 @@ class _PhoneShellState extends State<PhoneShell> {
 
   Widget _section(String title, String type, HonuColors c) {
     final libraries = _libraries;
-    if (libraries == null) return const SizedBox.expand();
+    if (libraries == null) return const Center(child: PhoneLoading());
     final library = libraries
         .where((l) => l.collectionType == type)
         .firstOrNull;

@@ -272,7 +272,7 @@ class _PhoneMusicState extends State<PhoneMusic> {
     final kind = _view.kind;
     return SafeArea(
       bottom: false,
-      child: RefreshIndicator(
+      child: PhoneRefresh(
         onRefresh: () async => _view == _View.forYou ? _load() : _show(_view),
         child: CustomScrollView(
           slivers: [

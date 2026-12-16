@@ -74,7 +74,6 @@ class _PhoneDetailsState extends State<PhoneDetails> {
   void initState() {
     super.initState();
     _load();
-    _loadReviews();
     canEditLibrary(_jf).then((ok) {
       if (ok && mounted) setState(() => _library = true);
     });
@@ -85,39 +84,56 @@ class _PhoneDetailsState extends State<PhoneDetails> {
 
   Future<void> _load() async {
     final id = widget.item.id;
-    final similar = _jf.similar(id);
-    similar.ignore(); // awaited below; an early failure isn't unhandled
+    // The first page (art, title, buttons, overview) first; a show's Play
+    // is its next episode.
+    final upNext = widget.item.isSeries ? nextEpisodeOf(_jf, id) : null;
+    upNext?.then(
+      (n) => mounted ? setState(() => _next = n) : null,
+      onError: (Object _) => null,
+    );
     try {
       final item = await _jf.item(id);
-      if (item.isSeries) {
-        final (next, seasons) = await (
-          nextEpisodeOf(_jf, id),
-          _jf.seasons(id),
-        ).wait;
-        _next = next;
-        _seasons = seasons;
-        // Open on the season of the next episode.
-        _seasonId ??=
-            seasons
-                .where((s) => s.indexNumber == next?.parentIndexNumber)
-                .firstOrNull
-                ?.id ??
-            seasons.firstOrNull?.id;
-      }
       if (!mounted) return;
       setState(() => _item = item);
       repaintedTint(_jf, item).then((tint) {
         if (tint != null && mounted) setState(() => _repaint = tint);
       });
-      if (item.isSeries && _seasonId != null) {
-        final episodes = await _jf.episodes(id, _seasonId!);
-        if (mounted) setState(() => _episodes = episodes);
-      }
-      if (item.isEpisode) return;
-      final more = await similar;
-      if (mounted) setState(() => _similar = more);
     } on Object {
       // Keep what the opener gave; the page still plays.
+    }
+    if (!mounted) return;
+    // Then Friends and what's below it: seasons, More like this.
+    _loadReviews();
+    final item = _item;
+    try {
+      if (item.isSeries) {
+        final seasons = await _jf.seasons(id);
+        final next = await upNext?.catchError((Object _) => null);
+        if (!mounted) return;
+        // Open on the season of the next episode.
+        final seasonId =
+            _seasonId ??
+            seasons
+                .where((s) => s.indexNumber == next?.parentIndexNumber)
+                .firstOrNull
+                ?.id ??
+            seasons.firstOrNull?.id;
+        setState(() {
+          _seasons = seasons;
+          _seasonId = seasonId;
+        });
+        if (seasonId != null) {
+          final episodes = await _jf.episodes(id, seasonId);
+          if (mounted && _seasonId == seasonId) {
+            setState(() => _episodes = episodes);
+          }
+        }
+      }
+      if (item.isEpisode) return;
+      final more = await _jf.similar(id);
+      if (mounted) setState(() => _similar = more);
+    } on Object {
+      // Below the first page: what came stays.
     }
   }
 

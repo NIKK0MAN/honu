@@ -204,6 +204,12 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
                   final paused = here ? !music.playing : other?.paused ?? true;
                   return Column(
                     children: [
+                      // Songs on their way: the equaliser where they'll be.
+                      if (_tracks == null)
+                        const Padding(
+                          padding: EdgeInsets.all(32),
+                          child: PhoneLoading(),
+                        ),
                       for (final (i, t) in tracks.indexed)
                         _Song(
                           track: t,
