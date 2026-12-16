@@ -75,6 +75,41 @@ class Devices extends ChangeNotifier {
     return films.where((d) => !d.paused).firstOrNull ?? films.firstOrNull;
   }
 
+  /// Each playing device's last report to the server, and when it was
+  /// first seen here.
+  final _moved = <String, ({String checkIn, DateTime when})>{};
+
+  /// [d], unless it's gone quiet while "playing" (a laptop closed, which
+  /// can't say so): paused after 25 s without a new report (it reports
+  /// every 10 s), nothing playing after 3 minutes, so its time doesn't
+  /// run on.
+  OtherDevice _unlessQuiet(OtherDevice d, String? checkIn) {
+    if (d.paused || d.playing == null || checkIn == null) {
+      _moved.remove(d.sessionId);
+      return d;
+    }
+    final was = _moved[d.sessionId];
+    if (was == null || was.checkIn != checkIn) {
+      _moved[d.sessionId] = (checkIn: checkIn, when: _heard);
+      return d;
+    }
+    final quiet = _heard.difference(was.when);
+    if (quiet < const Duration(seconds: 25)) return d;
+    final gone = quiet > const Duration(minutes: 3);
+    return (
+      sessionId: d.sessionId,
+      name: d.name,
+      playing: gone ? null : d.playing,
+      paused: true,
+      position: d.position,
+      queue: d.queue,
+      queueIndex: d.queueIndex,
+      repeat: d.repeat,
+      shuffle: d.shuffle,
+      volume: d.volume,
+    );
+  }
+
   /// Each device's film when last reported (see [film]).
   final _films = <String, ({OtherDevice d, DateTime at})>{};
 
@@ -211,8 +246,11 @@ class Devices extends ChangeNotifier {
     if (jf == null) return;
     try {
       final before = {for (final d in _all) d.sessionId: d};
-      _all = await jf.otherDevices();
       _heard = DateTime.now();
+      _all = [
+        for (final d in await jf.otherDevices())
+          _unlessQuiet(d, jf.checkIns[d.sessionId]),
+      ];
       for (final d in _all) {
         if (d.playing case final p? when !p.isTrack) {
           _films[d.sessionId] = (d: d, at: _heard);
