@@ -1082,7 +1082,7 @@ class _StatusButtons extends StatelessWidget {
     // A phone: the four along the ridge, as tall as it; downloads and
     // settings are in the ☰ menu.
     final phone = phoneLayout;
-    final k = phone ? 1.5 : 1.0;
+    final k = phone ? 62 / 52 : 1.0; // as tall as the phone's pod buttons
     return Row(
       spacing: 10,
       mainAxisAlignment: phone
