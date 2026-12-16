@@ -255,24 +255,41 @@ class _PhoneShellState extends State<PhoneShell> with WidgetsBindingObserver {
     );
   }
 
+  /// What the mini player showed last: kept while everything's paused.
+  MusicPlayer? _last;
+
   /// The music the mini player shows: this phone's, or another device's
-  /// when nothing plays here.
-  /// A film playing elsewhere comes before music paused, here or there.
+  /// (its music, or the film on it with its remote). What's playing takes
+  /// focus; pausing it doesn't hand the mini player to something else
+  /// that's paused, so its pod and remote stay open.
   MusicPlayer _shown(MusicPlayer music) {
-    final film = devices.film;
+    final film = devices.film, other = devices.elsewhere;
     final filmPlaying = film != null && !devices.pausedOf(film);
-    if (music.playing || (music.active && !filmPlaying)) return music;
-    // What's playing takes focus: a show going on the desktop or box
-    // comes before music paused there.
-    final other = devices.elsewhere;
-    if (filmPlaying && (other == null || other.paused)) {
-      return _remoteFilm ??= RemoteFilm();
-    }
-    if (!music.active && other != null) {
-      return _remoteMusic ??= RemoteMusic();
-    }
-    if (film != null) return _remoteFilm ??= RemoteFilm();
-    return music;
+    final otherPlaying = !music.active && other != null && !other.paused;
+    final playing = music.playing
+        ? music
+        : filmPlaying
+        ? _remoteFilm ??= RemoteFilm()
+        : otherPlaying
+        ? _remoteMusic ??= RemoteMusic()
+        : null;
+    if (playing != null) return _last = playing;
+    final last = _last;
+    final stillThere = last == null
+        ? false
+        : identical(last, music)
+        ? music.active
+        : identical(last, _remoteFilm)
+        ? film != null
+        : !music.active && other != null;
+    if (last != null && stillThere) return last;
+    return _last = music.active
+        ? music
+        : other != null
+        ? _remoteMusic ??= RemoteMusic()
+        : film != null
+        ? _remoteFilm ??= RemoteFilm()
+        : music;
   }
 
   Widget _section(String title, String type, HonuColors c) {
