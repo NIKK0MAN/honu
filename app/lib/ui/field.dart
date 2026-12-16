@@ -192,6 +192,35 @@ const typingShortcuts = <ShortcutActivator, Intent>{
 };
 const _typed = DoNothingAndStopPropagationTextIntent();
 
+/// A bare [EditableText] with a text field's mouse gestures: click places
+/// the caret, drag selects, double-click a word, triple-click the line.
+/// [builder] gets the key to give the [EditableText], which should also set
+/// `rendererIgnoresPointer: true`.
+class MouseSelection extends StatefulWidget {
+  const MouseSelection({super.key, required this.builder});
+  final Widget Function(GlobalKey<EditableTextState> key) builder;
+
+  @override
+  State<MouseSelection> createState() => _MouseSelectionState();
+}
+
+class _MouseSelectionState extends State<MouseSelection>
+    implements TextSelectionGestureDetectorBuilderDelegate {
+  @override
+  final editableTextKey = GlobalKey<EditableTextState>();
+  @override
+  bool get forcePressEnabled => false;
+  @override
+  bool get selectionEnabled => true;
+  late final _gestures = TextSelectionGestureDetectorBuilder(delegate: this);
+
+  @override
+  Widget build(BuildContext context) => _gestures.buildGestureDetector(
+    behavior: HitTestBehavior.translucent,
+    child: widget.builder(editableTextKey),
+  );
+}
+
 /// Desktop's text field (no on-screen keyboard): [HonuField]'s look, typed
 /// into with the real keyboard. Outlined while typing; errors outline it in
 /// the error colour.
@@ -271,22 +300,26 @@ class _HonuTextFieldState extends State<HonuTextField> {
                           Semantics(
                             label: widget.label,
                             textField: true,
-                            child: EditableText(
-                              controller: widget.controller,
-                              focusNode: _node,
-                              autofocus: widget.autofocus,
-                              obscureText: widget.obscure,
-                              style: HonuText.button.copyWith(
-                                color: c.textPrimary,
+                            child: MouseSelection(
+                              builder: (key) => EditableText(
+                                key: key,
+                                rendererIgnoresPointer: true,
+                                controller: widget.controller,
+                                focusNode: _node,
+                                autofocus: widget.autofocus,
+                                obscureText: widget.obscure,
+                                style: HonuText.button.copyWith(
+                                  color: c.textPrimary,
+                                ),
+                                cursorColor: c.accentSage,
+                                backgroundCursorColor: c.textTertiary,
+                                selectionColor: c.accentSage.withValues(
+                                  alpha: 0.4,
+                                ),
+                                maxLines: 1,
+                                onSubmitted: widget.onSubmitted,
+                                onChanged: widget.onChanged,
                               ),
-                              cursorColor: c.accentSage,
-                              backgroundCursorColor: c.textTertiary,
-                              selectionColor: c.accentSage.withValues(
-                                alpha: 0.4,
-                              ),
-                              maxLines: 1,
-                              onSubmitted: widget.onSubmitted,
-                              onChanged: widget.onChanged,
                             ),
                           ),
                         ],

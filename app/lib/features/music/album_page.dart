@@ -19,6 +19,7 @@ import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
 import '../../ui/fitted_title.dart';
 import '../../ui/focusable.dart';
+import '../../ui/glass.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
 import '../../ui/message.dart';
@@ -107,6 +108,9 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
 
   final _list = ScrollController();
 
+  /// Where the pointer is while a queue song is dragged.
+  final _dragAt = ValueNotifier(Offset.zero);
+
   // Now Playing's pod menu (Figma 11): shuffle, repeat, instant mix. It
   // grows out of the pod; B or the settings button closes it.
   bool _menuOpen = false;
@@ -162,6 +166,19 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
 
   /// The pointer is over the art (desktop): the seek bar shows.
   bool _overArt = false;
+
+  /// Desktop: the mouse has been still a few seconds. Over the art, the
+  /// pointer hides and the back button and seek bar fade until it moves.
+  bool _idle = false;
+  Timer? _idleTimer;
+
+  void _wake() {
+    if (_idle) setState(() => _idle = false);
+    _idleTimer?.cancel();
+    _idleTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _idle = true);
+    });
+  }
 
   /// TV: Select on the seek bar starts moving along it (Left, Right);
   /// Select or Back stops.
@@ -306,6 +323,8 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
       n.dispose();
     }
     _list.dispose();
+    _dragAt.dispose();
+    _idleTimer?.cancel();
     _playingOnNode.dispose();
     _volumeNode.dispose();
     devices.removeListener(_devicesChanged);
@@ -506,6 +525,50 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
         ? music.queue.sublist(math.min(music.index, music.queue.length))
         : _tracks;
     final current = music?.current;
+    // Queue songs can be dragged to a new place on desktop; not another
+    // device's queue, which can't be reordered from here.
+    final drag = inQueue && desktopLayout && music is! RemoteMusic;
+    final upNext = Padding(
+      key: const ValueKey('up next'),
+      padding: const EdgeInsets.fromLTRB(16, 20, 0, 8),
+      child: Text(
+        HonuText.label(
+          'Up next · ${rows.length - 1} '
+          'song${rows.length == 2 ? '' : 's'}',
+        ),
+        style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+      ),
+    );
+    Widget row(int i, MediaItem track) => TrackRow(
+      key: ValueKey((_tab, track.id, i)),
+      focusNode: _rowNode(i),
+      number: track.indexNumber ?? i + 1,
+      title: track.name,
+      length: track.runtime,
+      playing: inQueue ? i == 0 : current?.id == track.id,
+      paused: !(music?.playing ?? false),
+      accent: artAccent(context, blurHashColour(current?.artBlurHash)),
+      // Queue songs come from anywhere: art
+      // and artist instead of a number. A
+      // playlist's songs show their artist.
+      showArt: inQueue,
+      cover: inQueue ? _cover(track) : null,
+      // The playing song has its
+      // bars; no words beside them.
+      subtitle: inQueue
+          ? [
+              ?track.artist,
+              // In a jam: who added it (MU-8).
+              if (jams.addedBy(music, music.index + i) case final who?)
+                'Added by $who',
+            ].join('  ·  ')
+          : _album.isPlaylist
+          ? track.artist
+          : null,
+      onSelect: () => inQueue ? music.jumpTo(music.index + i) : _play(start: i),
+      onMenu: () =>
+          _songMenu(track, inQueue ? music.index + i : i, inQueue: inQueue),
+    );
     final followed = '${current?.id}/${_tracks.length}';
     if (followed != _followed) {
       _followed = followed;
@@ -555,448 +618,465 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                     final i = keys.indexOf(tab) + step;
                     if (i >= 0 && i < keys.length) _setTab(keys[i]);
                   },
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: artSide(context),
-                        child: MouseRegion(
-                          onEnter: (_) => setState(() => _overArt = true),
-                          onExit: (_) => setState(() => _overArt = false),
-                          child: ColoredBox(
-                            color: c.surfaceGlass,
-                            child: _FadeArt(
-                              jellyfin: _jf,
-                              cover: queueOnly
-                                  ? current?.cover ?? album.cover
-                                  : album.cover,
+                  child: Listener(
+                    onPointerHover: (_) => _wake(),
+                    onPointerMove: (_) => _wake(),
+                    onPointerDown: (_) => _wake(),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: artSide(context),
+                          child: MouseRegion(
+                            onEnter: (_) => setState(() => _overArt = true),
+                            onExit: (_) => setState(() => _overArt = false),
+                            child: ColoredBox(
+                              color: c.surfaceGlass,
+                              child: _FadeArt(
+                                jellyfin: _jf,
+                                cover: queueOnly
+                                    ? current?.cover ?? album.cover
+                                    : album.cover,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      // The song's timeline over the art, level with the
-                      // pod's middle: on hover (desktop), or Left from Play.
-                      if (nowPlaying)
+                        // The song's timeline over the art, level with the
+                        // pod's middle: on hover (desktop), or Left from Play.
+                        if (nowPlaying)
+                          Positioned(
+                            // In line with the back button, the same in from
+                            // the right.
+                            left: backLeft,
+                            width: artSide(context) - 2 * backLeft,
+                            bottom:
+                                50 +
+                                (podSize.height - _SeekBar.height * podScale) /
+                                    2,
+                            height: _SeekBar.height * podScale,
+                            child: ExcludeFocus(
+                              excluding: _menuOpen,
+                              child: _SeekBar(
+                                podArea: _podArea,
+                                scrubbing: _scrubbing,
+                                onScrub: (on) =>
+                                    setState(() => _scrubbing = on),
+                                tint: podTint,
+                                music: music!,
+                                focusNode: _seekNode,
+                                playNode: _playNode,
+                                hovered: _overArt,
+                                onHover: (on) => setState(() => _overArt = on),
+                              ),
+                            ),
+                          ),
                         Positioned(
-                          // In line with the back button, the same in from
-                          // the right.
                           left: backLeft,
-                          width: artSide(context) - 2 * backLeft,
-                          bottom:
-                              50 +
-                              (podSize.height - _SeekBar.height * podScale) / 2,
-                          height: _SeekBar.height * podScale,
+                          top: 60,
+                          child: Actions(
+                            actions: {
+                              // Right or Down: back to the tabs (TV).
+                              if (tabs.length > 1 && !desktopLayout)
+                                DirectionalFocusIntent:
+                                    CallbackAction<DirectionalFocusIntent>(
+                                      onInvoke: (i) => switch (i.direction) {
+                                        TraversalDirection.right ||
+                                        TraversalDirection.down =>
+                                          _tabNodes[tab]!.requestFocus(),
+                                        _ => null,
+                                      },
+                                    ),
+                            },
+                            child: HoverReveal(
+                              shown: _overArt,
+                              child: HonuIconButton(
+                                icon: HonuIcons.back,
+                                // Takes the art's colour, as the pod does.
+                                tint: podTint,
+                                semanticLabel: 'Back',
+                                focusNode: _backNode,
+                                onPressed: () =>
+                                    Navigator.of(context).maybePop(),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Still mouse over the art: a cover with no pointer.
+                        // The art and its controls lose the hover under it,
+                        // so the back button and seek bar fade out too.
+                        if (desktopLayout && _idle)
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: artSide(context),
+                            child: const MouseRegion(
+                              cursor: SystemMouseCursors.none,
+                              child: SizedBox.expand(),
+                            ),
+                          ),
+                        Positioned(
+                          left: besideArt(context),
+                          right: podRight(context),
+                          top: HonuSpace.besideBack,
+                          // Lyrics carry on behind the glass pod and fade out under
+                          // it (the lists stop a little above it).
+                          bottom: tab == _Tab.lyrics
+                              ? 0
+                              : podTopFromBottom + 30,
+                          // Out of reach while the pod menu is open, so moving in the
+                          // menu stays in the pod.
                           child: ExcludeFocus(
                             excluding: _menuOpen,
-                            child: _SeekBar(
-                              podArea: _podArea,
-                              scrubbing: _scrubbing,
-                              onScrub: (on) => setState(() => _scrubbing = on),
-                              tint: podTint,
-                              music: music!,
-                              focusNode: _seekNode,
-                              playNode: _playNode,
-                              hovered: _overArt,
-                              onHover: (on) => setState(() => _overArt = on),
-                            ),
-                          ),
-                        ),
-                      Positioned(
-                        left: backLeft,
-                        top: 60,
-                        child: Actions(
-                          actions: {
-                            // Right or Down: back to the tabs (TV).
-                            if (tabs.length > 1 && !desktopLayout)
-                              DirectionalFocusIntent:
-                                  CallbackAction<DirectionalFocusIntent>(
-                                    onInvoke: (i) => switch (i.direction) {
-                                      TraversalDirection.right ||
-                                      TraversalDirection.down =>
-                                        _tabNodes[tab]!.requestFocus(),
-                                      _ => null,
-                                    },
-                                  ),
-                          },
-                          child: HoverReveal(
-                            shown: _overArt,
-                            child: HonuIconButton(
-                              icon: HonuIcons.back,
-                              // Takes the art's colour, as the pod does.
-                              tint: podTint,
-                              semanticLabel: 'Back',
-                              focusNode: _backNode,
-                              onPressed: () => Navigator.of(context).maybePop(),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: besideArt(context),
-                        right: podRight(context),
-                        top: HonuSpace.besideBack,
-                        // Lyrics carry on behind the glass pod and fade out under
-                        // it (the lists stop a little above it).
-                        bottom: tab == _Tab.lyrics ? 0 : podTopFromBottom + 30,
-                        // Out of reach while the pod menu is open, so moving in the
-                        // menu stays in the pod.
-                        child: ExcludeFocus(
-                          excluding: _menuOpen,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Desktop: the album (Now Playing) or the
-                              // artist (an album) opens with a click.
-                              _Line(
-                                queueOnly
-                                    ? [
-                                        ('Now playing', null),
-                                        if (music?.playingFrom case final from?)
-                                          (from.name, () => _openAlbum(from)),
-                                      ]
-                                    : [
-                                        if (album.artist case final a?)
-                                          (a, _artistOpener(album)),
-                                        if (album.year != null)
-                                          ('${album.year}', null),
-                                      ],
-                                separator: '   /   ',
-                                colour: c.textSecondary,
-                              ),
-                              const SizedBox(height: 20),
-                              FittedTitle(
-                                queueOnly ? current?.name ?? '' : album.name,
-                                color: c.textPrimary,
-                              ),
-                              const SizedBox(height: 20),
-                              _Line(
-                                queueOnly
-                                    ? [
-                                        if (current?.artist case final a?)
-                                          (a, _artistOpener(current!)),
-                                      ]
-                                    : [
-                                        (
-                                          album.isPlaylist
-                                              ? 'Playlist'
-                                              : 'Album',
-                                          null,
-                                        ),
-                                        if (_tracks.isNotEmpty) (count, null),
-                                        if (total > Duration.zero)
-                                          ('${total.inMinutes} min', null),
-                                      ],
-                                separator: ' · ',
-                                colour: c.textTertiary,
-                              ),
-                              const SizedBox(height: 32),
-                              // Always there (not only once playing), so starting a song
-                              // never shifts the list under you.
-                              if (tabs.length > 1) ...[
-                                Actions(
-                                  actions: {
-                                    DirectionalFocusIntent:
-                                        CallbackAction<DirectionalFocusIntent>(
-                                          onInvoke: (i) => _fromTabs(
-                                            i.direction,
-                                            tabs.keys.toList(),
-                                            rows.length,
-                                          ),
-                                        ),
-                                  },
-                                  child: HonuSegmented<_Tab>(
-                                    options: tabs,
-                                    selected: tab,
-                                    onChanged: _setTab,
-                                    tint: podTint,
-                                    focusNodes: [
-                                      for (final t in tabs.keys) _tabNodes[t]!,
-                                    ],
-                                  ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Desktop: the album (Now Playing) or the
+                                // artist (an album) opens with a click.
+                                _Line(
+                                  queueOnly
+                                      ? [
+                                          ('Now playing', null),
+                                          if (music?.playingFrom
+                                              case final from?)
+                                            (from.name, () => _openAlbum(from)),
+                                        ]
+                                      : [
+                                          if (album.artist case final a?)
+                                            (a, _artistOpener(album)),
+                                          if (album.year != null)
+                                            ('${album.year}', null),
+                                        ],
+                                  separator: '   /   ',
+                                  colour: c.textSecondary,
                                 ),
-                                // Lyrics fade in right under the tabs.
-                                SizedBox(height: tab == _Tab.lyrics ? 4 : 24),
-                              ],
-                              Expanded(
-                                child: tab == _Tab.lyrics
-                                    ? _LyricsView(
-                                        // Left: the tab before Lyrics.
-                                        onSide: (d) =>
-                                            _fromTabs(d, tabs.keys.toList(), 0),
-                                        tabNode: _tabNodes[_Tab.lyrics]!,
-                                        focusNode: _lyricsNode,
-                                        lines: _lyrics,
-                                        position:
-                                            music?.value.position ??
-                                            Duration.zero,
-                                      )
-                                    : inQueue && rows.isEmpty
-                                    ? const HonuMessage(
-                                        icon: HonuIcons.layers,
-                                        compact: true,
-                                        title: 'Nothing playing',
-                                        body: 'Play a song, or press X on one to add it.',
-                                      )
-                                    : SingleChildScrollView(
-                                        controller: _list,
-                                        // The scrollbar gets its own lane on the right.
-                                        padding: const EdgeInsets.only(
-                                          right: 24,
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            for (final (i, track)
-                                                in rows.indexed) ...[
-                                              if (inQueue && i == 1)
-                                                Padding(
-                                                  key: const ValueKey(
-                                                    'up next',
-                                                  ),
-                                                  padding:
-                                                      const EdgeInsets.fromLTRB(
-                                                        16,
-                                                        20,
-                                                        0,
-                                                        8,
-                                                      ),
-                                                  child: Text(
-                                                    HonuText.label(
-                                                      'Up next · ${rows.length - 1} '
-                                                      'song${rows.length == 2 ? '' : 's'}',
-                                                    ),
-                                                    style: HonuText.labelStyle
-                                                        .copyWith(
-                                                          color: c.textTertiary,
+                                const SizedBox(height: 20),
+                                FittedTitle(
+                                  queueOnly ? current?.name ?? '' : album.name,
+                                  color: c.textPrimary,
+                                ),
+                                const SizedBox(height: 20),
+                                _Line(
+                                  queueOnly
+                                      ? [
+                                          if (current?.artist case final a?)
+                                            (a, _artistOpener(current!)),
+                                        ]
+                                      : [
+                                          (
+                                            album.isPlaylist
+                                                ? 'Playlist'
+                                                : 'Album',
+                                            null,
+                                          ),
+                                          if (_tracks.isNotEmpty) (count, null),
+                                          if (total > Duration.zero)
+                                            ('${total.inMinutes} min', null),
+                                        ],
+                                  separator: ' · ',
+                                  colour: c.textTertiary,
+                                ),
+                                const SizedBox(height: 32),
+                                // Always there (not only once playing), so starting a song
+                                // never shifts the list under you.
+                                if (tabs.length > 1) ...[
+                                  Actions(
+                                    actions: {
+                                      DirectionalFocusIntent:
+                                          CallbackAction<
+                                            DirectionalFocusIntent
+                                          >(
+                                            onInvoke: (i) => _fromTabs(
+                                              i.direction,
+                                              tabs.keys.toList(),
+                                              rows.length,
+                                            ),
+                                          ),
+                                    },
+                                    child: HonuSegmented<_Tab>(
+                                      options: tabs,
+                                      selected: tab,
+                                      onChanged: _setTab,
+                                      tint: podTint,
+                                      focusNodes: [
+                                        for (final t in tabs.keys)
+                                          _tabNodes[t]!,
+                                      ],
+                                    ),
+                                  ),
+                                  // Lyrics fade in right under the tabs.
+                                  SizedBox(height: tab == _Tab.lyrics ? 4 : 24),
+                                ],
+                                Expanded(
+                                  child: tab == _Tab.lyrics
+                                      ? _LyricsView(
+                                          // Left: the tab before Lyrics.
+                                          onSide: (d) => _fromTabs(
+                                            d,
+                                            tabs.keys.toList(),
+                                            0,
+                                          ),
+                                          tabNode: _tabNodes[_Tab.lyrics]!,
+                                          focusNode: _lyricsNode,
+                                          lines: _lyrics,
+                                          position:
+                                              music?.value.position ??
+                                              Duration.zero,
+                                        )
+                                      : inQueue && rows.isEmpty
+                                      ? const HonuMessage(
+                                          icon: HonuIcons.layers,
+                                          compact: true,
+                                          title: 'Nothing playing',
+                                          body: 'Play a song, or press X on one to add it.',
+                                        )
+                                      : SingleChildScrollView(
+                                          controller: _list,
+                                          // The scrollbar gets its own lane on the right.
+                                          padding: const EdgeInsets.only(
+                                            right: 24,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              for (final (i, track)
+                                                  in rows.indexed.take(
+                                                    drag ? 1 : rows.length,
+                                                  )) ...[
+                                                if (inQueue && i == 1) upNext,
+                                                row(i, track),
+                                              ],
+                                              // Desktop: click and drag an
+                                              // up-next song to move it.
+                                              if (drag && rows.length > 1) ...[
+                                                upNext,
+                                                Listener(
+                                                  onPointerDown: (e) =>
+                                                      _dragAt.value =
+                                                          e.position,
+                                                  onPointerMove: (e) =>
+                                                      _dragAt.value =
+                                                          e.position,
+                                                  child: ReorderableListView.builder(
+                                                    // shortcut: no auto-scroll
+                                                    // past the visible rows (the
+                                                    // page scrolls, not this
+                                                    // list); scroll the wheel
+                                                    // while dragging. Make the
+                                                    // page a CustomScrollView if
+                                                    // long queues need it.
+                                                    shrinkWrap: true,
+                                                    physics:
+                                                        const NeverScrollableScrollPhysics(),
+                                                    buildDefaultDragHandles:
+                                                        false,
+                                                    itemCount: rows.length - 1,
+                                                    proxyDecorator:
+                                                        (child, _, _) =>
+                                                            _UnderPointer(
+                                                              pointer: _dragAt,
+                                                              child: HonuGlass(
+                                                                child: child,
+                                                              ),
+                                                            ),
+                                                    onReorderItem: (from, to) =>
+                                                        music.reorder(
+                                                          music.index +
+                                                              1 +
+                                                              from,
+                                                          music.index + 1 + to,
+                                                        ),
+                                                    itemBuilder: (_, i) =>
+                                                        ReorderableDragStartListener(
+                                                          key: ValueKey((
+                                                            rows[i + 1].id,
+                                                            i,
+                                                          )),
+                                                          index: i,
+                                                          child: row(
+                                                            i + 1,
+                                                            rows[i + 1],
+                                                          ),
                                                         ),
                                                   ),
                                                 ),
-                                              TrackRow(
-                                                key: ValueKey((_tab, i)),
-                                                focusNode: _rowNode(i),
-                                                number:
-                                                    track.indexNumber ?? i + 1,
-                                                title: track.name,
-                                                length: track.runtime,
-                                                playing: inQueue
-                                                    ? i == 0
-                                                    : current?.id == track.id,
-                                                paused:
-                                                    !(music?.playing ?? false),
-                                                accent: artAccent(
-                                                  context,
-                                                  blurHashColour(
-                                                    current?.artBlurHash,
+                                              ],
+                                              // The end of the queue: stop, and
+                                              // back to where you came from.
+                                              if (inQueue)
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.fromLTRB(
+                                                        16,
+                                                        28,
+                                                        0,
+                                                        8,
+                                                      ),
+                                                  child: HonuButton(
+                                                    label:
+                                                        'Stop and clear queue',
+                                                    icon: HonuIcons.stop,
+                                                    size: HonuButtonSize.small,
+                                                    // Back to the tab you were
+                                                    // browsing (Music): not to
+                                                    // an album page under Now
+                                                    // Playing, now with nothing
+                                                    // playing.
+                                                    onPressed: () {
+                                                      Navigator.of(context)
+                                                          .popUntil(
+                                                            (r) => r.isFirst,
+                                                          );
+                                                      music.stop();
+                                                    },
                                                   ),
                                                 ),
-                                                // Queue songs come from anywhere: art
-                                                // and artist instead of a number. A
-                                                // playlist's songs show their artist.
-                                                showArt: inQueue,
-                                                cover: inQueue
-                                                    ? _cover(track)
-                                                    : null,
-                                                // The playing song has its
-                                                // bars; no words beside them.
-                                                subtitle: inQueue
-                                                    ? [
-                                                        ?track.artist,
-                                                        // In a jam: who added it (MU-8).
-                                                        if (jams.addedBy(
-                                                              music,
-                                                              music.index + i,
-                                                            )
-                                                            case final who?)
-                                                          'Added by $who',
-                                                      ].join('  ·  ')
-                                                    : _album.isPlaylist
-                                                    ? track.artist
-                                                    : null,
-                                                onSelect: () => inQueue
-                                                    ? music.jumpTo(
-                                                        music.index + i,
-                                                      )
-                                                    : _play(start: i),
-                                                onMenu: () => _songMenu(
-                                                  track,
-                                                  inQueue ? music.index + i : i,
-                                                  inQueue: inQueue,
-                                                ),
-                                              ),
                                             ],
-                                            // The end of the queue: stop, and
-                                            // back to where you came from.
-                                            if (inQueue)
-                                              Padding(
-                                                padding:
-                                                    const EdgeInsets.fromLTRB(
-                                                      16,
-                                                      28,
-                                                      0,
-                                                      8,
-                                                    ),
-                                                child: HonuButton(
-                                                  label: 'Stop and clear queue',
-                                                  icon: HonuIcons.stop,
-                                                  size: HonuButtonSize.small,
-                                                  // Back to the tab you were
-                                                  // browsing (Music): not to
-                                                  // an album page under Now
-                                                  // Playing, now with nothing
-                                                  // playing.
-                                                  onPressed: () {
-                                                    Navigator.of(context)
-                                                        .popUntil(
-                                                          (r) => r.isFirst,
-                                                        );
-                                                    music.stop();
-                                                  },
-                                                ),
-                                              ),
-                                          ],
+                                          ),
                                         ),
-                                      ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        right: podRight(context),
-                        bottom: 50,
-                        child: Focus(
-                          focusNode: _podArea,
-                          child: Actions(
-                            actions: {
-                              // Up into the songs; Down stays on the pod
-                              // (nothing is below it). Not while the pod
-                              // menu is open: moving is in the menu.
-                              if (!_menuOpen)
-                                DirectionalFocusIntent: _ToSongs(
-                                  {TraversalDirection.up},
-                                  () => _upToSongs(rows.length),
-                                  // From Play (D-pad or keys alike).
-                                  offLeft: () {
-                                    if (nowPlaying && _playNode.hasFocus) {
-                                      _seekNode.requestFocus();
-                                    }
-                                  },
                                 ),
-                            },
-                            child: nowPlaying
-                                ? _PlayerPod(
-                                    tint: podTint,
-                                    music: music!,
-                                    // Admins: Settings pulls in the Library
-                                    // panel from the side, as on other pages
-                                    // (Shuffle and the rest are under the
-                                    // speaker button).
-                                    settingsNode: libraryButton,
-                                    settingsOpen: libraryOpen,
-                                    playNode: _playNode,
-                                    onSettings:
-                                        libraryShown && !widget.queueOnly
-                                        ? () {
-                                            if (_menuOpen) _setMenu(false);
-                                            openLibrary();
-                                          }
-                                        : null,
-                                    playingOnNode: _playingOnNode,
-                                    playingOnOpen: _playingOn,
-                                    onPlayingOn: () =>
-                                        _setPlayingOn(!_playingOn),
-                                    onVolume: () => _setVolume(!_volume),
-                                    volumeNode: _volumeNode,
-                                    volumeOpen: _volume,
-                                    onDismiss: () => _setMenu(false),
-                                    menu: !_menuOpen
-                                        ? null
-                                        : _volume
-                                        ? PodVolumePanel(
-                                            onDown: _volumeNode.requestFocus,
-                                            // The device with the music's.
-                                            level: switch (music) {
-                                              final RemoteMusic r => r.volume,
-                                              _ => null,
-                                            },
-                                          )
-                                        : PodMenuPanel(
-                                            title: musicMenuTitle(
-                                              _music ?? _here,
-                                            ),
-                                            rows: _playingOnRows(),
-                                            onDownFromLast:
-                                                _playingOnNode.requestFocus,
-                                          ),
-                                    menuHeight: _volume
-                                        ? PodVolumePanel.height
-                                        : PodMenuPanel.heightFor(
-                                            _playingOnRows().length,
-                                            headings: musicMenuHeadings(
-                                              _music ?? _here,
-                                            ),
-                                          ),
-                                  )
-                                : HonuPod(
-                                    // Admins: Settings opens the Library panel (D12, C01).
-                                    tint: _tint,
-                                    circle: PodCircleButton(
-                                      icon: HonuIcons.play,
-                                      semanticLabel: 'Play',
-                                      // TV opens on a song instead.
-                                      autofocus: desktopLayout,
-                                      focusNode: _playNode,
-                                      onPressed: _play,
-                                    ),
-                                    content: Row(
-                                      spacing: 8,
-                                      children: [
-                                        PodButton(
-                                          icon: HonuIcons.shuffle,
-                                          semanticLabel: 'Shuffle',
-                                          onPressed: () => _play(shuffle: true),
-                                        ),
-                                        PodButton(
-                                          icon: HonuIcons.heart,
-                                          semanticLabel: album.isFavorite
-                                              ? 'Remove from favourites'
-                                              : 'Add to favourites',
-                                          selected: album.isFavorite,
-                                          onPressed: () async {
-                                            await _jf.setFavorite(
-                                              album.id,
-                                              !album.isFavorite,
-                                            );
-                                            _load();
-                                          },
-                                        ),
-                                        Expanded(
-                                          child: Center(
-                                            child: Text(
-                                              [
-                                                if (_tracks.isNotEmpty) count,
-                                                if (total > Duration.zero)
-                                                  '${total.inMinutes} min',
-                                              ].join(' · '),
-                                              style: HonuText.labelStyle
-                                                  .copyWith(
-                                                    color: c.textSecondary,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                        librarySettingsButton(),
-                                      ],
-                                    ),
-                                  ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                        Positioned(
+                          right: podRight(context),
+                          bottom: 50,
+                          child: Focus(
+                            focusNode: _podArea,
+                            child: Actions(
+                              actions: {
+                                // Up into the songs; Down stays on the pod
+                                // (nothing is below it). Not while the pod
+                                // menu is open: moving is in the menu.
+                                if (!_menuOpen)
+                                  DirectionalFocusIntent: _ToSongs(
+                                    {TraversalDirection.up},
+                                    () => _upToSongs(rows.length),
+                                    // From Play (D-pad or keys alike).
+                                    offLeft: () {
+                                      if (nowPlaying && _playNode.hasFocus) {
+                                        _seekNode.requestFocus();
+                                      }
+                                    },
+                                  ),
+                              },
+                              child: nowPlaying
+                                  ? _PlayerPod(
+                                      tint: podTint,
+                                      music: music!,
+                                      // Admins: Settings pulls in the Library
+                                      // panel from the side, as on other pages
+                                      // (Shuffle and the rest are under the
+                                      // speaker button).
+                                      settingsNode: libraryButton,
+                                      settingsOpen: libraryOpen,
+                                      playNode: _playNode,
+                                      onSettings:
+                                          libraryShown && !widget.queueOnly
+                                          ? () {
+                                              if (_menuOpen) _setMenu(false);
+                                              openLibrary();
+                                            }
+                                          : null,
+                                      playingOnNode: _playingOnNode,
+                                      playingOnOpen: _playingOn,
+                                      onPlayingOn: () =>
+                                          _setPlayingOn(!_playingOn),
+                                      onVolume: () => _setVolume(!_volume),
+                                      volumeNode: _volumeNode,
+                                      volumeOpen: _volume,
+                                      onDismiss: () => _setMenu(false),
+                                      menu: !_menuOpen
+                                          ? null
+                                          : _volume
+                                          ? PodVolumePanel(
+                                              onDown: _volumeNode.requestFocus,
+                                              // The device with the music's.
+                                              level: switch (music) {
+                                                final RemoteMusic r => r.volume,
+                                                _ => null,
+                                              },
+                                            )
+                                          : PodMenuPanel(
+                                              title: musicMenuTitle(
+                                                _music ?? _here,
+                                              ),
+                                              rows: _playingOnRows(),
+                                              onDownFromLast:
+                                                  _playingOnNode.requestFocus,
+                                            ),
+                                      menuHeight: _volume
+                                          ? PodVolumePanel.height
+                                          : PodMenuPanel.heightFor(
+                                              _playingOnRows().length,
+                                              headings: musicMenuHeadings(
+                                                _music ?? _here,
+                                              ),
+                                            ),
+                                    )
+                                  : HonuPod(
+                                      // Admins: Settings opens the Library panel (D12, C01).
+                                      tint: _tint,
+                                      circle: PodCircleButton(
+                                        icon: HonuIcons.play,
+                                        semanticLabel: 'Play',
+                                        // TV opens on a song instead.
+                                        autofocus: desktopLayout,
+                                        focusNode: _playNode,
+                                        onPressed: _play,
+                                      ),
+                                      content: Row(
+                                        spacing: 8,
+                                        children: [
+                                          PodButton(
+                                            icon: HonuIcons.shuffle,
+                                            semanticLabel: 'Shuffle',
+                                            onPressed: () =>
+                                                _play(shuffle: true),
+                                          ),
+                                          PodButton(
+                                            icon: HonuIcons.heart,
+                                            semanticLabel: album.isFavorite
+                                                ? 'Remove from favourites'
+                                                : 'Add to favourites',
+                                            selected: album.isFavorite,
+                                            onPressed: () async {
+                                              await _jf.setFavorite(
+                                                album.id,
+                                                !album.isFavorite,
+                                              );
+                                              _load();
+                                            },
+                                          ),
+                                          Expanded(
+                                            child: Center(
+                                              child: Text(
+                                                [
+                                                  if (_tracks.isNotEmpty) count,
+                                                  if (total > Duration.zero)
+                                                    '${total.inMinutes} min',
+                                                ].join(' · '),
+                                                style: HonuText.labelStyle
+                                                    .copyWith(
+                                                      color: c.textSecondary,
+                                                    ),
+                                              ),
+                                            ),
+                                          ),
+                                          librarySettingsButton(),
+                                        ],
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1034,6 +1114,30 @@ class _ToSongs extends Action<DirectionalFocusIntent> {
 
 /// Figma 11: the circle plays/pauses;
 /// the pill has previous, next and the time.
+/// A dragged queue song, kept under the pointer. Flutter places it in
+/// window pixels, but the app is drawn on a scaled canvas (TvCanvas), so
+/// it would drift off the pointer; this moves it back.
+class _UnderPointer extends StatelessWidget {
+  const _UnderPointer({required this.pointer, required this.child});
+  final ValueNotifier<Offset> pointer;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final box = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final origin = box.localToGlobal(Offset.zero);
+    final scale = box.localToGlobal(const Offset(1, 0)).dx - origin.dx;
+    return ValueListenableBuilder(
+      valueListenable: pointer,
+      builder: (_, at, child) => Transform.translate(
+        offset: (at - origin) * (1 / scale - 1),
+        child: child,
+      ),
+      child: child,
+    );
+  }
+}
+
 class _PlayerPod extends StatelessWidget {
   const _PlayerPod({
     required this.music,
