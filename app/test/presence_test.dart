@@ -140,6 +140,68 @@ void main() {
     expect(seen, isNot(contains('none')), reason: 'focus never dropped');
   });
 
+  testWidgets('more than five friends: a +N bead shows the next ones', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final jf = Jellyfin(
+      'http://127.0.0.1:1',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    )..userName = 'Claude';
+    final key = GlobalKey<PresenceState>();
+    final social = Social(jf)
+      ..available = true
+      ..friends = [
+        for (var i = 0; i < 7; i++)
+          Friend({'Id': 'f$i', 'Name': 'F$i', 'Status': 'online'}),
+      ];
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: Presence(
+                  key: key,
+                  social: social,
+                  onSettings: () async {},
+                  onOpen: (_) {},
+                  onProfile: (_) {},
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await t.pump();
+    String label(FocusNode n) => n.context!
+        .findAncestorWidgetOfExactType<HonuFocusable>()!
+        .semanticLabel!;
+    List<String> row() => [for (final n in key.currentState!.order) label(n)];
+    expect(row(), [
+      '2 more friends online',
+      'F0',
+      'F1',
+      'F2',
+      'F3',
+      'F4',
+      'Your status',
+    ]);
+    expect(find.text('+2'), findsOneWidget);
+    await t.tap(find.text('+2'));
+    await t.pump();
+    expect(row(), ['5 more friends online', 'F5', 'F6', 'Your status']);
+    await t.tap(find.text('+5'));
+    await t.pump();
+    expect(row().sublist(1, 6), ['F0', 'F1', 'F2', 'F3', 'F4']);
+  });
+
   testWidgets('long scrolling text shows inside a column', (t) async {
     await t.pumpWidget(
       MaterialApp(

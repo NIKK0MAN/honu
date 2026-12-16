@@ -209,6 +209,31 @@ class PresenceState extends State<Presence> {
   final _shown = <Friend>[];
   final _leaving = <String>{};
 
+  /// At most this many friends in the row; a "+N" bead past them shows
+  /// the next ones (and, after the last, the first again).
+  int get _max => phoneLayout ? 3 : 5;
+  int _page = 0;
+  final _more = FocusNode();
+
+  List<String> get _present => [
+    for (final f in _shown)
+      if (!_leaving.contains(f.id)) f.id,
+  ];
+
+  /// The friends in the row now (this page of [_present]).
+  List<String> get _visible {
+    final all = _present;
+    if (all.length <= _max) return all;
+    final start = _page * _max < all.length ? _page * _max : 0;
+    return all.sublist(start, (start + _max).clamp(0, all.length));
+  }
+
+  bool get _overflow => _present.length > _max;
+
+  void _nextPage() => setState(
+    () => _page = (_page + 1) * _max < _present.length ? _page + 1 : 0,
+  );
+
   /// Whose pod is open (a friend's id, or [_meId]); null: none.
   String? _open;
 
@@ -296,8 +321,8 @@ class PresenceState extends State<Presence> {
       _join,
       _notNow,
     ] else ...[
-      for (final f in _shown)
-        if (!_leaving.contains(f.id)) _friendNodes[f.id]!,
+      if (_overflow) _more,
+      for (final id in _visible) _friendNodes[id]!,
       _me,
     ],
   ];
@@ -385,6 +410,7 @@ class PresenceState extends State<Presence> {
     jams.removeListener(_jamChanged);
     parties.removeListener(_jamChanged);
     _me.dispose();
+    _more.dispose();
     for (final n in [
       ..._friendNodes.values,
       ..._statusNodes,
@@ -410,12 +436,13 @@ class PresenceState extends State<Presence> {
   /// Where each person sits: in the row, or (a pod open) in its circle
   /// and nested on the pill. Leavers fade where they were.
   Map<String, Rect> _places() {
-    final present = [
-      for (final f in _shown)
-        if (!_leaving.contains(f.id)) f.id,
-    ];
+    final present = _visible;
     final out = <String, Rect>{};
     final center = _placed;
+    // Friends on another page wait inside the "+N" bead.
+    for (final id in _present) {
+      if (!present.contains(id)) out[id] = _moreRect;
+    }
     if (center == null) {
       final n = present.length;
       for (final (i, id) in present.indexed) {
@@ -510,7 +537,7 @@ class PresenceState extends State<Presence> {
                     child: HonuPod(
                       circle: const SizedBox.square(dimension: 130),
                       // The others perch on the pill, as a disc does.
-                      nestCount: () => places.length - 1 - _leaving.length,
+                      nestCount: () => _visible.length,
                       content: open == _meId
                           ? _StatusButtons(
                               mine: _social.mine,
@@ -551,7 +578,7 @@ class PresenceState extends State<Presence> {
                   child: HonuPod(
                     circle: const SizedBox.square(dimension: 130),
                     // The others perch on the pill, as on an open pod.
-                    nestCount: () => places.length - 1 - _leaving.length,
+                    nestCount: () => _visible.length,
                     content: _JamLine(
                       offer: offer,
                       join: _join,
@@ -581,7 +608,7 @@ class PresenceState extends State<Presence> {
                 duration: _fade,
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(
-                    end: (places.length - 1 - _leaving.length).toDouble(),
+                    end: (_visible.length + (_overflow ? 1 : 0)).toDouble(),
                   ),
                   duration: _move,
                   curve: _curve,
@@ -602,7 +629,7 @@ class PresenceState extends State<Presence> {
                 status: f.status,
                 face: (size) => _face(f.id, f.name, size),
                 focusNode: _friendNodes[f.id],
-                leaving: _leaving.contains(f.id),
+                leaving: _leaving.contains(f.id) || !_visible.contains(f.id),
                 grows: center == null,
                 nested: center != null && center != f.id,
                 semanticLabel: f.name,
@@ -610,6 +637,33 @@ class PresenceState extends State<Presence> {
                 // details are the pill's own button.
                 onSelect: () =>
                     _open == f.id ? widget.onProfile(f.id) : _openPod(f.id),
+              ),
+            ),
+          // More friends online than fit: "+N" shows the next ones.
+          if (_overflow)
+            _place(
+              '+',
+              _moreRect,
+              _Person(
+                key: const ValueKey('+'),
+                name: '',
+                status: null,
+                face: (_) => ColoredBox(
+                  color: context.colors.surfaceFloat,
+                  child: Center(
+                    child: Text(
+                      '+${_present.length - _visible.length}',
+                      style: (phoneLayout ? HonuPhoneText.body : HonuText.title)
+                          .copyWith(color: context.colors.textPrimary),
+                    ),
+                  ),
+                ),
+                focusNode: _more,
+                leaving: center != null,
+                grows: true,
+                semanticLabel:
+                    '${_present.length - _visible.length} more friends online',
+                onSelect: _nextPage,
               ),
             ),
           _place(
@@ -638,6 +692,13 @@ class PresenceState extends State<Presence> {
       ),
     );
   }
+
+  /// The "+N" bead: just past the row's last friend.
+  Rect get _moreRect => Rect.fromCenter(
+    center: Offset(_beadCentre(_visible.length), 95),
+    width: _rowSize,
+    height: _rowSize,
+  );
 
   Widget _place(String id, Rect rect, Widget child) =>
       AnimatedPositioned.fromRect(
