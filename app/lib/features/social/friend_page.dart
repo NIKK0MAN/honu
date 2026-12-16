@@ -279,27 +279,17 @@ class _FriendPageState extends State<FriendPage> {
                                         CrossAxisAlignment.start,
                                     spacing: 16,
                                     children: [
-                                      Text(
-                                        name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: HonuText.title.copyWith(
-                                          color: c.textPrimary,
-                                        ),
-                                      ),
                                       Row(
-                                        spacing: 12,
+                                        spacing: 28,
                                         children: [
-                                          if (status != null)
-                                            HonuStatusGlyph(status, size: 14),
                                           Flexible(
-                                            child: HonuMarquee(
-                                              HonuText.label(line),
-                                              active: true,
-                                              style: HonuText.labelStyle
-                                                  .copyWith(
-                                                    color: c.textSecondary,
-                                                  ),
+                                            child: Text(
+                                              name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: HonuText.title.copyWith(
+                                                color: c.textPrimary,
+                                              ),
                                             ),
                                           ),
                                           // Your own page: change your
@@ -317,6 +307,23 @@ class _FriendPageState extends State<FriendPage> {
                                                 },
                                               ),
                                             ),
+                                        ],
+                                      ),
+                                      Row(
+                                        spacing: 12,
+                                        children: [
+                                          if (status != null)
+                                            HonuStatusGlyph(status, size: 14),
+                                          Flexible(
+                                            child: HonuMarquee(
+                                              HonuText.label(line),
+                                              active: true,
+                                              style: HonuText.labelStyle
+                                                  .copyWith(
+                                                    color: c.textSecondary,
+                                                  ),
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ],
