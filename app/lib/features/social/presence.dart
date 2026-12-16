@@ -1101,9 +1101,14 @@ class _StatusButtons extends StatelessWidget {
               radius: 26 * k,
               child: Container(
                 height: 52 * k,
-                padding: EdgeInsets.symmetric(
-                  horizontal: (s == mine ? 20 : 18) * k,
-                ),
+                // On a phone the ones not chosen are circles.
+                width: phone && s != mine ? 52 * k : null,
+                alignment: Alignment.center,
+                padding: phone && s != mine
+                    ? null
+                    : EdgeInsets.symmetric(
+                        horizontal: (s == mine ? 20 : 18) * k,
+                      ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: 10,
