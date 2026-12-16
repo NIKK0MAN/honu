@@ -1305,6 +1305,44 @@ class Jellyfin {
     ),
   );
 
+  /// A new, empty music playlist; its id. [public]: everyone on the server
+  /// sees it; [shared]: these users (by id) do, true for those who may edit.
+  Future<String> createPlaylist(
+    String name, {
+    required bool public,
+    Map<String, bool> shared = const {},
+  }) async {
+    final r = await _send(
+      'POST',
+      '/Playlists',
+      body: {
+        'Name': name,
+        'UserId': userId,
+        'MediaType': 'Audio',
+        // Jellyfin makes it public unless told otherwise.
+        'IsPublic': public,
+        'Users': [
+          for (final e in shared.entries) {'UserId': e.key, 'CanEdit': e.value},
+        ],
+      },
+    );
+    return r['Id'] as String;
+  }
+
+  /// Sets your own playlist's cover through Honu Social (Jellyfin lets only
+  /// admins set pictures itself).
+  Future<void> setPlaylistCover(
+    String id,
+    List<int> bytes, {
+    required bool png,
+  }) => _send(
+    'POST',
+    '/HonuSocial/Playlist/$id/Image',
+    body: base64Encode(bytes),
+    contentType: ContentType('image', png ? 'png' : 'jpeg'),
+    timeout: const Duration(seconds: 60),
+  );
+
   /// A random handful of a music library's albums.
   Future<List<MediaItem>> randomAlbums(String libraryId) async => parseItems(
     await _send(

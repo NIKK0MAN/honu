@@ -1,9 +1,15 @@
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using System.IO;
 using System.Net.Mime;
+using System.Threading;
+using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Playlists;
+using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.Entities;
 using MediaBrowser.Controller.Session;
 using Jellyfin.Data;
 using Jellyfin.Data.Enums;
@@ -29,6 +35,7 @@ public class SocialController : ControllerBase
     private readonly ILibraryManager _library;
     private readonly JamStore _jams;
     private readonly PartyStore _parties;
+    private readonly IProviderManager _providers;
 
     /// <summary>Initializes a new instance of the <see cref="SocialController"/> class.</summary>
     /// <param name="store">Honu Social's store.</param>
@@ -37,8 +44,10 @@ public class SocialController : ControllerBase
     /// <param name="library">The server's library.</param>
     /// <param name="jams">The music jams.</param>
     /// <param name="parties">The watch parties.</param>
-    public SocialController(SocialStore store, ISessionManager sessions, IUserManager users, ILibraryManager library, JamStore jams, PartyStore parties)
+    /// <param name="providers">Saves item pictures.</param>
+    public SocialController(SocialStore store, ISessionManager sessions, IUserManager users, ILibraryManager library, JamStore jams, PartyStore parties, IProviderManager providers)
     {
+        _providers = providers;
         _jams = jams;
         _parties = parties;
         _store = store;
@@ -521,6 +530,51 @@ public class SocialController : ControllerBase
     public ActionResult EndJam(Guid id)
     {
         _jams.End(id, Me);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Sets a playlist's cover picture. Jellyfin only lets admins set item
+    /// pictures; this lets a playlist's owner set their own playlist's.
+    /// </summary>
+    /// <param name="id">The playlist id.</param>
+    /// <returns>No content; 403 when it isn't the asking user's playlist.</returns>
+    [HttpPost("Playlist/{id}/Image")]
+    [Consumes("image/jpeg", "image/png")]
+    [RequestSizeLimit(20_000_000)]
+    public async Task<ActionResult> SetPlaylistImage(Guid id)
+    {
+        if (_library.GetItemById(id) is not Playlist playlist)
+        {
+            return NotFound();
+        }
+
+        if (!playlist.OwnerUserId.Equals(Me))
+        {
+            return Forbid();
+        }
+
+        // Base64, like Jellyfin's own image upload, so the app sends both the same way.
+        string text;
+        using (var reader = new StreamReader(Request.Body))
+        {
+            text = await reader.ReadToEndAsync().ConfigureAwait(false);
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(text);
+        }
+        catch (FormatException)
+        {
+            return BadRequest("Not base64.");
+        }
+
+        var mime = Request.ContentType!.Split(';')[0].Trim();
+        using var stream = new MemoryStream(bytes);
+        await _providers.SaveImage(playlist, stream, mime, ImageType.Primary, null, CancellationToken.None).ConfigureAwait(false);
+        await playlist.UpdateToRepositoryAsync(ItemUpdateType.ImageUpdate, CancellationToken.None).ConfigureAwait(false);
         return NoContent();
     }
 }
