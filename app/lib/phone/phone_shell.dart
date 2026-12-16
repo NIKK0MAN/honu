@@ -257,12 +257,18 @@ class _PhoneShellState extends State<PhoneShell> with WidgetsBindingObserver {
 
   /// The music the mini player shows: this phone's, or another device's
   /// when nothing plays here.
-  /// A film playing on the box comes before music paused here.
+  /// A film playing elsewhere comes before music paused, here or there.
   MusicPlayer _shown(MusicPlayer music) {
     final film = devices.film;
     final filmPlaying = film != null && !devices.pausedOf(film);
     if (music.playing || (music.active && !filmPlaying)) return music;
-    if (!music.active && devices.elsewhere != null) {
+    // What's playing takes focus: a show going on the desktop or box
+    // comes before music paused there.
+    final other = devices.elsewhere;
+    if (filmPlaying && (other == null || other.paused)) {
+      return _remoteFilm ??= RemoteFilm();
+    }
+    if (!music.active && other != null) {
       return _remoteMusic ??= RemoteMusic();
     }
     if (film != null) return _remoteFilm ??= RemoteFilm();
