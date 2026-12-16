@@ -50,8 +50,24 @@ class _PhoneResumePageState extends State<PhoneResumePage> {
       : const Scaffold(body: Center(child: PhoneLoading()));
 }
 
-class PhoneWhosWatchingPage extends StatelessWidget {
+class PhoneWhosWatchingPage extends StatefulWidget {
   const PhoneWhosWatchingPage({super.key});
+
+  @override
+  State<PhoneWhosWatchingPage> createState() => _PhoneWhosWatchingPageState();
+}
+
+class _PhoneWhosWatchingPageState extends State<PhoneWhosWatchingPage> {
+  @override
+  void initState() {
+    super.initState();
+    // Names and pictures changed on the server since they were saved.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => HonuServices.of(context).store.refreshAll().then((_) {
+        if (mounted) setState(() {});
+      }),
+    );
+  }
 
   Future<void> _open(BuildContext context, Profile p) async {
     final services = HonuServices.of(context);
@@ -106,10 +122,7 @@ class PhoneWhosWatchingPage extends StatelessWidget {
                   _Profile(
                     name: p.userName,
                     server: servers.length > 1 ? p.serverName : null,
-                    // Profile pictures are public on Jellyfin: no sign-in.
-                    picture:
-                        '${p.serverUrl}/Users/${p.userId}/Images/Primary'
-                        '?maxWidth=248&quality=90',
+                    picture: p.picture(248),
                     onTap: () => _open(context, p),
                   ),
                 _Profile(name: 'Add profile', onTap: () => _signIn(context)),

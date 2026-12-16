@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Linq;
 using System.Net.Mime;
 using MediaBrowser.Controller.Entities;
@@ -91,6 +92,8 @@ public class SocialController : ControllerBase
                 {
                     u.Id,
                     Name = u.Username,
+                    // The picture's version: apps show a new one right away.
+                    ImageTag = u.ProfileImage?.LastModified.Ticks.ToString(CultureInfo.InvariantCulture),
                     Status = shown,
                     Activity = book != null
                         ? new { book.Id, book.Name, Type = BaseItemKind.Book, ArtId = book.Id }

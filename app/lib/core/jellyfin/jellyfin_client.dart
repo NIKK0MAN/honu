@@ -1689,9 +1689,26 @@ class Jellyfin {
   Future<void> deleteReview(String itemId) =>
       _send('DELETE', '/HonuSocial/Reviews/$itemId');
 
-  /// A user's profile picture (404 when they have none).
+  /// A user's profile picture (404 when they have none). A known picture
+  /// version ([userImageTags]) is part of the address, so a new picture
+  /// shows instead of the one already drawn.
   String userImageUrl(String userId, {required int maxWidth}) =>
-      '$baseUrl/Users/$userId/Images/Primary?maxWidth=$maxWidth&quality=90';
+      '$baseUrl/Users/$userId/Images/Primary?maxWidth=$maxWidth&quality=90'
+      '${userImageTags[userId] == null ? '' : '&tag=${userImageTags[userId]}'}';
+
+  /// Each user's picture version, as last heard (your own from the server,
+  /// friends' from Honu Social).
+  static final userImageTags = <String, String>{};
+
+  /// This user's record as the server has it now: their name (changed in
+  /// Jellyfin's dashboard, maybe) and picture version.
+  Future<Map<String, dynamic>> me() async {
+    final r = (await _send('GET', '/Users/Me') as Map).cast<String, dynamic>();
+    userName = r['Name'] as String? ?? userName;
+    final tag = r['PrimaryImageTag'] as String?;
+    tag == null ? userImageTags.remove(userId) : userImageTags[userId!] = tag;
+    return r;
+  }
 
   /// Ends this device's session on the server (sign out).
   Future<void> logout() => _send('POST', '/Sessions/Logout');

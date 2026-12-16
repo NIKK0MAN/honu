@@ -19,6 +19,7 @@ class Profile {
     required this.userId,
     required this.userName,
     this.serverId,
+    this.imageTag,
     List<String>? addresses,
     String? key,
   }) : addresses = addresses ?? [serverUrl],
@@ -34,6 +35,10 @@ class Profile {
   /// saved before it was kept.
   final String? serverId;
 
+  /// The profile picture's version when last heard (null: none, or not yet
+  /// asked), so Who's watching shows a changed picture.
+  final String? imageTag;
+
   /// Every address the server was signed in on (home, Tailscale…), the
   /// preferred one first.
   final List<String> addresses;
@@ -47,6 +52,7 @@ class Profile {
     'userId': userId,
     'userName': userName,
     'serverId': serverId,
+    'imageTag': imageTag,
     'addresses': addresses,
     'key': key,
   };
@@ -57,9 +63,16 @@ class Profile {
     userId: j['userId'] as String,
     userName: j['userName'] as String,
     serverId: j['serverId'] as String?,
+    imageTag: j['imageTag'] as String?,
     addresses: (j['addresses'] as List?)?.cast<String>(),
     key: j['key'] as String?,
   );
+
+  /// Its picture on Who's watching, [width] pixels wide. Profile pictures
+  /// are public on Jellyfin: no sign-in.
+  String picture(int width) =>
+      '$serverUrl/Users/$userId/Images/Primary?maxWidth=$width&quality=90'
+      '${imageTag == null ? '' : '&tag=$imageTag'}';
 
   /// Whether [url] is this profile's server ([id]: that server's own id).
   bool isServer(String url, {String? id}) =>
@@ -209,6 +222,7 @@ class ProfileStore {
       userId: jf.userId!,
       userName: jf.userName ?? 'You',
       serverId: serverId ?? same?.serverId,
+      imageTag: same?.imageTag,
       addresses: [
         ...addresses.where(isHomeAddress),
         ...addresses.where((a) => !isHomeAddress(a)),
@@ -226,6 +240,36 @@ class ProfileStore {
     _write(j..['profiles'] = list);
     return profile;
   }
+
+  /// Takes the name and picture [jf]'s user has on the server now (renamed
+  /// in Jellyfin's dashboard, a new picture) into their saved profile.
+  /// Quietly does nothing when the server doesn't answer.
+  Future<void> refresh(Jellyfin jf) async {
+    final Map<String, dynamic> me;
+    try {
+      me = await jf.me();
+    } on Object {
+      return;
+    }
+    final j = _read();
+    _write(
+      j
+        ..['profiles'] = [
+          for (final p in profiles)
+            p.userId == jf.userId && p.isServer(jf.baseUrl)
+                ? (p.toJson()
+                    ..['userName'] = me['Name'] as String? ?? p.userName
+                    ..['imageTag'] = me['PrimaryImageTag'])
+                : p.toJson(),
+        ],
+    );
+  }
+
+  /// Refreshes every profile that can be opened ([refresh]), all at once.
+  Future<void> refreshAll() => Future.wait([
+    for (final p in profiles)
+      open(p).then((jf) => jf == null ? null : refresh(jf), onError: (_) {}),
+  ]);
 
   /// A client for [profile], or null when its token is gone (sign in again).
   /// With several addresses, the first that answers ([at] picks one).

@@ -31,7 +31,12 @@ class _WhosWatchingPageState extends State<WhosWatchingPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _first.requestFocus();
+      if (!mounted) return;
+      _first.requestFocus();
+      // Names and pictures changed on the server since they were saved.
+      HonuServices.of(context).store.refreshAll().then((_) {
+        if (mounted) setState(() {});
+      });
     });
   }
 
@@ -90,10 +95,7 @@ class _WhosWatchingPageState extends State<WhosWatchingPage> {
                               1
                           ? p.serverName
                           : null,
-                      // Profile pictures are public on Jellyfin: no sign-in.
-                      picture:
-                          '${p.serverUrl}/Users/${p.userId}/Images/Primary'
-                          '?maxWidth=440&quality=90',
+                      picture: p.picture(440),
                       autofocus: i == 0,
                       focusNode: i == 0 ? _first : null,
                       onSelect: () => _open(context, p),
