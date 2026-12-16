@@ -290,7 +290,19 @@ class MusicPlayer extends ChangeNotifier {
   }
 
   /// A film's open in the player here (it paused this music).
-  bool underVideo = false;
+  bool get underVideo => _underVideo;
+  bool _underVideo = false;
+  set underVideo(bool on) {
+    _underVideo = on;
+    // The film closed: this music says it's still here (paused) just
+    // after the film's last report, so other devices go from the film
+    // straight to it rather than to nothing for up to 10 s.
+    if (!on && active) {
+      Future<void>.delayed(const Duration(seconds: 1), () {
+        if (active && !_underVideo) _send(PlaybackPhase.progress);
+      });
+    }
+  }
 
   void _changed() {
     final v = value;

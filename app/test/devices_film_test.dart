@@ -48,4 +48,50 @@ void main() {
     mine.detach();
     await server.close(force: true);
   });
+
+  test('a show closing goes straight to the music paused under it', () async {
+    String? now = 's'; // the song, then the show, then nothing
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      req.response.write(
+        jsonEncode(switch (req.uri.path) {
+          '/Sessions' => [
+            {
+              'Id': 'desk',
+              'UserId': 'u',
+              'DeviceId': 'other',
+              'DeviceName': 'Desktop',
+              'SupportsRemoteControl': true,
+              if (now == 's')
+                'NowPlayingItem': {'Id': 's', 'Type': 'Audio', 'Name': 'S'},
+              if (now == 'e')
+                'NowPlayingItem': {'Id': 'e', 'Type': 'Episode', 'Name': 'E'},
+              'PlayState': {'PositionTicks': 0, 'IsPaused': now == 's'},
+            },
+          ],
+          _ => {},
+        }),
+      );
+      await req.response.close();
+    });
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final mine = Devices()..attach(jf);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(mine.elsewhere?.playing?.id, 's');
+    now = 'e';
+    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    expect(mine.film?.playing?.id, 'e');
+    now = null; // the show closed; the song hasn't reported yet
+    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    expect(mine.film, isNull);
+    expect(mine.elsewhere?.playing?.id, 's');
+    expect(mine.elsewhere?.paused, isTrue);
+    mine.detach();
+    await server.close(force: true);
+  });
 }
