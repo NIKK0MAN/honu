@@ -58,12 +58,41 @@ class Devices extends ChangeNotifier {
   /// Another device playing a film or an episode (playing before
   /// paused), if any: a phone shows it and is its remote.
   OtherDevice? get film {
+    final now = DateTime.now();
     final films = [
       for (final d in _all)
-        if (d.playing case final p? when !p.isTrack) d,
+        if (d.playing case final p? when !p.isTrack)
+          d
+        // The desktop with its music paused under a show reports each in
+        // turn (both every 10 s, as one device): the show stays while
+        // its last report is recent and the music there is still paused.
+        else if (_films[d.sessionId] case final f?
+            when now.difference(f.at) < const Duration(seconds: 25) &&
+                (d.playing == null || d.paused))
+          _runOn(f.d, f.at),
     ];
     return films.where((d) => !d.paused).firstOrNull ?? films.firstOrNull;
   }
+
+  /// Each device's film when last reported (see [film]).
+  final _films = <String, ({OtherDevice d, DateTime at})>{};
+
+  /// [d] as reported at [at], its place moved on to the last report
+  /// (positionOf moves it on from there).
+  OtherDevice _runOn(OtherDevice d, DateTime at) => d.paused
+      ? d
+      : (
+          sessionId: d.sessionId,
+          name: d.name,
+          playing: d.playing,
+          paused: d.paused,
+          position: d.position + _heard.difference(at),
+          queue: d.queue,
+          queueIndex: d.queueIndex,
+          repeat: d.repeat,
+          shuffle: d.shuffle,
+          volume: d.volume,
+        );
 
   /// The music last seen on another device (see [elsewhere]).
   ({OtherDevice d, DateTime at})? _last;
@@ -183,6 +212,11 @@ class Devices extends ChangeNotifier {
       final before = {for (final d in _all) d.sessionId: d};
       _all = await jf.otherDevices();
       _heard = DateTime.now();
+      for (final d in _all) {
+        if (d.playing case final p? when !p.isTrack) {
+          _films[d.sessionId] = (d: d, at: _heard);
+        }
+      }
       // The device the music went to reports it now: no stand-in needed.
       if (_all.any(
         (d) =>
