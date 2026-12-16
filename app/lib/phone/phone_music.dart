@@ -272,72 +272,68 @@ class _PhoneMusicState extends State<PhoneMusic> {
     final kind = _view.kind;
     return SafeArea(
       bottom: false,
-      child: PhoneRefresh(
-        onRefresh: () async => _view == _View.forYou ? _load() : _show(_view),
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.only(top: 8, bottom: 8),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 16,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      // ☰, Sort, Explore, and search at the top right, as
-                      // the libraries have them.
-                      child: PhoneSectionTop(
-                        tools: [
-                          // On For you and Playlists it filters albums
-                          // (and shows them once chosen).
-                          PhoneFilterButton(
-                            on: filtersOn(_choice(kind ?? MusicKind.albums)),
-                            onPressed: () =>
-                                _openSort(kind ?? MusicKind.albums),
-                          ),
-                          PhoneExploreButton(onPressed: _explore),
-                        ],
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Music',
-                                style: HonuPhoneText.title.copyWith(
-                                  color: c.textPrimary,
-                                ),
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.only(top: 8, bottom: 8),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 16,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    // ☰, Sort, Explore, and search at the top right, as
+                    // the libraries have them.
+                    child: PhoneSectionTop(
+                      tools: [
+                        // On For you and Playlists it filters albums
+                        // (and shows them once chosen).
+                        PhoneFilterButton(
+                          on: filtersOn(_choice(kind ?? MusicKind.albums)),
+                          onPressed: () => _openSort(kind ?? MusicKind.albums),
+                        ),
+                        PhoneExploreButton(onPressed: _explore),
+                      ],
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Music',
+                              style: HonuPhoneText.title.copyWith(
+                                color: c.textPrimary,
                               ),
                             ),
-                            PhoneIconButton(
-                              icon: HonuIcons.search,
-                              semanticLabel: 'Search music',
-                              onPressed: () =>
-                                  openPhoneSearch(context, _jf, music: true),
-                            ),
-                          ],
-                        ),
+                          ),
+                          PhoneIconButton(
+                            icon: HonuIcons.search,
+                            semanticLabel: 'Search music',
+                            onPressed: () =>
+                                openPhoneSearch(context, _jf, music: true),
+                          ),
+                        ],
                       ),
                     ),
-                    // The desktop's views, in its pill.
-                    PhoneTabsPill(
-                      fill: true,
-                      tabs: [for (final v in _View.values) (v.name, v.label)],
-                      chosen: _view.name,
-                      onChoose: (id) =>
-                          _show(_View.values.firstWhere((v) => v.name == id)),
-                    ),
-                  ],
-                ),
+                  ),
+                  // The desktop's views, in its pill.
+                  PhoneTabsPill(
+                    fill: true,
+                    tabs: [for (final v in _View.values) (v.name, v.label)],
+                    chosen: _view.name,
+                    onChoose: (id) =>
+                        _show(_View.values.firstWhere((v) => v.name == id)),
+                  ),
+                ],
               ),
             ),
-            ...switch (_view) {
-              _View.forYou => _forYou(c),
-              _View.songs => [_songs(c)],
-              _ => [_grid(c, round: _view == _View.artists)],
-            },
-            const SliverToBoxAdapter(child: SizedBox(height: 200)),
-          ],
-        ),
+          ),
+          ...switch (_view) {
+            _View.forYou => _forYou(c),
+            _View.songs => [_songs(c)],
+            _ => [_grid(c, round: _view == _View.artists)],
+          },
+          const SliverToBoxAdapter(child: SizedBox(height: 200)),
+        ],
       ),
     );
   }
