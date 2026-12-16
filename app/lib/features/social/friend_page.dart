@@ -24,6 +24,7 @@ import '../onboarding/services.dart';
 import '../music/cover_tint.dart';
 import '../playback/item_menu.dart';
 import '../playback/open_item.dart';
+import 'edit_profile.dart';
 import 'social.dart';
 
 /// Someone's avatar clicked anywhere (a poster's watchers, a jam's or a
@@ -278,13 +279,35 @@ class _FriendPageState extends State<FriendPage> {
                                         CrossAxisAlignment.start,
                                     spacing: 16,
                                     children: [
-                                      Text(
-                                        name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: HonuText.title.copyWith(
-                                          color: c.textPrimary,
-                                        ),
+                                      Row(
+                                        spacing: 28,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: HonuText.title.copyWith(
+                                                color: c.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          // Your own page: change your
+                                          // name and picture (D10c).
+                                          if (me)
+                                            HonuButton(
+                                              label: 'Edit profile',
+                                              icon: HonuIcons.pencil,
+                                              size: HonuButtonSize.small,
+                                              onPressed: () => editProfile(
+                                                context,
+                                                _jf,
+                                                changed: () {
+                                                  if (mounted) setState(() {});
+                                                },
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                       Row(
                                         spacing: 12,

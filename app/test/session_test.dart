@@ -86,6 +86,44 @@ void main() {
     expect(vault.map, isEmpty);
   });
 
+  test('a name or picture changed on the server reaches the profile', () async {
+    HttpOverrides.global = null; // a real (local) server
+    final dir = await Directory.systemTemp.createTemp('honu');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async {
+      await server.close(force: true);
+      await dir.delete(recursive: true);
+    });
+    server.listen((req) {
+      req.response
+        ..headers.contentType = ContentType.json
+        ..write(
+          req.uri.path == '/Users/Me'
+              ? '{"Id":"u1","Name":"Alexandra","PrimaryImageTag":"t2"}'
+              : '{}',
+        )
+        ..close();
+    });
+    final store = ProfileStore(dir, _MemoryVault());
+    final url = 'http://127.0.0.1:${server.port}';
+    await store.save(
+      Jellyfin(url, deviceId: store.deviceId, token: 't', userId: 'u1')
+        ..userName = 'Alex',
+      serverName: 'Living Room',
+    );
+    await store.refreshAll();
+    final p = store.profiles.single;
+    expect(p.userName, 'Alexandra');
+    expect(p.picture(100), endsWith('&tag=t2'));
+    // Signing in again keeps the picture's version.
+    await store.save(
+      Jellyfin(url, deviceId: store.deviceId, token: 't', userId: 'u1')
+        ..userName = 'Alexandra',
+      serverName: 'Living Room',
+    );
+    expect(store.profiles.single.imageTag, 't2');
+  });
+
   test(
     'on Linux the token goes to a user-only file, never the keyring',
     () async {
@@ -157,6 +195,8 @@ void main() {
     await t.pump();
     expect(find.text('LIVING ROOM'), findsOneWidget);
     expect(find.text('CABIN'), findsOneWidget);
+    // Let the name refresh to these made-up servers give up.
+    await t.pump(const Duration(seconds: 11));
   });
 
   test(

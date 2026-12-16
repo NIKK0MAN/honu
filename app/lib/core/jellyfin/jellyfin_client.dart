@@ -1727,9 +1727,56 @@ class Jellyfin {
   Future<void> deleteReview(String itemId) =>
       _send('DELETE', '/HonuSocial/Reviews/$itemId');
 
-  /// A user's profile picture (404 when they have none).
+  /// A user's profile picture (404 when they have none). A known picture
+  /// version ([userImageTags]) is part of the address, so a new picture
+  /// shows instead of the one already drawn.
   String userImageUrl(String userId, {required int maxWidth}) =>
-      '$baseUrl/Users/$userId/Images/Primary?maxWidth=$maxWidth&quality=90';
+      '$baseUrl/Users/$userId/Images/Primary?maxWidth=$maxWidth&quality=90'
+      '${userImageTags[userId] == null ? '' : '&tag=${userImageTags[userId]}'}';
+
+  /// Each user's picture version, as last heard (your own from the server,
+  /// friends' from Honu Social).
+  static final userImageTags = <String, String>{};
+
+  /// This user's record as the server has it now: their name (changed in
+  /// Jellyfin's dashboard, maybe) and picture version.
+  Future<Map<String, dynamic>> me() async {
+    final r = (await _send('GET', '/Users/Me') as Map).cast<String, dynamic>();
+    userName = r['Name'] as String? ?? userName;
+    // 'none': no picture (the address then finds none, rather than an old
+    // picture already drawn at the plain address).
+    userImageTags[userId!] = r['PrimaryImageTag'] as String? ?? 'none';
+    return r;
+  }
+
+  // Your own profile (SO-8). Jellyfin 12 lets users change their own name
+  // and picture unless an admin turned off their "preference access"
+  // (Jellyfin answers 403, as JellyfinError.unauthorized).
+
+  /// Renames you: you sign in with the new name too.
+  Future<void> rename(String name) async {
+    final record = await me();
+    await _send('POST', '/Users/$userId', body: record..['Name'] = name);
+    await me();
+  }
+
+  /// Makes [bytes] (a JPEG or PNG) your picture.
+  Future<void> setPicture(List<int> bytes, {required bool png}) async {
+    await _send(
+      'POST',
+      '/Users/$userId/Images/Primary',
+      body: base64Encode(bytes),
+      contentType: ContentType('image', png ? 'png' : 'jpeg'),
+      timeout: const Duration(seconds: 60),
+    );
+    await me();
+  }
+
+  /// Takes your picture away (your colour shows instead).
+  Future<void> removePicture() async {
+    await _send('DELETE', '/Users/$userId/Images/Primary');
+    await me();
+  }
 
   /// Ends this device's session on the server (sign out).
   Future<void> logout() => _send('POST', '/Sessions/Logout');

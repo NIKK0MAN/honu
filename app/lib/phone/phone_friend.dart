@@ -7,7 +7,9 @@ import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
+import '../features/social/edit_profile.dart';
 import '../features/social/social.dart';
+import '../ui/icons.dart';
 import '../ui/nav.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -182,6 +184,20 @@ class _PhoneFriendState extends State<PhoneFriend> {
                                   ),
                                 ],
                               ),
+                              // Your own page: change your name and
+                              // picture (M23).
+                              if (me)
+                                PhoneChip(
+                                  label: 'Edit profile',
+                                  icon: HonuIcons.pencil,
+                                  onPressed: () => editProfile(
+                                    context,
+                                    _jf,
+                                    changed: () {
+                                      if (mounted) setState(() {});
+                                    },
+                                  ),
+                                ),
                             ],
                           ),
                         ),

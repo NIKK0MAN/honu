@@ -1,5 +1,7 @@
 // What screens need from the app: the profile store, settings, and a way
 // to go home once someone is signed in.
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -43,6 +45,8 @@ class HonuServices extends InheritedWidget {
   /// Replaces the whole onboarding stack with home, in that profile's look.
   void goHome(BuildContext context, Jellyfin jellyfin) {
     settings.activeUser = jellyfin.userId;
+    // Its name or picture may have changed on the server.
+    unawaited(store.refresh(jellyfin));
     // Someone else's music doesn't carry over to this profile.
     if (music?.jellyfin?.userId != jellyfin.userId) music?.stop();
     Navigator.of(context).pushAndRemoveUntil(
