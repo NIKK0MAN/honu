@@ -98,13 +98,19 @@ class _PhoneShellState extends State<PhoneShell> with WidgetsBindingObserver {
   /// asked a few times; offline only when it never answers.
   bool _waking = false;
 
+  bool _asking = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _wake();
+    if (state == AppLifecycleState.resumed) return unawaited(_wake());
+    // Locked or away: requests failing now (the network going) mean
+    // nothing, and on the way back the equaliser shows, not offline.
+    if (!_waking && mounted) setState(() => _waking = true);
   }
 
   Future<void> _wake() async {
-    if (_waking) return;
+    if (_asking) return;
+    _asking = true;
     setState(() => _waking = true);
     var answered = false;
     for (var i = 0; i < 4 && !answered && mounted; i++) {
@@ -116,6 +122,7 @@ class _PhoneShellState extends State<PhoneShell> with WidgetsBindingObserver {
         // Not yet.
       }
     }
+    _asking = false;
     if (!mounted) return;
     setState(() => _waking = false);
     answered ? _back() : _gone();

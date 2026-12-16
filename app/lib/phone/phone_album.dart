@@ -197,14 +197,14 @@ class _PhoneAlbumState extends State<PhoneAlbum> {
               if (_tracks == null)
                 // Songs on their way: the equaliser in the album's colour,
                 // centred between its name and the pod.
-                SliverPadding(
-                  padding: EdgeInsets.only(
-                    bottom:
-                        (bottom > 0 ? bottom : 16) +
-                        (MediaQuery.sizeOf(context).width - 48) * 150 / 660,
-                  ),
-                  sliver: SliverFillRemaining(
-                    hasScrollBody: false,
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      bottom:
+                          (bottom > 0 ? bottom : 16) +
+                          (MediaQuery.sizeOf(context).width - 48) * 150 / 660,
+                    ),
                     child: Center(
                       child: PhoneLoading(color: artAccent(context, tint)),
                     ),
