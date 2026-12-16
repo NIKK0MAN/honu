@@ -117,6 +117,15 @@ class _PhoneHomeState extends State<PhoneHome> {
         ];
         _loaded = true;
       });
+      // Every slide's logo loads now, not when it's swiped to.
+      for (final slide in _hero) {
+        if (slide.logo case final logo?) {
+          precacheImage(
+            logoImage(_jf.imageUrl(logo, maxWidth: 900), _jf.headers),
+            context,
+          ).ignore();
+        }
+      }
       // The server answers: downloads cut off carry on.
       downloads.resume(_jf);
     } on JellyfinException {

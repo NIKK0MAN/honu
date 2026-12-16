@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/input/gamepad_navigator.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../phone/phone_ui.dart' show PhoneIconButton;
 import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
 import '../../ui/plastic.dart';
@@ -21,7 +22,6 @@ import '../../ui/layout.dart';
 import '../../ui/media.dart';
 import '../../ui/sort_sheet.dart';
 import '../music/cover_tint.dart';
-import '../../phone/phone_ui.dart' show PhoneBackButton;
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 
@@ -519,7 +519,17 @@ class _ExplorePageState extends State<ExplorePage>
                       ),
                     ),
                   if (phoneLayout) ...[
-                    const PhoneBackButton(always: true),
+                    // The one back button left on the phone: the wall pans
+                    // every way, so there's no swipe back here.
+                    Positioned(
+                      left: 24,
+                      top: MediaQuery.paddingOf(context).top + 24,
+                      child: PhoneIconButton(
+                        icon: HonuIcons.back,
+                        semanticLabel: 'Back',
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ),
+                    ),
                     // Where you are, beside back.
                     Positioned(
                       left: 80,

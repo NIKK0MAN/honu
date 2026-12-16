@@ -27,7 +27,7 @@ import '../../ui/pod_menu.dart';
 import '../../ui/icons.dart';
 import '../../phone/phone_sort_sheet.dart'
     show PhoneMenuRow, PhoneMenuSection, PhoneRadio;
-import '../../phone/phone_ui.dart' show PhoneBackButton, PhoneHeading;
+import '../../phone/phone_ui.dart' show PhoneHeading;
 
 enum _Section { profile, subtitles, device, about }
 
@@ -509,7 +509,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
             ),
           ),
-          const PhoneBackButton(always: true),
         ],
       ),
     );

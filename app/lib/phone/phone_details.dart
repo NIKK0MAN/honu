@@ -443,12 +443,10 @@ class _PhoneDetailsState extends State<PhoneDetails> {
     final item = _item;
     if (item.isSeries) {
       final next = _next;
+      // Season and episode alone: with the length it didn't fit.
       return next == null
           ? ''
-          : [
-              'S${next.parentIndexNumber} · E${next.indexNumber}',
-              if (next.runtime > Duration.zero) '${next.runtime.inMinutes} min',
-            ].join(' · ');
+          : 'S${next.parentIndexNumber} · E${next.indexNumber}';
     }
     final left = item.runtime - item.position;
     return [
@@ -519,18 +517,18 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        PhoneArtTap(
-                          child: SizedBox(
-                            height: 420 + top, // as tall as the Home hero, with a hard edge
-                            child: art == null
-                                ? ColoredBox(color: _tint ?? c.surfaceGlass)
-                                : HonuImage(
-                                    url: _jf.imageUrl(art, maxWidth: 1600),
-                                    headers: _jf.headers,
-                                    width: 1600,
-                                    blurHash: item.blurHash(art),
-                                  ),
-                          ),
+                        SizedBox(
+                          height:
+                              420 +
+                              top, // as tall as the Home hero, with a hard edge
+                          child: art == null
+                              ? ColoredBox(color: _tint ?? c.surfaceGlass)
+                              : HonuImage(
+                                  url: _jf.imageUrl(art, maxWidth: 1600),
+                                  headers: _jf.headers,
+                                  width: 1600,
+                                  blurHash: item.blurHash(art),
+                                ),
                         ),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
@@ -754,17 +752,6 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                   ),
                 ],
               ),
-              // Back stays over Friends and below, even with the art
-              // tapped bare: it fades back in past halfway there.
-              ListenableBuilder(
-                listenable: _scroll,
-                builder: (context, _) => PhoneBackButton(
-                  tint: _tint,
-                  always:
-                      _scroll.hasClients &&
-                      _scroll.offset > (_firstHeight ?? screen) / 2,
-                ),
-              ),
               if (_picking case final picked?)
                 Positioned(
                   left: 24,
@@ -828,6 +815,7 @@ class _PhoneDetailsState extends State<PhoneDetails> {
                                 child: Text(
                                   HonuText.label(_podLine),
                                   maxLines: 1,
+                                  textAlign: TextAlign.center,
                                   overflow: TextOverflow.ellipsis,
                                   style: HonuText.labelStyle.copyWith(
                                     color: c.textSecondary,

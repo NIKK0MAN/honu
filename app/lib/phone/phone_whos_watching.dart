@@ -46,8 +46,8 @@ class _PhoneResumePageState extends State<PhoneResumePage> {
   @override
   Widget build(BuildContext context) => _choose
       ? const PhoneWhosWatchingPage()
-      // Opening the last profile: the big equaliser.
-      : const Scaffold(body: Center(child: PhoneLoading(size: 96)));
+      // Opening the last profile: the equaliser, as Home shows it after.
+      : const Scaffold(body: Center(child: PhoneLoading()));
 }
 
 class PhoneWhosWatchingPage extends StatelessWidget {

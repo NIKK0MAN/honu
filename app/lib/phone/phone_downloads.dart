@@ -196,11 +196,6 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
                 child: Row(
                   spacing: 12,
                   children: [
-                    PhoneIconButton(
-                      icon: HonuIcons.back,
-                      semanticLabel: 'Back',
-                      onPressed: () => Navigator.of(context).maybePop(),
-                    ),
                     if (_offline)
                       PhoneChip(
                         control: true,
