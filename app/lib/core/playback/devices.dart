@@ -63,12 +63,13 @@ class Devices extends ChangeNotifier {
       for (final d in _all)
         if (d.playing case final p? when !p.isTrack)
           d
-        // The desktop with its music paused under a show reports each in
-        // turn (both every 10 s, as one device): the show stays while
+        // An older desktop with its music paused under a show reports each
+        // in turn (both every 10 s, as one device): the show stays while
         // its last report is recent and the music there is still paused.
         else if (_films[d.sessionId] case final f?
-            when now.difference(f.at) < const Duration(seconds: 25) &&
-                (d.playing == null || d.paused))
+            when now.difference(f.at) < const Duration(seconds: 15) &&
+                d.playing != null &&
+                d.paused)
           _runOn(f.d, f.at),
     ];
     return films.where((d) => !d.paused).firstOrNull ?? films.firstOrNull;
@@ -215,6 +216,8 @@ class Devices extends ChangeNotifier {
       for (final d in _all) {
         if (d.playing case final p? when !p.isTrack) {
           _films[d.sessionId] = (d: d, at: _heard);
+        } else if (d.playing == null) {
+          _films.remove(d.sessionId); // stopped: the remote closes now
         }
       }
       // The device the music went to reports it now: no stand-in needed.

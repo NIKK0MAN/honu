@@ -87,7 +87,10 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: HonuText.labelStyle.copyWith(
-                              color: c.textTertiary,
+                              // Another device's name in sage, as the desktop's.
+                              color: film != null || music is RemoteMusic
+                                  ? c.accentSage
+                                  : c.textTertiary,
                             ),
                           ),
                         ],

@@ -281,12 +281,16 @@ class MusicPlayer extends ChangeNotifier {
     _wasPlaying = true;
     player.addListener(_changed);
     _send(PlaybackPhase.started);
-    _report = Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => _send(PlaybackPhase.progress),
-    );
+    _report = Timer.periodic(const Duration(seconds: 10), (_) {
+      // Paused under a film: quiet, or this device's now playing (one
+      // session for both) would swap between them on other devices.
+      if (!underVideo || playing) _send(PlaybackPhase.progress);
+    });
     notifyListeners();
   }
+
+  /// A film's open in the player here (it paused this music).
+  bool underVideo = false;
 
   void _changed() {
     final v = value;
