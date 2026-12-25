@@ -15,9 +15,8 @@ You need an account on a server running Jellyfin 12 or newer. Honu doesn't come 
 
 <p align="center"><img src="docs/images/home.jpg" alt="Home, with the film Spring across the page and a song playing in the pod at the bottom"></p>
 
-| | |
-| --- | --- |
 | ![The Movies page: two rows of posters](docs/images/movies.jpg) | ![A movie's page, with its picture on the left and the play button at the bottom right](docs/images/movie-page.jpg) |
+| --- | --- |
 | ![An album playing, with its cover filling most of the page](docs/images/music.jpg) | ![The Who's watching? page, with one profile](docs/images/whos-watching.jpg) |
 
 <p align="center"><sub>Films © <a href="https://studio.blender.org">Blender Foundation</a>, CC BY. Album cover: Hokusai, public domain. <a href="docs/third-party.md#screenshots">All credits</a></sub></p>
