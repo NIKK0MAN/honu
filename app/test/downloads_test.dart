@@ -1,0 +1,283 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/downloads.dart';
+import 'package:honu/core/jellyfin/jellyfin_client.dart';
+
+void main() {
+  test('saves a file, lists it after a restart, and deletes it', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((r) {
+      r.response
+        ..headers.contentLength = 5
+        ..add('hello'.codeUnits);
+      r.response.close();
+    });
+    final dir = await Directory.systemTemp.createTemp('honu-downloads');
+    addTearDown(() async {
+      await server.close(force: true);
+      await dir.delete(recursive: true);
+    });
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+    );
+    final item = MediaItem({'Id': 'film1', 'Type': 'Movie', 'Name': 'Red'});
+
+    final store = Downloads(dir.path);
+    store.add(jf, [item]);
+    while (store.fileOf('film1') == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(store.fileOf('film1')!.readAsStringSync(), 'hello');
+    expect(store.usedBytes, 5);
+
+    // A fresh store (the app opened again) reads the list back.
+    final again = Downloads(dir.path);
+    expect(again.all.single.item.name, 'Red');
+    expect(again.fileOf('film1'), isNotNull);
+
+    again.remove('film1');
+    expect(again.all, isEmpty);
+    expect(File('${dir.path}/film1').existsSync(), isFalse);
+  });
+  test('a server error is never saved as the film', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var asked = false;
+    server.listen((r) {
+      asked = true;
+      r.response
+        ..statusCode = 500
+        ..write('Oops')
+        ..close();
+    });
+    final dir = await Directory.systemTemp.createTemp('honu-downloads');
+    addTearDown(() async {
+      await server.close(force: true);
+      await dir.delete(recursive: true);
+    });
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+    );
+    final store = Downloads(dir.path);
+    final settled = Completer<void>();
+    store.addListener(() {
+      if (asked && !settled.isCompleted) settled.complete();
+    });
+    store.add(jf, [
+      MediaItem({'Id': 'film1', 'Type': 'Movie', 'Name': 'Red'}),
+    ]);
+    await settled.future.timeout(const Duration(seconds: 5));
+    expect(store.fileOf('film1'), isNull);
+    expect(File('${dir.path}/film1').existsSync(), isFalse);
+  });
+  test('a song keeps its lyrics, read back offline', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((r) {
+      final body = r.uri.path.endsWith('/Lyrics')
+          ? jsonEncode({
+              'Lyrics': [
+                {'Start': 12000000, 'Text': 'Hello '},
+                {'Text': 'again'},
+              ],
+            })
+          : 'song';
+      r.response
+        ..headers.contentType = r.uri.path.endsWith('/Lyrics')
+            ? ContentType.json
+            : ContentType.binary
+        ..write(body);
+      r.response.close();
+    });
+    final dir = await Directory.systemTemp.createTemp('honu-lyrics');
+    addTearDown(() async {
+      await server.close(force: true);
+      await dir.delete(recursive: true);
+    });
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+    );
+    final song = MediaItem({'Id': 's1', 'Type': 'Audio', 'Name': 'Wait'});
+
+    final store = Downloads(dir.path)..add(jf, [song]);
+    final saved = File('${dir.path}/s1.lyrics.json');
+    while (store.fileOf('s1') == null || !saved.existsSync()) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    await server.close(force: true);
+
+    // No server now: the saved ones.
+    final offline = Jellyfin('http://127.0.0.1:1', deviceId: 'd', token: 't');
+    final lines = await Downloads(dir.path).lyrics(offline, 's1');
+    expect(lines.map((l) => (l.at, l.text)), [
+      (const Duration(milliseconds: 1200), 'Hello'),
+      (null, 'again'),
+    ]);
+
+    store.remove('s1');
+    expect(saved.existsSync(), isFalse);
+  });
+
+  test('offline, a page gets its last answer kept on the phone', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((r) {
+      r.response
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'Name': 'Kept'}));
+      r.response.close();
+    });
+    final dir = await Directory.systemTemp.createTemp('honu-pages');
+    addTearDown(() => dir.delete(recursive: true));
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    )..pageCache = dir;
+
+    expect((await jf.item('a')).name, 'Kept');
+    await server.close(force: true);
+
+    // No server now: the same page from the phone, and it says offline.
+    // (One dropped connection may be just that one; the next request knows.)
+    expect((await jf.item('a')).name, 'Kept');
+    expect((await jf.item('a')).name, 'Kept');
+    expect(jf.reachable.value, isFalse);
+    // A page never seen fails as before.
+    await expectLater(jf.item('b'), throwsA(isA<JellyfinException>()));
+    // Opened again at the server's other address (offline, the first
+    // listed): the same account's pages.
+    final away = Jellyfin(
+      'http://127.0.0.1:1',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    )..pageCache = dir;
+    expect((await away.item('a')).name, 'Kept');
+  });
+
+  test('an album or artist counts as downloaded through its songs', () {
+    final dir = Directory.systemTemp.createTempSync('honu-has');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File('${dir.path}/downloads.json').writeAsStringSync(
+      jsonEncode([
+        {
+          'item': {
+            'Id': 's1',
+            'Type': 'Audio',
+            'AlbumId': 'al1',
+            'AlbumArtists': [
+              {'Id': 'ar1', 'Name': 'A'},
+            ],
+          },
+          'bytes': 4,
+          'done': true,
+        },
+      ]),
+    );
+    File('${dir.path}/s1').writeAsStringSync('song');
+    final store = Downloads(dir.path);
+    MediaItem item(String id) => MediaItem({'Id': id});
+    expect(store.has(item('s1')), isTrue);
+    expect(store.has(item('al1')), isTrue);
+    expect(store.has(item('ar1')), isTrue);
+    expect(store.has(item('al2')), isFalse);
+  });
+
+  test('a library page lists what is saved: series, albums, playlists', () {
+    final dir = Directory.systemTemp.createTempSync('honu-shelf');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    Map<String, Object> saved(Map<String, Object?> item) => {
+      'item': item,
+      'bytes': 4,
+      'done': true,
+    };
+    File('${dir.path}/downloads.json').writeAsStringSync(
+      jsonEncode([
+        saved({'Id': 'm1', 'Type': 'Movie', 'Name': 'Low Tide'}),
+        saved({
+          'Id': 'e1',
+          'Type': 'Episode',
+          'SeriesId': 'tv1',
+          'SeriesName': 'The Harbour',
+          'SeriesPrimaryImageTag': 'tag',
+        }),
+        saved({
+          'Id': 'e2',
+          'Type': 'Episode',
+          'SeriesId': 'tv1',
+          'SeriesName': 'The Harbour',
+          'SeriesPrimaryImageTag': 'tag',
+        }),
+        saved({
+          'Id': 's1',
+          'Type': 'Audio',
+          'AlbumId': 'al1',
+          'Album': 'Night Swim',
+          'AlbumPrimaryImageTag': 'cover',
+        }),
+        saved({'Id': 'b1', 'Type': 'Book', 'Name': 'Kiln'}),
+      ]),
+    );
+    final store = Downloads(dir.path);
+    List<String> ids(String? type) => [
+      for (final s in store.shelf(type)) s.item.id,
+    ];
+    expect(ids('movies'), ['m1']);
+    expect(ids('books'), ['b1']);
+    expect(ids('tvshows'), ['tv1']);
+    final series = store.shelf('tvshows').single;
+    expect(series.saved.length, 2);
+    expect(series.item.title, 'The Harbour');
+    expect(series.item.poster, ('tv1', 'Primary', 'tag'));
+    final album = store.shelf('music').single.item;
+    expect(
+      (album.id, album.name, album.poster),
+      ('al1', 'Night Swim', ('al1', 'Primary', 'cover')),
+    );
+
+    // Downloaded from a playlist's page: the playlist shows as saved.
+    final jf = Jellyfin('http://127.0.0.1:1', deviceId: 'd', token: 't');
+    final playlist = MediaItem({
+      'Id': 'p1',
+      'Type': 'Playlist',
+      'Name': 'Road',
+    });
+    store.add(jf, [
+      MediaItem({'Id': 's1', 'Type': 'Audio'}),
+    ], from: playlist);
+    expect(ids('music'), ['al1', 'p1']);
+    expect(store.has(playlist), isTrue);
+    expect(Downloads(dir.path).has(playlist), isTrue); // kept in the list
+  });
+
+  test('not answering, the client moves to an address that does', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((r) {
+      r.response
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode({'Id': 's', 'ServerName': 'Home', 'Version': '12.0.0'}),
+        )
+        ..close();
+    });
+    final live = 'http://127.0.0.1:${server.port}';
+    final jf = Jellyfin('http://127.0.0.1:1', deviceId: 'd', token: 't')
+      ..addresses = ['http://127.0.0.1:1', live];
+    jf.reachable.value = false;
+    expect(await jf.moveToAnswering(), isTrue);
+    expect(jf.baseUrl, live);
+    expect(jf.reachable.value, isTrue);
+    // Nowhere else to go.
+    jf.addresses = [live];
+    expect(await jf.moveToAnswering(), isFalse);
+  });
+}

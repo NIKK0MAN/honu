@@ -1,0 +1,140 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+## [0.7.0] - 2026-12-24
+
+### Added
+- Phone app (iPhone and Android; still being tested, so not among the downloads): its own layout of the same app, from Figma's mobile page.
+  - Sign in (address, password or Quick Connect), Who's watching, and a tab bar for Home, Movies, TV, Music and Books.
+  - Home with the rotating hero (title logos), Continue watching, Next up and Recently added; Movies, TV, Music and Books with one Sort and filter sheet; Search.
+  - Movie, series, episode and book details: the art, the pod (Play, Trailer, favourite, download, Settings), friends' reviews, cast (tap for the person's page with their other films) and More like this. A swipe goes between the top and Friends, as the desktop's two screens.
+  - Settings, Find subtitles and the library tools (Edit details, Images, Identify, Refresh metadata) rise from the bottom in the art's colour, as the desktop's panel.
+  - The video player sideways; the book reader; Now Playing with the click wheel, Queue and Lyrics, the tray and a mini player.
+  - Album, playlist and artist pages; hold menus on songs, albums and items.
+  - The phone as a remote for Honu on the TV; downloads to watch and listen offline.
+- Honu's own icon set, one plastic look for pods and buttons, and a new app icon.
+- Playlists show who made them and who else can edit (needs the new Honu Social).
+- Music mode on the phone.
+- A page that couldn't load says so and offers Try again, instead of looking empty.
+- Honu follows the system's Reduce Motion setting.
+- Screen readers: buttons, songs, episodes, tabs, switches and sliders say what they are, what's chosen and how far along; what holding or swiping a song does is in VoiceOver's Actions; the Now Playing wheel can be used by voice; a two-finger Z goes back on the phone.
+- By remote, controller or keyboard: Show password, your own stars on the desktop, and friends' faces.
+- A movie or TV show's director opens their page, as the cast do.
+- Phone: ⋯ on every song row opens its menu, "More" under a long description opens it and scrolls to show all of it, and Downloads, Settings and a friend's page have a Back button.
+
+### Changed
+- Phone: untouched for 30 seconds, the mini player's disc slows to a stop, upright, to save battery; a touch sets it turning again.
+- Easier to read: stronger text on plastic and over bright artwork, larger song titles and cast roles, two-line titles on the phone, and descriptions of people and books that open in full.
+- Friends who are away show a small moon, and Do not disturb a small bar. In the status pod on TV and desktop, the choice you're on shows its name.
+- Buttons you can't press yet are dim and flat; on a cream button, focus is a ring round it.
+- TV and desktop: the menu bar and the side panels are one soft layer, like everything else on a page, and Home's new books name their author.
+- Phone: small buttons are easier to hit; nothing looks bigger.
+- Phone: the cast say who they play, and Home's new albums and books name their artist or author.
+- One name for each thing: Movies and TV shows everywhere, and Options (not Settings) for a movie, show, album, artist or playlist. "Identify" is now "Find the right match", and "Refresh metadata" is "Refresh details".
+- Lengths, years and dots are written one way: "48 min", "2h 6m", "2022 – now". A person's page says Actor, Director or Writer.
+- TV and desktop: Home shows newly added music and books too. Explore comes first and Sort has its icon in every library, lit while a filter is on.
+- Phone: titles sit centred under posters and covers, albums are one size, a chosen genre is rimmed in cream, Music mode is a switch, and more buttons light up when pressed.
+- Phone: the video player's buttons are bigger (44 points) and its menu scrolls when the screen is short. Rows, tiles and lists grow with the iPhone's text size.
+- iPhone SE: a bigger click wheel, and a movie's Options rise higher.
+- TV and desktop: the shade on Home's big picture sits only behind the title and text, so the art shows across the page. The menu bar is a little more solid, so its tabs read over bright art.
+- Small windows on a computer show fewer things at a readable size instead of shrinking everything.
+- Settings on TV and desktop show switches for on/off choices.
+- Less work for the graphics chip while music plays on TV and desktop, and about a quarter as many questions to the server when nothing's shared. A jam or party invite, or another device's music, can take up to 10 seconds to show.
+- Films use the Mac's own video chip (Settings › Playback › Hardware decoding).
+- Honu only installs updates signed by its maker, and looks for one every day, not only when it starts.
+- Typing a server's address without `https://` tries both, and uses the encrypted one if it answers. Honu warns before sending a password over an unencrypted connection on the open internet.
+- Trailers: yt-dlp is downloaded the first time you play one, on Linux too, and checked before it runs.
+
+### Honu Social
+- For the person who runs the server: update the plugin. It's now under the GPL-3.0 licence, and the dashboard shows its version.
+- Nothing is shared for someone who has never opened Honu.
+- Friends no longer see titles from libraries they can't open. Invisible hides favourites and ratings on your profile too.
+- Honu open on two devices counts as one person: your status stops flickering.
+- Someone removed from a jam needs a new invite.
+
+### Fixed
+- Pictures arrive faster, most of all away from home: about half the download. Who's watching keeps its pictures on the device.
+- Title logos, a CD's colour and a book's cover fade in instead of popping in, and Music and Books load in the shape of what's coming.
+- TV and desktop: back from a cast member's page keeps your place on the movie or show.
+- Honu Social: a damaged data file is kept aside instead of being written over, and a power cut can't empty it.
+- Honu Social: one bad invite or a playlist without an owner no longer hides everyone else's; someone removed from a jam can't look in; oversized or made-up requests are turned away. Needs the new Honu Social on your server.
+- A book that won't open has a Back button, and an empty Books library says what to do.
+- Phone: Home could stay blank after the connection dropped with a status pod open.
+- TV and desktop: jumping in a song is quick away from home too, lands where you clicked, and doesn't stop again just after. The song is fetched ahead while it plays.
+- TV and desktop: a song could show as playing but stay silent at 0:00.
+- Desktop: an album's list jumped back to the start when the mouse rested. Play turns to Pause at the click, not once the song has opened.
+
+## [0.6.1] - 2026-12-21
+
+### Added
+- Playlists on desktop and TV have their own Settings: name, who can see it, and cover picture.
+- The playing song's equaliser sits over its art in a playlist.
+- Honu switches to your server's other address, home or away, when one stops answering.
+
+### Changed
+- Long text scrolls one way in a smooth loop.
+- Side panels line up with their fields and buttons.
+- A playlist page keeps its cover's colour while its songs play.
+- Shorter, clearer jam text.
+
+### Fixed
+- Grey and black-and-white covers get a neutral colour instead of green.
+
+### Honu Social
+- Friends who can edit a playlist can change its cover. Update the plugin for this.
+
+## [0.6.0] - 2026-12-16
+
+### Added
+- New playlists with a name, a cover and a choice of who can see them.
+- Edit your own name and picture.
+- A pod on Home to rejoin, leave or end a watch party after closing the player.
+- Your top songs on artist pages.
+- Drag songs to reorder the queue (desktop).
+
+### Changed
+- New logo and app icon.
+- Album art controls fade away when the mouse rests.
+- At most five friends in the avatar row, with a count for the rest.
+- Faster Explore pages. Honu connects to whichever server address answers first.
+
+### Fixed
+- Names and pictures changed on the server show straight away.
+- Watch parties, remote focus and sleeping devices.
+
+### Honu Social
+- Playlist covers and new profile pictures need the updated plugin.
+
+## [0.5.0] - 2026-12-10
+
+### Added
+- Updates: Honu checks GitHub on launch, downloads a newer version in the background and shows "Update ready" with Restart on Home. Settings › About shows the version, the update state and what's new.
+- Install guide in the README, including adding Honu to Steam as a non-Steam game on a Steam Deck.
+- Tagged releases: pushing a `vX.Y.Z` tag builds the Linux AppImage, Windows installer, macOS DMG (Apple Silicon and Intel) and the Honu Social plugin, and publishes them as the latest GitHub release. The app's version comes from the tag.
+- Project repository and architecture notes.
+- M0 spike app (`app/`): controller focus grid, Quick Connect sign-in, Continue Watching and direct play through fvp (libmdk), with a frame-rate overlay; GitHub Actions builds it as a Linux AppImage.
+- DM Sans and DM Mono bundled (SIL Open Font Licence, `app/assets/fonts/`).
+- Design tokens from Figma in code (`app/lib/ui/tokens.dart`, `theme.dart`): colours for both themes, spacing, radii, text styles, shadows; a test guards the WCAG AA contrast fixes.
+- CI: lint, test and Linux AppImage build on every pull request and on `main`.
+- Onboarding: Welcome with servers found on the network, server address on the on-screen keyboard, "didn't answer" and "too old" screens, sign-in with password and Quick Connect side by side, wrong-password state, and Who's watching. Profiles in `~/.config/honu`; tokens in the OS secure store on Windows/macOS and a user-only file on Linux. The keyboard has Shift, a symbols page and Show/Hide for passwords. The TV layout scales from a 1920-wide canvas. Controller input is app-wide.
+- Music (M5 step 1): a Music tab with For you rows of albums as CD cases (the disc slides out on focus); album and playlist pages in the split layout; playback that continues while browsing; the album page becomes Now Playing with Album and Queue tabs and a player pod (progress ring, previous, next, time). Music pauses when a film starts.
+- Chapters and scrub previews (M3): a Chapters level in the pod menu (current chapter ticked; long lists scroll) jumps to a chapter; the scrub bar shows the server's trickplay thumbnail above the knob while focused, when the server has made them.
+- Subtitle style (M3): text subtitles are drawn by Honu from the server's text, in the profile's size, colour, background and position (Settings › Subtitles; size also in the pod's menu). ASS/SSA keep their own look; image subtitles are burned in by the server.
+- Player settings now grow out of the pod as in Figma 09b/09e (Settings › Subtitles / Audio / Quality, ticks on the current choice; B goes back a level). Long values in menu and sheet rows stay on one line and scroll while focused. The up-next ring runs down smoothly.
+- Player (M3 step 4): up next. At the credits (from the server's media segments, or 30 s before the end) the pod becomes the next episode's card with a 10 s countdown ring; Play now or Cancel; the next episode also starts when one ends.
+- Log file at ~/.cache/honu/honu.log (fresh each launch) for diagnosing playback on SteamOS.
+- Player (M3 step 3): Subtitles and Audio in the pod's settings, starting from the server's picks for your language settings; subtitle files beside the video load too; image subtitles (PGS, DVD) are burned in by the server when chosen.
+- Player (M3 step 2): asks the server how to play (PlaybackInfo with Honu's device profile) and plays the original file whenever possible, the server's HLS conversion otherwise; Quality in the pod's settings (Original, 20, 10, 4, 2 Mbps) switches mid-film and is remembered per server on this device.
+- Player (M3 step 1): the picture full screen with the title, a scrub bar (left/right jumps 10 s) and the video pod (play/pause, −10 s, +10 s, time, file info); controls fade while watching and any press brings them back. Playback is reported to Jellyfin (start, every 10 s, pause, seek, stop), so resume and watched state sync. Replaces the M0 test player.
+- Explore for Movies and TV: the library as an endless wall of covers; the left stick drifts, the D-pad jumps cover to cover, the centre cover lifts with its title and year; A opens, Y jumps somewhere random, B exits. Follows the library's sort and filters.
+- States: Home loads with placeholders in its shape; "Can't reach (server)" with Retry, Switch profile and an automatic retry every 10 s; "Nothing to watch yet" and empty Movies/TV libraries with a way back Home. The server problem screens share one message layout.
+- Settings (your avatar): Profile (Light, Dark or Match system per profile; audio and subtitle language on your Jellyfin account; switch profile; sign out), Device (hardware decoding) and About (version, server, licences).
+- Search tab: on-screen keyboard, results as Series and Films rows, "Nothing for …" when empty, and recent searches per profile.
+- Movies and TV tabs: a poster grid that loads as you scroll, with sort (title, date added, release date, rating, runtime), genre, decade, unwatched and favourite filters; series show season counts and new episodes. Bumpers switch tabs; Back returns to Home. Collections list their films; Play resumes or plays the next unwatched one.
+- Details for movies and series: art, facts, the file's picture and sound, Play/Resume and favourite in the pod; episodes by season, cast and More like this below. Opens from More info and posters. Title logos on the hero and details.
+- Controller: rows remember where you were and start at their first item; bumpers (or Page Up/Down) switch tabs, such as seasons in Episodes.
+- Home: rotating suggestions in a full-screen hero (Play, More info, browsable dots), then Continue watching, Next up and Recently added per library; the focused row moves to the top; nav tabs follow the server's libraries. Replaces the M0 test screens.
+- Core components (`app/lib/ui/`): shared controller focus, the Figma icon set, button, icon button, chip, segmented control, toggle, poster and wide tile, the pod (video), side sheet with sheet and settings rows, nav bar, avatars with status shapes, on-screen keyboard; focus scrolls into view; hold-to-repeat on the controller; a Components gallery in the app to check them on the TV (removed again with Home).

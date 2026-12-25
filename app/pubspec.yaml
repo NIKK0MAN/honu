@@ -1,0 +1,60 @@
+name: honu
+description: "Honu, a Jellyfin client for TV, desktop and phone."
+publish_to: none
+
+# Release builds set the real version from the tag (see release.yml).
+version: 0.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+
+  gamepads: ^0.1.15
+  fvp: ^0.40.0
+  video_player: ^2.14.1
+  flutter_svg: ^2.5.0
+  flutter_secure_storage: ^11.2.0
+  xml: ^7.0.1
+  html: ^0.15.7
+  pdfrx: ^3.1.0
+  wakelock_plus: ^1.8.2
+  file_selector: ^1.1.0
+  dbus: ^0.8.1
+  url_launcher: ^6.3.3
+  image_picker: ^1.2.4
+  crypto: ^3.0.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  # Makes the tests' EPUBs.
+  archive: ^4.7.1
+
+  flutter_lints: ^6.0.0
+  video_player_platform_interface: ^6.9.0
+  plugin_platform_interface: ^2.1.8
+
+flutter:
+  uses-material-design: true
+
+  # DM Sans (variable: weight + optical size) and DM Mono, SIL Open Font
+  # Licence, from github.com/google/fonts. Licences in assets/fonts/.
+  # Shown in Settings › About › Open-source licences.
+  assets:
+    - assets/fonts/OFL-DMSans.txt
+    - assets/fonts/OFL-DMMono.txt
+    - assets/licences/
+    - assets/logo.png
+  fonts:
+    - family: DM Sans
+      fonts:
+        - asset: assets/fonts/DMSans-Variable.ttf
+    - family: DM Mono
+      fonts:
+        - asset: assets/fonts/DMMono-Regular.ttf
+        - asset: assets/fonts/DMMono-Medium.ttf
+          weight: 500

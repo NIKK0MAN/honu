@@ -1,0 +1,122 @@
+# A real release, made on purpose by pushing a version tag:
+#
+#   git tag -a v0.5.0 -m "What's new, in plain words for friends"
+#   git push origin v0.5.0
+#
+# The tag's message becomes the release notes. This builds the Linux
+# AppImage, the Windows installer, the macOS DMG and the Honu Social plugin,
+# and adds them to a draft release. Signing it publishes it, on your own
+# computer: tools/release.sh sign v0.5.0
+#
+# A plain vX.Y.Z becomes GitHub's "latest release" (what friends download
+# and what the updater follows). A tag with a dash (v0.5.0-test.1) is
+# published as a pre-release, so it never becomes latest: use those to try
+# the workflow. The rolling "dev" pre-release (linux.yml) is not touched.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# Building may only read the repo; the jobs that write run no outside code
+# (see linux.yml).
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      # actions/checkout turns an annotated tag into a lightweight one; fetch
+      # it again so its message can be the notes.
+      - run: git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+      - name: Right commit, right number?
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]] || { echo "::error::$TAG isn't vX.Y.Z"; exit 1; }
+          grep -qE "'[0-9A-F]{500,}'" app/lib/core/update_key.dart || { echo "::error::There's no signing key yet: run tools/release.sh key"; exit 1; }
+          # A test tag may be anywhere.
+          [[ "$TAG" == *-* ]] && exit 0
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$TAG isn't on main"; exit 1; }
+          last="$(gh release view --json tagName --jq .tagName || true)"
+          newest="$(printf '%s\n' "$last" "$TAG" | sort -V | tail -1)"
+          [ "$TAG" != "$last" ] && [ "$newest" = "$TAG" ] || { echo "::error::$TAG isn't newer than $last: nobody would be offered it"; exit 1; }
+          grep -qF "## [${TAG#v}]" CHANGELOG.md || { echo "::error::CHANGELOG.md has nothing about ${TAG#v}"; exit 1; }
+      - name: Create the draft release
+        run: |
+          gh release create "$TAG" --draft --verify-tag --notes-from-tag \
+            --title "Honu ${TAG#v}"
+
+  linux:
+    needs: draft
+    permissions:
+      contents: write # for its publish job
+    uses: ./.github/workflows/linux.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+
+  windows:
+    needs: draft
+    permissions:
+      contents: write # for its publish job
+    uses: ./.github/workflows/windows.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+
+  macos:
+    needs: draft
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+      - name: Build (universal, Apple Silicon and Intel)
+        run: |
+          V="${TAG#v}"
+          flutter pub get
+          flutter build macos --release --build-name="${V%%-*}" --dart-define=HONU_VERSION="$V"
+      # Not signed with an Apple Developer ID yet: friends right-click › Open
+      # once (or System Settings › Privacy & Security › Open Anyway).
+      - name: Package DMG
+        run: |
+          mkdir dmg
+          cp -R build/macos/Build/Products/Release/Honu.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Honu -srcfolder dmg -format UDZO Honu.dmg
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macos-app
+          path: app/Honu.dmg
+          if-no-files-found: error
+          retention-days: 1
+
+  # Left as a draft: nobody gets it until it's signed.
+  finish:
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: macos-app
+          path: out
+      - name: Add the DMG
+        run: |
+          gh release upload "$TAG" out/Honu.dmg --clobber
+          echo "::notice::$TAG is built. To publish it: tools/release.sh sign $TAG"

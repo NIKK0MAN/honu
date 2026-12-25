@@ -1,0 +1,10 @@
+# The Honu app
+
+The Flutter app for Linux/SteamOS, Windows, macOS, iPhone and Android. The phone versions aren't released yet.
+
+- `lib/core/`: the Jellyfin client, playback, downloads, updates and sign-in
+- `lib/features/`: the TV and desktop screens
+- `lib/phone/`: the phone screens
+- `lib/ui/`: shared buttons, pods, colours and text
+
+Run it with `flutter run`, and the tests with `flutter test`. To install Honu, see the [main README](../README.md).

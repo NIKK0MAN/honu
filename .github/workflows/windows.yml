@@ -1,0 +1,95 @@
+# Builds the Windows app. Two ways in:
+# - By hand (Actions → Windows build → Run workflow, or
+#   `gh workflow run windows.yml --ref <branch>`), to check the Windows
+#   runner's own code (fullscreen, the media controls) still compiles.
+#   Nothing is published.
+# - From release.yml for a tagged version: also builds the installer
+#   (Inno Setup, app/windows/installer/honu.iss) and adds it to the release.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+
+# Building may only read the repo; the publish job alone may write (see
+# linux.yml).
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # flutter-action unpacks Flutter with unzip, which the Windows image
+      # no longer has (seen on v0.5.0, when the Flutter cache missed).
+      - name: unzip for flutter-action
+        working-directory: .
+        run: command -v unzip || choco install unzip --no-progress -y
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+      # The video library, the same version as on the Mac (fvp would take the
+      # newest nightly), under the name fvp looks for.
+      - name: Video library
+        run: |
+          mkdir -p "$RUNNER_TEMP/mdk" && cd "$RUNNER_TEMP/mdk"
+          curl -fsSL -o mdk-sdk-windows-x64.7z \
+            https://github.com/wang-bin/mdk-sdk/releases/download/v0.40.1/mdk-sdk-windows-x64-vs2026.7z
+          echo "$MDK_SHA256  mdk-sdk-windows-x64.7z" | sha256sum --check --strict
+          echo "HONU_MDK_DIR=$RUNNER_TEMP/mdk" >> "$GITHUB_ENV"
+          echo "FVP_DEPS_SHA256=$MDK_SHA256" >> "$GITHUB_ENV"
+        env:
+          MDK_SHA256: 15b37964a57c62edd4abd078c5866cd4ff35f70c0dd1ca1b0a3d463213df8338
+      - name: Build
+        run: |
+          flutter pub get
+          if [ -n "$RELEASE_TAG" ]; then
+            V="${RELEASE_TAG#v}"
+            # build-name takes numbers only (0.5.0 from 0.5.0-test.1).
+            flutter build windows --release --build-name="${V%%-*}" --dart-define=HONU_VERSION="$V"
+          else
+            flutter build windows --release
+          fi
+      - name: Package installer
+        if: env.RELEASE_TAG != ''
+        run: |
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$ISCC" ] || choco install innosetup --no-progress -y
+          "$ISCC" //DAppVersion="${RELEASE_TAG#v}" windows/installer/honu.iss
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: env.RELEASE_TAG != ''
+        with:
+          name: windows-app
+          path: app/windows/installer/Output/Honu-Windows-Setup.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-app
+          path: out
+      - run: gh release upload "$RELEASE_TAG" out/* --clobber

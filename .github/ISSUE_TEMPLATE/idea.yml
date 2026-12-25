@@ -1,0 +1,10 @@
+name: Idea
+description: Something you'd like Honu to do
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: What it's for helps more than how it should look. This page is public, so leave out server addresses and names.
+    validations:
+      required: true

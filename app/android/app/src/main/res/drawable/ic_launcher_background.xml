@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Behind the adaptive icon's turtle: the app icon's soft plastic, light to shade. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="270"
+        android:startColor="#5A5B59"
+        android:endColor="#373835" />
+</shape>

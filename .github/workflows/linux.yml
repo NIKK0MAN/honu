@@ -1,0 +1,225 @@
+# Lint, test and build the Linux AppImage (and the Honu Social plugin) on
+# every pull request and on main, and publish them to the "dev" pre-release
+# so the SteamOS box can download them. Flutter can't build Linux apps on a
+# Mac.
+name: Linux build
+
+on:
+  workflow_dispatch:
+  # release.yml calls this for a tagged version: the files go to that
+  # release instead of "dev".
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+  # Changes to the docs alone build nothing.
+  pull_request:
+    paths-ignore: ['docs/**', '**.md']
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+
+# A newer push to the same branch replaces a build still running: only the
+# newest one matters, and the old one's minutes are saved.
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+# Builds go to one rolling pre-release, "dev" (not Actions artifacts, whose
+# small storage filled up): each build replaces its files. It's a
+# pre-release, so GitHub's "latest release" (what the updater will use)
+# never points at it; real versions are released on purpose as vX.Y.Z.
+#
+# Building runs outside code (actions, build tools), so it may only read the
+# repo. The actions, the video library and the packing tools are fixed
+# versions checked by a hash; Flutter is a fixed version.
+# The publish job alone may write, and runs nothing from outside but GitHub's
+# own download action.
+permissions:
+  contents: read
+
+env:
+  COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+  BRANCH: ${{ github.head_ref || github.ref_name }}
+  # Set only for a tagged release (e.g. v0.5.0), else empty.
+  RELEASE_TAG: ${{ inputs.release_tag }}
+
+jobs:
+  # Honu Social, the Jellyfin plugin: tested, then built against the
+  # server's Jellyfin version. The DLL (on the dev pre-release) goes in the
+  # server's plugins folder.
+  plugin:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      # Only when the plugin changed (or this workflow, or on request): the
+      # dev pre-release keeps the last DLL otherwise.
+      - name: Plugin changed?
+        id: changed
+        working-directory: .
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$RELEASE_TAG" ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BASE" ] \
+            || ! git cat-file -e "$BASE^{commit}" 2>/dev/null \
+            || ! git diff --quiet "$BASE" "$COMMIT" -- plugin .github/workflows/linux.yml; then
+            echo build=true >> "$GITHUB_OUTPUT"
+          else
+            echo "The plugin hasn't changed: skipping it."
+            echo build=false >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        if: steps.changed.outputs.build == 'true'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test
+        if: steps.changed.outputs.build == 'true'
+        run: dotnet test Honu.Social.Tests
+      - name: Build
+        if: steps.changed.outputs.build == 'true'
+        # A release's plugin says its version in the server's dashboard
+        # (v0.7.0-test.1 is 0.7.0: it takes numbers only).
+        run: |
+          version="${RELEASE_TAG#v}"
+          version="${version%%-*}"
+          dotnet build Honu.Social -c Release -o out -p:Version="${version:-0.0.0}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.changed.outputs.build == 'true'
+        with:
+          name: linux-plugin
+          path: plugin/out/Honu.Social.dll
+          if-no-files-found: error
+          retention-days: 1
+
+  appimage:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse0 libsecret-1-dev patchelf file
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+
+      - name: Test
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build Linux bundle
+        env:
+          # The video library, the same version as on the Mac (fvp would take
+          # the newest nightly).
+          FVP_DEPS_URL: https://github.com/wang-bin/mdk-sdk/releases/download/v0.40.1
+          FVP_DEPS_SHA256: e53a38b6bcdce99cea852ecff25b0e4acc67539418a04b7c27868c24c130021d
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            V="${RELEASE_TAG#v}"
+            # build-name takes numbers only (0.5.0 from 0.5.0-test.1).
+            flutter build linux --release --build-name="${V%%-*}" --dart-define=HONU_VERSION="$V"
+          else
+            flutter build linux --release
+          fi
+
+      - name: Package AppImage
+        run: |
+          B=build/linux/x64/release/bundle
+          mkdir -p AppDir/usr/bin AppDir/usr/lib
+          cp -r $B/* AppDir/usr/bin/
+          # Flutter plugin libraries keep a search path pointing at this build machine, so
+          # they'd skip the bundled libraries (e.g. libsecret) and load the host's instead.
+          # Point them at their own folder and the AppImage's bundled usr/lib.
+          for f in AppDir/usr/bin/lib/*.so; do
+            if patchelf --print-rpath "$f" | grep -q '/home/runner'; then
+              patchelf --set-rpath '$ORIGIN:$ORIGIN/../../lib' "$f"
+            fi
+          done
+          # Rule: a library taken from the host must not depend on anything bundled here
+          # (the bundled Ubuntu GLib is older than SteamOS's). libsecret is bundled for that
+          # reason; it only talks to the host keyring over D-Bus.
+          # Left to the host on purpose:
+          # - libva: the host copy knows where SteamOS keeps its GPU drivers.
+          # - libpulse/libasound: they match the host's audio server (PipeWire on SteamOS).
+          # - libass: libmdk loads the system one for subtitles (fvp README); bundling Ubuntu's
+          #   older copy made libmdk call a missing function and crash.
+          printf '[Desktop Entry]\nType=Application\nName=Honu\nExec=honu\nIcon=honu\nCategories=AudioVideo;\n' > honu.desktop
+          cp linux/honu.png honu.png
+          # Only fvp/libmdk's own folder goes on the library path. Everything else resolves
+          # through RUNPATH, so host libraries (e.g. SteamOS's FFmpeg, which libmdk also loads)
+          # keep getting the host's own dependencies instead of the bundled Ubuntu copies.
+          # Exit code 75 is Honu asking to restart after an update has replaced the
+          # AppImage file: start the new one in this same process (Steam still
+          # sees the same game running).
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexport LD_LIBRARY_PATH="$HERE/usr/bin/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n"$HERE/usr/bin/honu" "$@"\ncode=$?\nif [ "$code" = 75 ] && [ -n "$APPIMAGE" ]; then exec "$APPIMAGE" "$@"; fi\nexit $code\n' > AppRun
+          chmod +x AppRun
+          # The packing tool, and the small launcher at the front of the AppImage
+          # (the tool would fetch the newest one by itself).
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          wget -q https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          sha256sum --check --strict <<'SUMS'
+          c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy-x86_64.AppImage
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64
+          SUMS
+          chmod +x linuxdeploy-x86_64.AppImage
+          LDAI_RUNTIME_FILE="$PWD/runtime-x86_64" APPIMAGE_EXTRACT_AND_RUN=1 ./linuxdeploy-x86_64.AppImage --appdir AppDir \
+            --executable AppDir/usr/bin/honu \
+            --exclude-library "libva*" --exclude-library "libpulse*" --exclude-library "libasound*" \
+            --exclude-library "libass*" \
+            --desktop-file honu.desktop --icon-file honu.png --custom-apprun AppRun \
+            --output appimage
+          ls -lh *.AppImage
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-app
+          path: app/Honu-*.AppImage
+          if-no-files-found: error
+          retention-days: 1
+
+  # The dev pre-release, or the tagged release. Only builds of this repo's own
+  # branches publish (not forks' PRs), one at a time.
+  publish:
+    needs: [plugin, appimage]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ inputs.release_tag || 'dev' }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: out
+      - run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            gh release upload "$RELEASE_TAG" out/* --clobber
+            exit 0
+          fi
+          gh release create dev --prerelease --target "$COMMIT" --title "Development build" \
+            --notes "Not for sharing: the latest test build." 2>/dev/null || true
+          gh release upload dev out/* --clobber
+          # The tag follows the build; the notes say which commit it is.
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/dev" -f sha="$COMMIT" -F force=true >/dev/null
+          gh release edit dev --prerelease --title "Development build" \
+            --notes "Not for sharing: the latest test build. Built from $BRANCH at $COMMIT."

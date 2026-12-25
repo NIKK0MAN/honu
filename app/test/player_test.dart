@@ -1,0 +1,844 @@
+// The player with a fake video engine and a fake Jellyfin server.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/core/playback/remote.dart';
+import 'package:honu/core/session/profiles.dart';
+import 'package:honu/core/session/settings.dart';
+import 'package:honu/features/onboarding/services.dart';
+import 'package:honu/features/player/player_page.dart';
+import 'package:honu/ui/focusable.dart';
+import 'package:honu/ui/layout.dart';
+import 'package:honu/ui/plastic.dart';
+import 'package:honu/ui/pod.dart';
+import 'package:honu/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+/// Plays nothing; reports a 60-minute 1080p file and tracks position.
+class _FakeVideo extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
+  var _events = StreamController<VideoEvent>();
+
+  /// Never gets as far as playing (a broken file, a dead server).
+  bool stuck = false;
+
+  /// Players made and not closed.
+  final open = <int>{};
+  var _made = 0;
+  Duration position = Duration.zero;
+  bool playing = false;
+
+  @override
+  Future<void> init() async {}
+  @override
+  Future<int?> create(DataSource dataSource) async {
+    uri = dataSource.uri;
+    _events = StreamController<VideoEvent>(); // each player its own events
+    position = Duration.zero;
+    open.add(++_made);
+    return _made;
+  }
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) =>
+      create(options.dataSource);
+
+  /// What the player was asked to open.
+  String? uri;
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) {
+    if (stuck) return _events.stream;
+    final events = _events;
+    scheduleMicrotask(
+      () => events.add(
+        VideoEvent(
+          eventType: VideoEventType.initialized,
+          duration: const Duration(minutes: 60),
+          size: const Size(1920, 1080),
+        ),
+      ),
+    );
+    return _events.stream;
+  }
+
+  @override
+  Future<void> play(int playerId) async => playing = true;
+  @override
+  Future<void> pause(int playerId) async => playing = false;
+  @override
+  Future<void> seekTo(int playerId, Duration to) async => position = to;
+  @override
+  Future<Duration> getPosition(int playerId) async => position;
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+  @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+  @override
+  Future<void> setVolume(int playerId, double volume) async {}
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  @override
+  Future<void> dispose(int playerId) async => open.remove(playerId);
+  @override
+  Widget buildView(int playerId) => const SizedBox();
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox();
+}
+
+final _reports = <String, Map>{};
+Map? _askedHow;
+final _played = <String>[];
+Map<String, String>? _askedQuery;
+
+/// Where the server says credits start (null: it doesn't know).
+Duration? _credits;
+
+Future<HttpServer> _fakeServer() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((req) async {
+    final body = await utf8.decoder.bind(req).join();
+    if (req.uri.path.startsWith('/Sessions/Playing')) {
+      _reports[req.uri.path] = jsonDecode(body) as Map;
+    }
+    if (req.uri.path == '/Shows/s1/Episodes') {
+      req.response.write(
+        jsonEncode({
+          'Items': [
+            {'Id': 'e24', 'Type': 'Episode', 'Name': 'The Lighthouse'},
+            {'Id': 'e25', 'Type': 'Episode', 'Name': 'Undertow'},
+          ],
+        }),
+      );
+    }
+    if (req.uri.path.endsWith('/Subtitles/3/0/Stream.vtt')) {
+      req.response.write(
+        'WEBVTT\n\n00:20:59.000 --> 00:21:30.000\n<i>Hello from the reef</i>\n',
+      );
+    }
+    if (req.uri.path == '/Items/c9') {
+      req.response.write(
+        jsonEncode({
+          'Id': 'c9',
+          'Type': 'Movie',
+          'Name': 'Chaptered',
+          'Chapters': [
+            {'StartPositionTicks': 0, 'Name': 'Act One'},
+            {'StartPositionTicks': 18000000000, 'Name': 'Act Two'},
+          ],
+        }),
+      );
+    }
+    if (req.uri.path == '/MediaSegments/i7') {
+      // An intro from 0:30 to 1:30 (Intro Skipper's mark).
+      req.response.write(
+        jsonEncode({
+          'Items': [
+            {'Type': 'Intro', 'StartTicks': 300000000, 'EndTicks': 900000000},
+          ],
+        }),
+      );
+    } else if (req.uri.path.startsWith('/MediaSegments')) {
+      req.response.write(
+        jsonEncode({
+          'Items': [
+            if (_credits case final at?)
+              {
+                'Type': 'Outro',
+                'StartTicks': at.inMicroseconds * 10,
+                'EndTicks': 36000000000,
+              },
+          ],
+        }),
+      );
+    }
+    _played.add(req.uri.path);
+    if (req.uri.path.endsWith('/PlaybackInfo')) {
+      final ask = _askedHow = jsonDecode(body) as Map;
+      _askedQuery = req.uri.queryParameters;
+      // Like Jellyfin: over the cap, no direct play, an HLS conversion.
+      final capped = (ask['MaxStreamingBitrate'] as int) < 50000000;
+      req.response.write(
+        jsonEncode({
+          'PlaySessionId': 'ps1',
+          'MediaSources': [
+            {
+              'Id': 'src1',
+              'SupportsDirectPlay': !capped,
+              if (capped) 'TranscodingUrl': '/videos/e24/master.m3u8?x=1',
+              'DefaultAudioStreamIndex': 2,
+              'DefaultSubtitleStreamIndex': 3,
+              'MediaStreams': [
+                {'Index': 0, 'Type': 'Video'},
+                {'Index': 1, 'Type': 'Audio', 'DisplayTitle': 'Japanese'},
+                {'Index': 2, 'Type': 'Audio', 'DisplayTitle': 'English'},
+                {
+                  'Index': 3,
+                  'Type': 'Subtitle',
+                  'DisplayTitle': 'English SRT',
+                  'IsTextSubtitleStream': true,
+                },
+                {
+                  'Index': 4,
+                  'Type': 'Subtitle',
+                  'DisplayTitle': 'English PGS',
+                  'IsTextSubtitleStream': false,
+                },
+              ],
+            },
+          ],
+        }),
+      );
+    }
+    await req.response.close();
+  });
+  return server;
+}
+
+void main() {
+  setUpAll(() => HttpOverrides.global = null);
+
+  testWidgets('Next episode keeps the phone sideways', (t) async {
+    phoneLayout = true;
+    addTearDown(() => phoneLayout = false);
+    t.view.physicalSize = const Size(844, 390);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final turns = <List<Object?>>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          turns.add(call.arguments as List<Object?>);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    VideoPlayerPlatform.instance = _FakeVideo();
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    MediaItem episode(String id) => MediaItem({'Id': id, 'Type': 'Episode'});
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        theme: honuTheme(),
+        home: PlayerPage(jellyfin: jf, item: episode('e24')),
+      ),
+    );
+    // As Next episode does: the next player replaces this one.
+    nav.currentState!.pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerPage(jellyfin: jf, item: episode('e24')),
+      ),
+    );
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(turns.last, isNot(contains('DeviceOrientation.portraitUp')));
+    // Leaving the last player: upright again.
+    await t.pumpWidget(const SizedBox());
+    expect(turns.last, ['DeviceOrientation.portraitUp']);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('a phone: taps hide and show the pod; buttons light only while '
+      'pressed', (t) async {
+    phoneLayout = touchInUse.value = true;
+    addTearDown(() => phoneLayout = touchInUse.value = false);
+    t.view.physicalSize = const Size(844, 390);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final video = _FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: PlayerPage(
+          jellyfin: jf,
+          item: MediaItem({'Id': 'e24', 'Type': 'Episode'}),
+        ),
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump();
+    }
+    bool shown() =>
+        t
+            .widget<AnimatedOpacity>(
+              find
+                  .ancestor(
+                    of: find.byType(HonuVideoPod),
+                    matching: find.byType(AnimatedOpacity),
+                  )
+                  .first,
+            )
+            .opacity ==
+        1;
+    int lit() => t
+        .widgetList<PlasticFace>(
+          find.descendant(
+            of: find.byType(HonuVideoPod),
+            matching: find.byType(PlasticFace),
+          ),
+        )
+        .where((f) => f.focused)
+        .length;
+    Future<void> tap(Offset at) async {
+      await t.tapAt(at);
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+    }
+
+    const picture = Offset(422, 150);
+    expect(shown(), isTrue);
+    expect(lit(), 0, reason: 'play has focus, but nothing is pressed');
+    await tap(picture);
+    expect(shown(), isFalse);
+    await tap(picture);
+    expect(shown(), isTrue);
+
+    // The pod's own plastic (its time) keeps it up.
+    await tap(t.getCenter(find.byKey(const ValueKey('time'))));
+    expect(shown(), isTrue);
+
+    // Lit under the finger, and not after.
+    final rewind = find.bySemanticsLabel('Rewind 10 seconds');
+    final finger = await t.startGesture(t.getCenter(rewind));
+    await t.pump(const Duration(milliseconds: 150));
+    expect(lit(), 1);
+    await finger.up();
+    await t.pump(const Duration(milliseconds: 150));
+    expect(lit(), 0);
+    expect(shown(), isTrue);
+
+    // A menu open: the first tap closes it, the pod stays.
+    await tap(t.getCenter(find.bySemanticsLabel('Settings')));
+    expect(find.text('Quality'), findsOneWidget);
+    await tap(const Offset(60, 200)); // beside it: it fills the middle
+    expect(find.text('Quality'), findsNothing);
+    expect(shown(), isTrue);
+
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('resumes, reports to the server, controls hide and wake', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final video = _FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final item = MediaItem({
+      'Id': 'e24',
+      'Type': 'Episode',
+      'Name': 'The Lighthouse',
+      'SeriesName': 'Low Tide',
+      'ParentIndexNumber': 2,
+      'IndexNumber': 4,
+      'UserData': {'PlaybackPositionTicks': 12600000000}, // 21 min
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: PlayerPage(jellyfin: jf, item: item),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump();
+      }
+    }
+
+    await settle();
+    expect(video.position, const Duration(minutes: 21), reason: 'resumed');
+    expect(video.uri, contains('/Videos/e24/stream?static=true'));
+    expect(_askedHow?['DeviceProfile'], isNotNull, reason: 'told the server');
+    // HDR (PL-11): HDR10 and HLG are the player's to tone-map; Dolby Vision
+    // alone (profile 5) is the server's to convert.
+    final ranges =
+        ((((_askedHow!['DeviceProfile'] as Map)['CodecProfiles'] as List).single
+                    as Map)['Conditions']
+                as List)
+            .single['Value']
+            .toString()
+            .split('|');
+    expect(ranges, containsAll(['SDR', 'HDR10', 'HLG', 'DOVIWithHDR10']));
+    expect(ranges, isNot(contains('DOVI')));
+    expect(video.playing, isTrue);
+    expect(find.text('Low Tide'), findsOneWidget);
+    expect(find.text('S2 · E4 THE LIGHTHOUSE'), findsOneWidget);
+    expect(_reports['/Sessions/Playing']?['ItemId'], 'e24');
+    expect(_reports['/Sessions/Playing']?['PlaySessionId'], 'ps1');
+    expect(_reports['/Sessions/Playing']?['PlayMethod'], 'DirectPlay');
+    // Text subtitles are drawn by Honu, in the profile's style.
+    await settle();
+    expect(find.text('Hello from the reef'), findsOneWidget);
+    expect(
+      _reports['/Sessions/Playing']?['PositionTicks'],
+      12600000000,
+      reason: 'started where it was left',
+    );
+
+    // Controls fade after a few quiet seconds; a press brings them back.
+    double opacity() =>
+        t.widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first).opacity;
+    expect(opacity(), 1);
+    await t.pump(const Duration(seconds: 5));
+    expect(opacity(), 0);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump();
+    expect(opacity(), 1);
+
+    // A (Enter) on the focused play/pause pauses and reports it.
+    await t.pump(const Duration(milliseconds: 300));
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle();
+    expect(video.playing, isFalse);
+    expect(_reports['/Sessions/Playing/Progress']?['IsPaused'], isTrue);
+
+    // Settings: the server's picks; an image subtitle asks the server again.
+    await t.tap(find.bySemanticsLabel('Settings'));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('ENGLISH SRT'), findsOneWidget, reason: 'default subs');
+
+    // Down walks the menu and stays in the pod (never the scrub bar).
+    String? focusedRow() {
+      final ctx = FocusManager.instance.primaryFocus?.context;
+      if (ctx == null) return null;
+      final texts = <String>[];
+      void visit(Element e) {
+        if (e.widget is Text) texts.add((e.widget as Text).data ?? '');
+        e.visitChildElements(visit);
+      }
+
+      ctx.visitChildElements(visit);
+      return texts.firstOrNull ??
+          ctx.findAncestorWidgetOfExactType<Semantics>()?.properties.label;
+    }
+
+    expect(focusedRow(), 'Subtitles');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(focusedRow(), 'Audio');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(focusedRow(), 'Subtitle style');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(focusedRow(), 'Quality');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<HonuVideoPod>(),
+      isNotNull,
+      reason: 'still in the pod, not the scrub bar',
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<HonuFocusable>()
+          ?.semanticLabel,
+      'Settings',
+      reason: 'down from the last row lands on settings, to close it',
+    );
+
+    // Into Quality and back: Quality is the row lit again.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(focusedRow(), 'Quality');
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(focusedRow(), 'Original', reason: 'the current quality');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(focusedRow(), 'Quality', reason: 'back to where we were');
+
+    // Subtitles opens on the subtitle in use.
+    for (var i = 0; i < 3; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    }
+    await t.pump(const Duration(milliseconds: 400));
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(focusedRow(), 'English SRT');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump(const Duration(milliseconds: 400));
+
+    // Closing with the settings button keeps it focused and lit.
+    for (var i = 0; i < 4; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    }
+    await t.pump(const Duration(milliseconds: 400));
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400)); // it shrinks away
+    expect(find.text('Quality'), findsNothing, reason: 'menu closed');
+    final settings = find.byWidgetPredicate(
+      (w) => w is HonuFocusable && w.semanticLabel == 'Settings',
+    );
+    final face = find
+        .descendant(of: settings, matching: find.byType(PlasticFace))
+        .first;
+    expect(t.widget<PlasticFace>(face).focused, isTrue, reason: 'focused');
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400)); // grown out
+    expect(find.text('ENGLISH'), findsOneWidget, reason: 'default audio');
+    await t.tap(find.text('Subtitles'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('English PGS'));
+    await settle();
+    expect(_askedHow?['SubtitleStreamIndex'], 4);
+    expect(_askedHow?['AudioStreamIndex'], 2, reason: 'audio kept');
+    // In the address as well: the server reads them from there.
+    expect(_askedQuery?['subtitleStreamIndex'], '4');
+    expect(_askedQuery?['audioStreamIndex'], '2');
+    expect(_askedQuery?['mediaSourceId'], 'e24', reason: 'needed for tracks');
+
+    // Leaving reports Stopped with the position.
+    await t.pumpWidget(const SizedBox());
+    await settle();
+    expect(_reports['/Sessions/Playing/Stopped']?['ItemId'], 'e24');
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('a quality cap plays the server conversion', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final video = _FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final server = (await t.runAsync(_fakeServer))!;
+    final base = 'http://127.0.0.1:${server.port}';
+    final jf = Jellyfin(base, deviceId: 'd', token: 't', userId: 'u');
+    final dir = Directory.systemTemp.createTempSync('honu');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final settings = HonuSettings(dir)..setMaxBitrate(base, 4000000);
+    await t.pumpWidget(
+      HonuServices(
+        store: ProfileStore(dir, _NoVault()),
+        settings: settings,
+        homeBuilder: (_) => const SizedBox(),
+        child: MaterialApp(
+          theme: honuTheme(),
+          home: PlayerPage(
+            jellyfin: jf,
+            item: MediaItem({'Id': 'e24', 'Type': 'Movie', 'Name': 'Reef'}),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump();
+    }
+    expect(_askedHow?['MaxStreamingBitrate'], 4000000);
+    expect(video.uri, '$base/videos/e24/master.m3u8?x=1');
+    expect(_reports['/Sessions/Playing']?['PlayMethod'], 'Transcode');
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  /// A film left at 21 minutes, opened with [video].
+  Future<(Jellyfin, HttpServer)> openLeft(
+    WidgetTester t,
+    _FakeVideo video,
+  ) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    VideoPlayerPlatform.instance = video;
+    _reports.clear();
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: PlayerPage(
+          jellyfin: jf,
+          item: MediaItem({
+            'Id': 'm1',
+            'Type': 'Movie',
+            'Name': 'Reef',
+            'UserData': {'PlaybackPositionTicks': 21 * 60 * 10000000},
+          }),
+        ),
+      ),
+    );
+    return (jf, server);
+  }
+
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump();
+    }
+  }
+
+  testWidgets('a film that never starts keeps its place', (t) async {
+    final video = _FakeVideo()..stuck = true;
+    final (jf, server) = await openLeft(t, video);
+    await settle(t);
+    expect(video.uri, isNotNull);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+    expect(_reports, isEmpty, reason: 'nothing started, nothing stopped');
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('changing tracks twice quickly: one player, same place', (
+    t,
+  ) async {
+    final video = _FakeVideo();
+    final (jf, server) = await openLeft(t, video);
+    await settle(t);
+    // A picture subtitle needs the server: the film opens again, twice.
+    void subtitle(int i) => filmCommands!((
+      type: 'GeneralCommand',
+      data: {
+        'Name': 'SetSubtitleStreamIndex',
+        'Arguments': {'Index': '$i'},
+      },
+    ));
+    subtitle(4);
+    await t.pump();
+    subtitle(3);
+    subtitle(4);
+    await settle(t);
+    expect(video.open, hasLength(1));
+    expect(video.position, const Duration(minutes: 21));
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+    expect(video.open, isEmpty);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  for (final (where, credits, at) in [
+    // No credits known: the card shows at 30 s left.
+    ('near the end', null, const Duration(minutes: 59, seconds: 40)),
+    (
+      'at the credits',
+      const Duration(minutes: 57),
+      const Duration(minutes: 57, seconds: 5),
+    ),
+  ]) {
+    testWidgets('$where: up next counts down, then plays the next', (t) async {
+      _credits = credits;
+      addTearDown(() => _credits = null);
+      t.view.physicalSize = const Size(1920, 1080);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final video = _FakeVideo();
+      VideoPlayerPlatform.instance = video;
+      final server = (await t.runAsync(_fakeServer))!;
+      final jf = Jellyfin(
+        'http://127.0.0.1:${server.port}',
+        deviceId: 'd',
+        token: 't',
+        userId: 'u',
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          theme: honuTheme(),
+          home: PlayerPage(
+            jellyfin: jf,
+            item: MediaItem({
+              'Id': 'e24',
+              'Type': 'Episode',
+              'Name': 'The Lighthouse',
+              'SeriesName': 'Low Tide',
+              'SeriesId': 's1',
+            }),
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 10; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await t.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await settle();
+      video.position = at;
+      await t.pump(const Duration(seconds: 1));
+      await settle();
+      expect(find.text('NEXT UP'), findsOneWidget);
+      expect(find.text('Undertow'), findsOneWidget);
+      _played.clear();
+      await t.pump(const Duration(seconds: 10));
+      await settle();
+      expect(
+        _played,
+        contains('/Items/e25/PlaybackInfo'),
+        reason: 'next plays',
+      );
+      await t.pumpWidget(const SizedBox());
+      jf.close();
+      await t.runAsync(server.close);
+    });
+  }
+
+  testWidgets('chapters: the pod menu jumps to one', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final video = _FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: PlayerPage(
+          jellyfin: jf,
+          item: MediaItem({'Id': 'c9', 'Type': 'Movie', 'Name': 'Chaptered'}),
+        ),
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await t.tap(find.bySemanticsLabel('Settings'));
+    // The menu grows out (one frame to start, one to finish).
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Chapters'), findsOneWidget);
+    await t.tap(find.text('Chapters'));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Act One'), findsOneWidget);
+    await t.tap(find.text('Act Two'));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(video.position, const Duration(minutes: 30));
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+    await t.runAsync(server.close);
+  });
+  testWidgets('an intro: Skip intro in the pod, focused; skipping hides it', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final video = _FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: PlayerPage(
+          jellyfin: jf,
+          item: MediaItem({'Id': 'i7', 'Type': 'Movie', 'Name': 'Opening'}),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await settle();
+    expect(find.text('Skip intro'), findsNothing, reason: 'before it');
+    video.position = const Duration(seconds: 40);
+    await t.pump(const Duration(seconds: 1));
+    await settle();
+    expect(
+      find.text('Skip intro'),
+      findsOneWidget,
+      reason: 'in place of the time',
+    );
+    expect(find.textContaining(' / '), findsNothing);
+    // It has focus: OK skips to the end of the intro, and the pod goes.
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle();
+    expect(video.position, const Duration(seconds: 90));
+    await t.pump(const Duration(seconds: 1));
+    await settle();
+    expect(find.text('Skip intro'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+    await t.runAsync(server.close);
+  });
+}
+
+class _NoVault implements TokenVault {
+  @override
+  Future<String?> read(String key) async => null;
+  @override
+  Future<void> write(String key, String token) async {}
+  @override
+  Future<void> delete(String key) async {}
+}

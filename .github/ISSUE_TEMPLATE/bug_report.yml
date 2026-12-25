@@ -1,0 +1,34 @@
+name: Bug report
+description: Something in Honu doesn't work
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Please leave out your server's address, your friends' names and Honu's log.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options: [Windows, macOS, Steam Deck or SteamOS, Other Linux]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Honu version
+      description: In Settings, under About.
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Jellyfin version
+      description: If you know it. Just the number.
