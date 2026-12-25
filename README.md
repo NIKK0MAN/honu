@@ -18,9 +18,9 @@ You need an account on a server running Jellyfin 12 or newer. Honu doesn't come 
 | ![A movie's page, with its picture on the left and the play button at the bottom right](docs/screenshots/movie-page.jpg) | ![An album playing, with its cover filling most of the page](docs/screenshots/music.jpg) |
 | --- | --- |
 
-<p align="center"><img src="docs/screenshots/books.jpg" alt="The Books page: a shelf of coloured spines"></p>
+<p align="center"><img src="docs/screenshots/books.jpg" alt="The Books page: a shelf of coloured spines, with The Picture of Dorian Gray turned to show its cover"></p>
 
-<p align="center"><sub><a href="docs/screenshots/README.md">More screenshots</a> · Films © <a href="https://studio.blender.org">Blender Foundation</a>, CC BY · Album cover: Hokusai, public domain · <a href="docs/third-party.md#screenshots">All credits</a></sub></p>
+<p align="center"><sub><a href="docs/screenshots/README.md">More screenshots</a> · Films © <a href="https://studio.blender.org">Blender Foundation</a>, CC BY · Album and book covers: public domain · <a href="docs/third-party.md#screenshots">All credits</a></sub></p>
 
 ## Features
 

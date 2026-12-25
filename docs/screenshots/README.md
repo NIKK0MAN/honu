@@ -20,7 +20,7 @@ The desktop layout on a Mac. The library is a test one, filled with open movies 
 
 ## Books
 
-![The Books page: a shelf of coloured spines](books.jpg)
+![The Books page: a shelf of coloured spines, with The Picture of Dorian Gray turned to show its cover](books.jpg)
 
 ## Who's watching?
 
