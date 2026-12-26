@@ -303,16 +303,7 @@ class _HomePageState extends State<HomePage> {
   Future<List<(String, List<MediaItem>, bool)>> _latest(
     List<Library> libraries,
   ) async {
-    final shown = [
-      for (final l in libraries)
-        if (const [
-          'movies',
-          'tvshows',
-          'music',
-          'books',
-        ].contains(l.collectionType))
-          l,
-    ];
+    final shown = shownLibraries(libraries);
     final items = await Future.wait([
       for (final l in shown)
         l.collectionType == 'music'

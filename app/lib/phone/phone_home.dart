@@ -171,16 +171,7 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   Future<List<_Row>?> _latest() async {
     try {
       final libraries = await _jf.libraries();
-      final shown = [
-        for (final l in libraries)
-          if (const [
-            'movies',
-            'tvshows',
-            'music',
-            'books',
-          ].contains(l.collectionType))
-            l,
-      ];
+      final shown = shownLibraries(libraries);
       final items = await Future.wait([
         for (final l in shown)
           l.collectionType == 'music'

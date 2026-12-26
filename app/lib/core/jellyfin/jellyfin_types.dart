@@ -782,6 +782,13 @@ typedef MusicQuery = ({
 /// A library on the server (Movies, Shows, ...).
 typedef Library = ({String id, String name, String? collectionType});
 
+/// The libraries Honu shows, in the tabs' order. The server's own order is
+/// each account's (by name when never set), so Home differed between them.
+List<Library> shownLibraries(List<Library> all) => [
+  for (final type in const ['movies', 'tvshows', 'music', 'books'])
+    ...all.where((l) => l.collectionType == type),
+];
+
 Duration _ticksToDuration(Object? t) =>
     Duration(microseconds: ((t as num?) ?? 0) ~/ 10);
 

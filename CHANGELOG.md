@@ -4,6 +4,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+- Home's Recently added rows follow the tabs' order for everyone: Movies, TV, Music, Books. They used each account's order on the server.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

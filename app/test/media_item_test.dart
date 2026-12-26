@@ -128,4 +128,21 @@ void main() {
       isNot(contains('Webp')),
     );
   });
+
+  test('libraries follow the tabs, whatever order the server sends', () {
+    Library lib(String name, String? type) =>
+        (id: name, name: name, collectionType: type);
+    final shown = shownLibraries([
+      lib('Books', 'books'),
+      lib('Collections', 'boxsets'),
+      lib('Kids', 'movies'),
+      lib('Movies', 'movies'),
+      lib('Music', 'music'),
+      lib('Shows', 'tvshows'),
+    ]);
+    expect(
+      [for (final l in shown) l.name],
+      ['Kids', 'Movies', 'Shows', 'Music', 'Books'],
+    );
+  });
 }
