@@ -18,6 +18,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Finding servers and nearby jams works on a Mac with a VPN on.
 - Mac: Settings (⌘,) and Help are in the menu bar, and entries that did nothing (Find, Spelling and others) are gone.
 - A film or trailer closes by itself at the end while its controls show.
+- iPhone: past an hour, a film's time stays on one line, and the Dynamic Island no longer covers the end of the seek bar.
+- Subtitles made from TV captions show without the ">>" before a new speaker.
 - iPhone: a film whose server goes away waits and carries on when it's back, instead of ending there.
 - Mac: Honu plays with only the video files it comes with. If Homebrew's FFmpeg was installed, it loaded that too.
 

@@ -17,6 +17,8 @@ final class MpvPlayer {
   private let url: String
   private let headers: [String: String]
   private var closed = false  // main thread
+  private var away = false  // main thread
+  private var observers: [NSObjectProtocol] = []
 
   // On [work]:
   private var loaded = false
@@ -29,6 +31,8 @@ final class MpvPlayer {
   private var wantedSubtitle: String?
   private var bufferedSent = -1.0
   private var triedCopy = false
+  private var renewed = Date.distantPast
+  private var renewals = 0
   private var lost = false  // the server went away mid-film
   private var gone = false
   private var ends = 0  // times it ended too soon, there, with the server up
@@ -95,6 +99,21 @@ final class MpvPlayer {
         let player = Unmanaged<MpvPlayer>.fromOpaque(context!).takeUnretainedValue()
         player.work.async { player.readEvents() }
       }, Unmanaged.passRetained(self).toOpaque())  // released in close()
+    let center = NotificationCenter.default
+    observers = [
+      center.addObserver(
+        forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+      ) { [weak self] _ in self?.away = true },
+      center.addObserver(
+        forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        guard let self = self, self.away else { return }
+        self.away = false
+        self.work.async {
+          if self.text("hwdec-current") ?? "no" != "no" { self.renewDecoder() }
+        }
+      },
+    ]
   }
 
   /// Opens the film (its events have somewhere to go by now).
@@ -203,6 +222,7 @@ final class MpvPlayer {
     guard !closed else { return }
     closed = true
     onEvent = nil
+    observers.forEach { NotificationCenter.default.removeObserver($0) }
     registry.unregisterTexture(textureId)
     mpv_set_wakeup_callback(mpv, nil, nil)
     // The picture goes first, then mpv itself, which can take a moment.
@@ -253,6 +273,8 @@ final class MpvPlayer {
         let message = event.data.assumingMemoryBound(to: mpv_event_log_message.self).pointee
         let words = String(cString: message.text).trimmingCharacters(in: .whitespacesAndNewlines)
         let line = "\(String(cString: message.prefix)): \(words)"
+        // (It can end without the app leaving the screen, too.)
+        if line.contains("(invalid session") { renewDecoder() }
         if said.insert(line).inserted { tell("log", ["text": line]) }
         // Chinese and Japanese: iOS offers PingFang, which mpv can't read, and
         // looking again with every picture holds the film up. Hiragino has the
@@ -354,6 +376,23 @@ final class MpvPlayer {
         mpv_set_property_string(mpv, "hwdec", "videotoolbox-copy")
       }
     #endif
+  }
+
+  /// iOS ends Apple's decoder when the phone locks or another app is up. mpv
+  /// would go on in software without the pictures before it: a gray film until
+  /// the next whole one. A new decoder starts from the whole one before.
+  private func renewDecoder() {
+    guard ready, !gone, !lost, text("eof-reached") != "yes",
+      let decoder = text("hwdec"), decoder != "no",
+      // A decoder that keeps failing: software, in the end.
+      Date().timeIntervalSince(renewed) > 1, renewals < 20,
+      let at = target ?? number("time-pos")
+    else { return }
+    renewed = Date()
+    renewals += 1
+    mpv_set_property_string(mpv, "hwdec", "no")
+    mpv_set_property_string(mpv, "hwdec", decoder)
+    MpvPlayer.run(mpv, ["seek", "\(at)", "absolute+exact"])
   }
 
   private func fileAdded(_ error: CInt) {

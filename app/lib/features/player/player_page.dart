@@ -4,6 +4,7 @@
 // settings) at the bottom. Any press brings the controls back; B leaves.
 // Playback is reported to Jellyfin so resume and watched state sync.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1238,8 +1239,14 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     );
   }
 
-  // Closer to the screen's edges on a phone, which has less room.
-  double get _side => phoneLayout ? 64 : backLeft;
+  // Closer to the screen's edges on a phone, which has less room, but clear
+  // of the Dynamic Island: it hid the scrub bar's dot.
+  double get _side {
+    if (!phoneLayout) return backLeft;
+    final p = MediaQuery.paddingOf(context);
+    return math.max(64, math.max(p.left, p.right) + 20);
+  }
+
   double get _top => phoneLayout ? 36 : 60;
   double get _low => phoneLayout ? 36 : 50; // under the pod
 

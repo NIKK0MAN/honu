@@ -126,10 +126,16 @@ class HonuVideoPod extends StatelessWidget {
                       onPressed: s.onSkip,
                     ),
                   ),
-                  null => Text(
-                    '${formatTime(position)} / ${formatTime(duration)}',
+                  // One line: past an hour it only just fits a phone's pod.
+                  null => FittedBox(
                     key: const ValueKey('time'),
-                    style: HonuText.labelStyle.copyWith(color: c.textOnPlastic),
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${formatTime(position)} / ${formatTime(duration)}',
+                      style: HonuText.labelStyle.copyWith(
+                        color: c.textOnPlastic,
+                      ),
+                    ),
                   ),
                 },
               ),

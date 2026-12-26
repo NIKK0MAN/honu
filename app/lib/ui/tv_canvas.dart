@@ -45,6 +45,8 @@ class TvCanvas extends StatelessWidget {
             child: MediaQuery(
               data: media.copyWith(
                 size: canvas,
+                padding: media.padding / scale,
+                viewPadding: media.viewPadding / scale,
                 // A phone's larger text, as far as a pod has room for.
                 textScaler: phoneLayout
                     ? media.textScaler.clamp(maxScaleFactor: 1.3)

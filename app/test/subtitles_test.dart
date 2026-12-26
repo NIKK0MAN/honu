@@ -31,4 +31,19 @@ Hour cue''');
       isFalse,
     );
   });
+
+  test('a caption\'s speaker arrows go, or become dashes for two', () {
+    final cues = parseCues('''1
+00:00:01,000 --> 00:00:02,000
+&gt;&gt; Ada: IS IT SERIOUS?
+
+2
+00:00:03,000 --> 00:00:04,000
+>> NO.
+>> YES >> NO.''');
+    expect(cues.map((c) => c.text), [
+      'Ada: IS IT SERIOUS?',
+      '- NO.\n- YES >> NO.',
+    ]);
+  });
 }

@@ -33,7 +33,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
-/// Opens anything as an hour long; plays nothing.
+/// Opens anything as nearly three hours long, over an hour in; plays nothing.
 class _Video extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   @override
   Future<void> init() async {}
@@ -43,7 +43,7 @@ class _Video extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   Stream<VideoEvent> videoEventsFor(int id) => Stream.value(
     VideoEvent(
       eventType: VideoEventType.initialized,
-      duration: const Duration(minutes: 60),
+      duration: const Duration(hours: 2, minutes: 52, seconds: 35),
       size: const Size(1920, 1080),
     ),
   );
@@ -54,7 +54,8 @@ class _Video extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   @override
   Future<void> seekTo(int id, Duration to) async {}
   @override
-  Future<Duration> getPosition(int id) async => Duration.zero;
+  Future<Duration> getPosition(int id) async =>
+      const Duration(hours: 1, minutes: 16, seconds: 23);
   @override
   Future<void> setLooping(int id, bool l) async {}
   @override
@@ -237,14 +238,19 @@ void main() {
   final film = MediaItem(_item('m0'));
   const se = Size(375, 667), bar = EdgeInsets.only(top: 20);
 
-  for (final (name, size) in [
-    ('iPhone SE', const Size(667, 375)),
-    ('iPhone 17', const Size(874, 402)),
+  for (final (name, size, island) in [
+    ('iPhone SE', const Size(667, 375), 0.0),
+    ('iPhone 17', const Size(874, 402), 62.0),
   ]) {
     testWidgets('$name: the video player fits, its buttons 44 points', (
       t,
     ) async {
-      await open(t, size, () => PlayerPage(jellyfin: jf, item: film));
+      await open(
+        t,
+        size,
+        () => PlayerPage(jellyfin: jf, item: film),
+        padding: EdgeInsets.symmetric(horizontal: island),
+      );
       final screen = Offset.zero & size;
       void inside(Finder f) {
         final r = t.getRect(f);
@@ -265,6 +271,12 @@ void main() {
       }
       inside(find.byType(HonuVideoPod));
       inside(find.byType(ScrubBar));
+      // Its dot, half of it past the end, is clear of the Dynamic Island.
+      final bar = t.getRect(find.byType(ScrubBar));
+      expect(bar.left, greaterThan(island + 13));
+      expect(bar.right, lessThan(size.width - island - 13));
+      final time = t.getSize(find.text('1:16:23 / 2:52:35'));
+      expect(time.height, lessThan(30), reason: 'one line');
       inside(find.bySemanticsLabel('Back'));
       expect(
         t.getRect(find.bySemanticsLabel('Back')).height,
