@@ -27,4 +27,6 @@ The films in the screenshots are open movies, © Blender Foundation, [studio.ble
 
 The album cover is *The Great Wave off Kanagawa* by Hokusai, which is in the public domain.
 
+The cover of *Alice's Adventures in Wonderland* is from [Standard Ebooks](https://standardebooks.org/ebooks/lewis-carroll/alices-adventures-in-wonderland/john-tenniel), dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The painting is *Amanita* by Ivan Shishkin.
+
 The films' makers don't endorse Honu.
