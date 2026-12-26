@@ -59,10 +59,18 @@ class PhoneTabsPill extends StatelessWidget {
       child: fill
           ? Padding(
               padding: EdgeInsets.symmetric(horizontal: margin),
-              child: _SlidingTabs(
-                tabs: tabs,
-                chosen: chosen,
-                onChoose: onChoose,
+              // As wide as the page on a phone, not on an iPad.
+              child: Align(
+                alignment: Alignment.centerLeft,
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: _SlidingTabs(
+                    tabs: tabs,
+                    chosen: chosen,
+                    onChoose: onChoose,
+                  ),
+                ),
               ),
             )
           : SingleChildScrollView(

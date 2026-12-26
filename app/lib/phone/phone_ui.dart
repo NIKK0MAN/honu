@@ -10,6 +10,7 @@ import 'package:flutter/semantics.dart';
 
 import '../core/downloads.dart' show Download;
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/layout_mode.dart' show isTablet;
 import '../core/playback/music.dart';
 import '../features/music/album_page.dart' show MusicEqualiser;
 import '../ui/blurhash.dart';
@@ -270,46 +271,49 @@ class _PhoneLongTextState extends State<PhoneLongText> {
       HonuPhoneText.body.copyWith(height: 1.45, color: c.textSecondary),
     );
     final scaler = MediaQuery.textScalerOf(context);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final long = _long(box.maxWidth, scaler, style);
-        return Semantics(
-          label: widget.text,
-          excludeSemantics: true,
-          child: !long
-              ? Text(widget.text, style: style)
-              : GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _toggle,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        widget.text,
-                        style: style,
-                        maxLines: _open ? null : PhoneLongText.lines - 1,
-                        overflow: _open ? null : TextOverflow.ellipsis,
-                      ),
-                      if (!_open)
-                        // A tap just under the word counts too.
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            'More',
-                            style: style.copyWith(
-                              color: c.focusFill,
-                              fontWeight: FontWeight.w500,
-                              decoration: TextDecoration.underline,
-                              decorationColor: c.focusFill,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: phoneReadingWidth),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final long = _long(box.maxWidth, scaler, style);
+          return Semantics(
+            label: widget.text,
+            excludeSemantics: true,
+            child: !long
+                ? Text(widget.text, style: style)
+                : GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _toggle,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          widget.text,
+                          style: style,
+                          maxLines: _open ? null : PhoneLongText.lines - 1,
+                          overflow: _open ? null : TextOverflow.ellipsis,
+                        ),
+                        if (!_open)
+                          // A tap just under the word counts too.
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              'More',
+                              style: style.copyWith(
+                                color: c.focusFill,
+                                fontWeight: FontWeight.w500,
+                                decoration: TextDecoration.underline,
+                                decorationColor: c.focusFill,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -459,9 +463,48 @@ double phoneFloor(BuildContext context) {
   return bottom > 0 ? bottom : 16;
 }
 
-/// A pod's height, 24 in from both sides of the screen.
+/// An iPad, or a window on one with room for more than a phone's page. A
+/// narrow window beside another app is laid out as a phone.
+bool phoneWide(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  // (A phone turned sideways is as wide, but only the video player is.)
+  return size.width >= 600 && (size.height >= 500 || isTablet);
+}
+
+/// The pods', mini player's and tab bar's width: [phoneGap] in from both
+/// sides, and on an iPad no bigger than on the largest phone.
+double phonePodWidth(BuildContext context) {
+  final width = MediaQuery.sizeOf(context).width - 2 * phoneGap;
+  return phoneWide(context) ? math.min(width, 432) : width;
+}
+
+/// How far in from both sides that puts them.
+double phonePodSide(BuildContext context) =>
+    (MediaQuery.sizeOf(context).width - phonePodWidth(context)) / 2;
+
 double phonePodHeight(BuildContext context) =>
-    (MediaQuery.sizeOf(context).width - 48) * 150 / 660;
+    phonePodWidth(context) * 150 / 660;
+
+/// A page's top art (Home's hero, a film's), under the clock.
+double phoneArtHeight(BuildContext context) {
+  if (!phoneWide(context)) return 420;
+  final size = MediaQuery.sizeOf(context);
+  return math.min(size.width * 0.75, size.height * 0.52);
+}
+
+/// Posters, covers and cards in a row, [usual] wide or tall on a phone:
+/// bigger on an iPad.
+double phoneTile(BuildContext context, double usual) =>
+    phoneWide(context) ? usual * 1.35 : usual;
+
+/// The widest a paragraph runs on an iPad.
+const phoneReadingWidth = 640.0;
+
+/// How far in rows of settings (a name, its value far right) start on an
+/// iPad, on top of a page's margins: they'd be too far apart to read across.
+double phoneRowsSide(BuildContext context) => phoneWide(context)
+    ? math.max(0, (MediaQuery.sizeOf(context).width - 680) / 2)
+    : 0;
 
 /// Room under a page's last item so it stops [phoneGap] above the page's
 /// pod (an album, a film); [pod] false: above the home bar.
@@ -486,12 +529,12 @@ class PhoneShellRoom extends StatelessWidget {
     builder: (context, mini, _) => SizedBox(
       height:
           phoneFloor(context) +
-          phonePodPill(MediaQuery.sizeOf(context).width - 48) +
+          phonePodPill(phonePodWidth(context)) +
           (mini
               // The mini player beside the folded tab bar (a page scrolled
               // to its end has folded it), centred on it.
               ? (phonePodHeight(context) -
-                        phonePodPill(MediaQuery.sizeOf(context).width - 48)) /
+                        phonePodPill(phonePodWidth(context))) /
                     2
               : 0) +
           phoneGap,
@@ -548,8 +591,13 @@ double textRoom(BuildContext context, double usual) =>
     usual * _textScale(context);
 
 /// Posters and covers across a page: three, or two once the text is so
-/// large that a word wouldn't fit under one.
-int phoneAcross(BuildContext context) => _textScale(context) > 1.5 ? 2 : 3;
+/// large that a word wouldn't fit under one. As many as fit on an iPad.
+int phoneAcross(BuildContext context) {
+  final large = _textScale(context) > 1.5;
+  if (!phoneWide(context)) return large ? 2 : 3;
+  return (MediaQuery.sizeOf(context).width - 2 * phoneGap) ~/
+      (large ? 230 : 150);
+}
 
 /// Text in plastic of a fixed height (page tops, tabs, pods) grows with the
 /// phone's text size only as far as fits: 1.3 times.

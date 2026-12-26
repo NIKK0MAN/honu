@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Report or block someone, from their page or their review (needs the new Honu Social). Reports show in the Jellyfin dashboard's Alerts. Unblock in Settings, under Profile.
 - Honu Social refuses reviews with slurs or calls to self-harm, and whoever runs the server can delete any review.
 - Settings, under About: the privacy policy, and help and contact.
+- iPad: the phone app, laid out for a bigger screen, held either way or in a window beside other apps. More films across, bigger covers, and pods that stay a phone's size.
 - App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
 
 ### Changed

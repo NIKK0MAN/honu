@@ -11,6 +11,7 @@ import '../ui/nav.dart' show ProfileTone;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_details.dart';
+import 'phone_album.dart' show PhoneCoverHead;
 import 'phone_downloads.dart' show PhoneOffline;
 import 'phone_menu.dart';
 import 'phone_ui.dart';
@@ -86,60 +87,51 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
     final count = _titles == null
         ? null
         : '${titles.length} title${titles.length == 1 ? '' : 's'}';
+    final picture = p.imageTag == null
+        ? ProfileTone(name: p.name)
+        : HonuImage(
+            url: _jf.personImageUrl(p.id, p.imageTag!, maxWidth: 1200),
+            headers: _jf.headers,
+            width: 1200,
+            alignment: const Alignment(0, -0.6),
+          );
+    final about = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
+      children: [
+        Text(p.name, style: HonuPhoneText.title.copyWith(color: c.textPrimary)),
+        Text(
+          HonuText.label(
+            [personRoles(p.id, _titles, widget.job), ?count].join(' · '),
+          ),
+          style: HonuPhoneText.meta.copyWith(color: c.textSecondary),
+        ),
+        if (_bio case final bio? when bio.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          PhoneLongText(bio),
+        ],
+      ],
+    );
     return Scaffold(
       body: Stack(
         children: [
           CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
-                // As tall as a film's art, the face kept in view.
-                child: SizedBox(
-                  height: 420 + top,
-                  child: p.imageTag == null
-                      ? ProfileTone(name: p.name)
-                      : HonuImage(
-                          url: _jf.personImageUrl(
-                            p.id,
-                            p.imageTag!,
-                            maxWidth: 1200,
+                // An iPad: beside the name, not a wide strip of a face.
+                child: phoneWide(context)
+                    ? PhoneCoverHead(cover: picture, about: about)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // As tall as a film's art, the face kept in view.
+                          SizedBox(height: 420 + top, child: picture),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                            child: about,
                           ),
-                          headers: _jf.headers,
-                          width: 1200,
-                          alignment: const Alignment(0, -0.6),
-                        ),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      Text(
-                        p.name,
-                        style: HonuPhoneText.title.copyWith(
-                          color: c.textPrimary,
-                        ),
+                        ],
                       ),
-                      Text(
-                        HonuText.label(
-                          [
-                            personRoles(p.id, _titles, widget.job),
-                            ?count,
-                          ].join(' · '),
-                        ),
-                        style: HonuPhoneText.meta.copyWith(
-                          color: c.textSecondary,
-                        ),
-                      ),
-                      if (_bio case final bio? when bio.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        PhoneLongText(bio),
-                      ],
-                    ],
-                  ),
-                ),
               ),
               if (_failed)
                 SliverToBoxAdapter(

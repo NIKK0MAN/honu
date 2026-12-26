@@ -34,7 +34,12 @@ import '../../ui/icons.dart';
 import '../../phone/phone_sort_sheet.dart'
     show PhoneMenuRow, PhoneMenuSection, PhoneRadio, phoneSwitch;
 import '../../phone/phone_ui.dart'
-    show PhoneBack, PhoneClockShade, PhoneHeading, phoneBottomRoom;
+    show
+        PhoneBack,
+        PhoneClockShade,
+        PhoneHeading,
+        phoneBottomRoom,
+        phoneRowsSide;
 
 enum _Section {
   profile('Profile'),
@@ -239,7 +244,11 @@ class _SettingsPageState extends State<SettingsPage> {
   /// The sections with something to set on this device.
   List<_Section> get _sections => [
     for (final s in _Section.values)
-      if (s != _Section.storage || ImageStore.used || Platform.isIOS) s,
+      if ((s != _Section.storage || ImageStore.used || Platform.isIOS) &&
+          // Only the Home artwork on a phone, and an iPad's is always a
+          // backdrop (a poster is too tall).
+          (s != _Section.appearance || !phoneLayout || !isTablet))
+        s,
   ];
 
   /// Opens a list of choices as a level in the panel; picking one sets it
@@ -573,8 +582,11 @@ class _SettingsPageState extends State<SettingsPage> {
               child: level == null
                   ? ListView(
                       key: const PageStorageKey('settings'),
-                      padding: EdgeInsets.only(
-                        bottom: phoneBottomRoom(context, pod: false),
+                      padding: EdgeInsets.fromLTRB(
+                        phoneRowsSide(context),
+                        0,
+                        phoneRowsSide(context),
+                        phoneBottomRoom(context, pod: false),
                       ),
                       children: [
                         heading(_jf.userName ?? 'Honu', 'Settings'),
@@ -599,8 +611,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     )
                   : ListView(
                       key: ValueKey(level.title),
-                      padding: EdgeInsets.only(
-                        bottom: phoneBottomRoom(context, pod: false),
+                      padding: EdgeInsets.fromLTRB(
+                        phoneRowsSide(context),
+                        0,
+                        phoneRowsSide(context),
+                        phoneBottomRoom(context, pod: false),
                       ),
                       children: [
                         heading('Settings', level.title),

@@ -103,10 +103,21 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   late final HonuSettings _settings = HonuServices.of(context).settings;
 
   /// Settings › Home artwork: whole posters (no logos) or backdrops.
-  late bool _posterHero = _settings.homeArt == HomeArt.poster;
+  late bool _posters = _settings.homeArt == HomeArt.poster;
+
+  /// An iPad is wider than a poster is tall enough for: always backdrops.
+  bool _wide = false;
+  bool get _posterHero => _posters && !_wide;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _wide = phoneWide(context);
+  }
+
   void _heroChanged() {
     final poster = _settings.homeArt == HomeArt.poster;
-    if (poster != _posterHero) setState(() => _posterHero = poster);
+    if (poster != _posters) setState(() => _posters = poster);
   }
 
   Future<void> _load() async {
@@ -279,15 +290,17 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
                 ),
                 SizedBox(
                   height: row.wide
-                      ? 132 + textRoom(context, 28)
+                      ? phoneTile(context, 124) + 8 + textRoom(context, 28)
                       : row.section == 'music'
                       ? PhoneHomePoster.albumHeight(context)
                       : row.section == 'books'
                       ? PhoneHomePoster.bookHeight(context)
                       : row.title == _friendsTitle
                       // Who watched, under the title.
-                      ? 173 + textRoom(context, 65 + phoneTitleLine)
-                      : 173 + textRoom(context, 37),
+                      ? phoneTile(context, 165) +
+                            8 +
+                            textRoom(context, 65 + phoneTitleLine)
+                      : phoneTile(context, 165) + 8 + textRoom(context, 37),
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -420,7 +433,7 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
           ? MediaQuery.sizeOf(context).width /
                     _hero.map(_posterRatio).reduce(min) +
                 18 // the dots, under the poster
-          : 420 + top,
+          : phoneArtHeight(context) + top,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -577,12 +590,12 @@ class _WideCard extends StatelessWidget {
         ? 'S${item.parentIndexNumber ?? '?'} · E${item.indexNumber ?? '?'}'
         : null;
     return SizedBox(
-      width: 220,
+      width: phoneTile(context, 220),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            height: 124,
+            height: phoneTile(context, 124),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -590,7 +603,7 @@ class _WideCard extends StatelessWidget {
                   jellyfin: jellyfin,
                   item: item,
                   image: item.wideImage,
-                  width: 220,
+                  width: phoneTile(context, 220),
                 ),
                 if (progress != null)
                   Align(
@@ -655,24 +668,25 @@ class PhoneHomePoster extends StatelessWidget {
 
   /// Its cover, two lines of title and the artist.
   static double albumHeight(BuildContext context) =>
-      120 + textRoom(context, 54);
+      phoneTile(context, 112) + 8 + textRoom(context, 54);
 
   /// Its cover, two lines of title and the author.
-  static double bookHeight(BuildContext context) => 173 + textRoom(context, 54);
+  static double bookHeight(BuildContext context) =>
+      phoneTile(context, 165) + 8 + textRoom(context, 54);
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: square ? 112 : 110,
+    width: phoneTile(context, square ? 112 : 110),
     child: Column(
       children: [
         SizedBox(
-          width: square ? 112 : 110,
-          height: square ? 112 : 165,
+          width: phoneTile(context, square ? 112 : 110),
+          height: phoneTile(context, square ? 112 : 165),
           child: PhoneArt(
             jellyfin: jellyfin,
             item: item,
             image: square ? item.cover : item.poster,
-            width: square ? 112 : 110,
+            width: phoneTile(context, square ? 112 : 110),
           ),
         ),
         const SizedBox(height: 8),
@@ -721,7 +735,7 @@ abstract final class PhonePresence {
   // The desktop's top right on its 1920 canvas.
   static const _box = Size(1920, 300);
   static double _scale(BuildContext context) =>
-      (MediaQuery.sizeOf(context).width - 48) / podSize.width;
+      phonePodWidth(context) / podSize.width;
 
   /// Where the open pod ends: a tap or scroll below it closes it.
   static double below(BuildContext context, double rowTop) =>

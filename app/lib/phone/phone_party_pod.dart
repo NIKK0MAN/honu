@@ -17,7 +17,7 @@ class PhonePartyPod extends StatelessWidget {
       item: item,
       wrap: (pod) => PhonePod(
         width: box.maxWidth,
-        fullWidth: MediaQuery.sizeOf(context).width - 48,
+        fullWidth: phonePodWidth(context),
         pod: pod,
       ),
     ),

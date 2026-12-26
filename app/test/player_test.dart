@@ -205,9 +205,10 @@ void main() {
   testWidgets('Next episode keeps the phone sideways', (t) async {
     phoneLayout = true;
     addTearDown(() => phoneLayout = false);
-    t.view.physicalSize = const Size(844, 390);
-    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = t.view.display.size = const Size(844, 390);
+    t.view.devicePixelRatio = t.view.display.devicePixelRatio = 1;
     addTearDown(t.view.reset);
+    addTearDown(t.view.display.reset);
     final turns = <List<Object?>>[];
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,

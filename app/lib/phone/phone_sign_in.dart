@@ -212,7 +212,13 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       child: Scaffold(
         body: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+            // As wide as on the largest phone, in an iPad's middle.
+            padding: EdgeInsets.fromLTRB(
+              phonePodSide(context),
+              8,
+              phonePodSide(context),
+              32,
+            ),
             children: [
               SizedBox(
                 height: phoneControl,

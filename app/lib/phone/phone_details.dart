@@ -253,7 +253,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
   double _from = 0;
 
   /// The art's height, under the clock.
-  static const _artHeight = 420.0;
+  double get _artHeight => phoneArtHeight(context);
 
   /// The description opened: scrolled until all of it shows (a very long one:
   /// its title at the top). Folded: back up to the page's top.
@@ -592,7 +592,9 @@ class _PhoneDetailsState extends State<PhoneDetails>
                             const PhoneHeading('More like this'),
                             SizedBox(
                               height:
-                                  173 + textRoom(context, 49 + phoneTitleLine),
+                                  phoneTile(context, 165) +
+                                  8 +
+                                  textRoom(context, 49 + phoneTitleLine),
                               child: ListView.separated(
                                 scrollDirection: Axis.horizontal,
                                 padding: const EdgeInsets.symmetric(
@@ -611,6 +613,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
                                     child: PhonePoster(
                                       jellyfin: _jf,
                                       item: s,
+                                      width: phoneTile(context, 110),
                                       under: s.years,
                                     ),
                                   );
@@ -627,8 +630,8 @@ class _PhoneDetailsState extends State<PhoneDetails>
               const PhoneClockShade(),
               if (_picking case final picked?)
                 Positioned(
-                  left: 24,
-                  right: 24,
+                  left: phonePodSide(context),
+                  right: phonePodSide(context),
                   bottom: phoneFloor(context),
                   child: PhoneButton(
                     lit: true,
@@ -649,8 +652,8 @@ class _PhoneDetailsState extends State<PhoneDetails>
                 )
               else
                 Positioned(
-                  left: 24,
-                  right: 24,
+                  left: phonePodSide(context),
+                  right: phonePodSide(context),
                   bottom: phoneFloor(context),
                   child: LayoutBuilder(
                     builder: (context, box) => PhonePod(
@@ -910,28 +913,29 @@ class PhoneCastTile extends StatelessWidget {
   final ({String id, String name, String? role, String? imageTag}) person;
 
   /// Room for two lines of name and two of role.
-  static double height(BuildContext context) => 118 + textRoom(context, 72);
+  static double height(BuildContext context) =>
+      phoneTile(context, 110) + 8 + textRoom(context, 72);
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return SizedBox(
-      width: 110,
+      width: phoneTile(context, 110),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox.square(
-            dimension: 110,
+            dimension: phoneTile(context, 110),
             child: person.imageTag == null
                 ? ColoredBox(color: c.surfaceGlass)
                 : HonuImage(
                     url: jellyfin.personImageUrl(
                       person.id,
                       person.imageTag!,
-                      maxWidth: 330,
+                      maxWidth: 450,
                     ),
                     headers: jellyfin.headers,
-                    width: 330,
+                    width: 450,
                     alignment: const Alignment(0, -0.6),
                   ),
           ),

@@ -590,7 +590,7 @@ class _PhoneShellState extends State<PhoneShell>
   /// a circle round it out of its pill (as iOS's Music, mirrored). A watch
   /// party's pod, which has no such circle, sits beside it instead.
   Widget _bottom(BuildContext context, double floor) {
-    final full = MediaQuery.sizeOf(context).width - 48;
+    final full = phonePodWidth(context);
     final h = phonePodPill(full);
     // The pod drops onto the bar, its end parts into the circle, then its
     // buttons space out.
@@ -616,8 +616,8 @@ class _PhoneShellState extends State<PhoneShell>
       children: [
         if (HonuServices.maybeOf(context)?.music case final music?)
           Positioned(
-            left: 24,
-            right: 24,
+            left: phonePodSide(context),
+            right: phonePodSide(context),
             bottom: lerpDouble(floor + h + 8, floor + (h - pod) / 2, t)!,
             // Which music shows changes as it plays, pauses or moves.
             child: ListenableBuilder(
@@ -656,7 +656,7 @@ class _PhoneShellState extends State<PhoneShell>
             ),
           ),
         Positioned(
-          right: 24,
+          right: phonePodSide(context),
           bottom: floor,
           width: lerpDouble(full, h, t)!,
           height: h,

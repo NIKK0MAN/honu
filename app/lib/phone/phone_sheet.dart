@@ -24,6 +24,11 @@ Future<T?> showPhoneSheet<T>(BuildContext context, WidgetBuilder builder) {
     backgroundColor: Colors.transparent,
     barrierLabel: 'Close',
     barrierColor: context.colors.overlayDim,
+    // An iPad: a tray in the middle, not the screen's width.
+    // (Asked of the app's own page: the video player's is a scaled canvas.)
+    constraints: phoneWide(Navigator.of(context).context)
+        ? const BoxConstraints(maxWidth: 520)
+        : null,
     builder: (sheet) => PhoneTint(
       tint: tint,
       child: Builder(builder: builder),

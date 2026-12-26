@@ -600,14 +600,17 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> with ReloadOnSave {
                     PhoneHeading(name),
                     SizedBox(
                       height:
-                          104 * 1.5 + textRoom(context, 52 + phoneTitleLine),
+                          phoneTile(context, 104) * 1.5 +
+                          textRoom(context, 52 + phoneTitleLine),
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 24),
                         itemCount: books.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 12),
-                        itemBuilder: (_, i) =>
-                            SizedBox(width: 104, child: _tile(books[i], 104)),
+                        itemBuilder: (context, i) => SizedBox(
+                          width: phoneTile(context, 104),
+                          child: _tile(books[i], phoneTile(context, 104)),
+                        ),
                       ),
                     ),
                   ],

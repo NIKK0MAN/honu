@@ -34,12 +34,13 @@ void main() {
   setUpAll(() => HttpOverrides.global = null);
 
   testWidgets('home artwork: backdrop first, poster when picked', (t) async {
-    t.view.physicalSize = const Size(390, 844);
-    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = t.view.display.size = const Size(390, 844);
+    t.view.devicePixelRatio = t.view.display.devicePixelRatio = 1;
     phoneLayout = true;
     final dir = Directory.systemTemp.createTempSync('honu');
     addTearDown(() {
       t.view.reset();
+      t.view.display.reset();
       phoneLayout = false;
       dir.deleteSync(recursive: true);
     });

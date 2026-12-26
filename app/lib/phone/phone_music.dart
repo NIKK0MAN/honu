@@ -805,7 +805,10 @@ class _PhoneMusicState extends State<PhoneMusic>
               // The first starts where the other views' cases do.
               PhoneHeading(title, top: i == 0 ? 12 : 28),
               SizedBox(
-                height: 120 + textRoom(context, 42 + phoneTitleLine),
+                height:
+                    phoneTile(context, 112) +
+                    8 +
+                    textRoom(context, 42 + phoneTitleLine),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -814,7 +817,7 @@ class _PhoneMusicState extends State<PhoneMusic>
                   itemBuilder: (_, i) => PhoneMusicTile(
                     jellyfin: _jf,
                     item: items[i],
-                    width: 112,
+                    width: phoneTile(context, 112),
                     onTap: () => _open(items[i]),
                     onHold: () => _hold(items[i]),
                   ),

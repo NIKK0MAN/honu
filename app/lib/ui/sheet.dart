@@ -2,16 +2,14 @@
 // and its rows. Sheet: 596 wide, inside the TV-safe area, 40 px corners,
 // glass-strong with the one live blur on screen. B / Esc closes it and focus
 // returns to the control that opened it (Flutter restores route focus).
-import 'dart:math' as math;
-
-import 'controls.dart';
-
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-
+import '../phone/phone_ui.dart' show phoneRowsSide;
+import 'controls.dart';
 import 'focusable.dart';
 import 'icons.dart';
 import 'layout.dart';
@@ -514,10 +512,11 @@ extension on SidePanel {
                   builder: (context, box) {
                     // Laid out on a canvas 1/k as big, then scaled down.
                     final w = box.maxWidth / k, h = box.maxHeight / k;
+                    final side = 24 + phoneRowsSide(context);
                     final pad = EdgeInsets.fromLTRB(
-                      24 / k,
+                      side / k,
                       28 / k,
-                      24 / k,
+                      side / k,
                       (16 + bottom) / k,
                     );
                     return ClipRect(

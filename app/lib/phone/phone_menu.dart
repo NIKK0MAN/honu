@@ -16,7 +16,7 @@ import '../features/playback/item_menu.dart' show userDataChanged;
 import '../features/playback/play.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
-import '../ui/layout.dart' show refreshPages;
+import '../ui/layout.dart' show deviceWord, refreshPages;
 import '../ui/pod.dart' show formatTime;
 import 'phone_artist.dart';
 import 'phone_details.dart';
@@ -106,7 +106,7 @@ PhoneMenuItem phoneDownloadRow(Jellyfin jf, List<MediaItem> items) {
   return here
       ? PhoneMenuItem(
           HonuIcons.del,
-          'Delete from this phone',
+          'Delete from this $deviceWord',
           remove,
           danger: true,
         )
@@ -114,7 +114,7 @@ PhoneMenuItem phoneDownloadRow(Jellyfin jf, List<MediaItem> items) {
       ? PhoneMenuItem(HonuIcons.del, 'Stop downloading', remove)
       : PhoneMenuItem(
           HonuIcons.download,
-          'Download to this phone',
+          'Download to this $deviceWord',
           () => downloads.add(jf, items),
         );
 }
@@ -210,7 +210,7 @@ Future<void> showPhoneAlbumMenu(
       else
         PhoneMenuItem(
           HonuIcons.download,
-          'Download to this phone',
+          'Download to this $deviceWord',
           () async => downloads.add(jf, await songs(), from: album),
           value: count == null ? null : '$count song${count == 1 ? '' : 's'}',
         ),
@@ -255,7 +255,7 @@ Future<void> showPhoneAlbumMenu(
 }
 
 /// A film's, series', episode's or book's menu, as the desktop's: play (or
-/// resume); watched, favourite, this phone's copy; its page (an episode's
+/// resume); watched, favourite, this $deviceWord's copy; its page (an episode's
 /// and its show's). [onChanged]: after watched or favourite changed.
 Future<void> showPhoneItemMenu(
   BuildContext context,

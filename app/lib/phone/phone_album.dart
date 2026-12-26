@@ -217,7 +217,6 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
     final c = context.colors;
     final album = _album;
     final tracks = _tracks ?? const <MediaItem>[];
-    final top = MediaQuery.paddingOf(context).top;
     // The album's colour (as the desktop's): the pod, and the page's
     // ground, as Now Playing's.
     final tint = _repaint ?? blurHashColour(album.artBlurHash);
@@ -237,9 +236,8 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
     // The pod and the gap under it: centred things sit above it.
     final podSpace = phoneFloor(context) + phonePodHeight(context);
     final screen = MediaQuery.sizeOf(context).height;
-    // The cover's bottom edge: Settings rises to it (as a film's art).
-    final coverBottom =
-        math.max(0.0, top - 11) + MediaQuery.sizeOf(context).width;
+    // Settings rises to the cover's bottom edge (as to a film's art).
+    final coverBottom = PhoneCoverHead.bottom(context);
     // Back closes Settings first; sheets opened over it take its colour.
     return PhoneTint(
       tint: tint,
@@ -269,40 +267,17 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                     slivers: [
                       SliverList.list(
                         children: [
-                          // The page's colour behind the clock and camera; the cover
-                          // in from the sides and under the camera as Now Playing's.
-                          SizedBox(
-                            height: math.max(0.0, top - 11) + 2 * phoneArtSide,
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: phoneArtSide,
-                            ),
-                            child: LayoutBuilder(
-                              builder: (context, box) => SizedBox(
-                                child: SizedBox.square(
-                                  dimension: box.maxWidth,
-                                  child: cover == null
-                                      ? ColoredBox(
-                                          color: tint ?? c.surfaceGlass,
-                                        )
-                                      : HonuImage(
-                                          url: _jf.imageUrl(
-                                            cover,
-                                            maxWidth: 1200,
-                                          ),
-                                          headers: _jf.headers,
-                                          width: 1200,
-                                          blurHash: album.artBlurHash,
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          // Its name under the cover where Now Playing has the song's.
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
-                            child: Column(
+                          PhoneCoverHead(
+                            cover: cover == null
+                                ? ColoredBox(color: tint ?? c.surfaceGlass)
+                                : HonuImage(
+                                    url: _jf.imageUrl(cover, maxWidth: 1200),
+                                    headers: _jf.headers,
+                                    width: 1200,
+                                    blurHash: album.artBlurHash,
+                                  ),
+                            below: 12,
+                            about: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               spacing: 4,
                               children: [
@@ -498,8 +473,8 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                 ),
                 PhoneClockShade(ground: base),
                 Positioned(
-                  left: 24,
-                  right: 24,
+                  left: phonePodSide(context),
+                  right: phonePodSide(context),
                   bottom: phoneFloor(context),
                   child: LayoutBuilder(
                     builder: (context, box) => PhonePod(
@@ -716,6 +691,64 @@ class _Song extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// An album's or artist's top: the page's colour behind the clock and
+/// camera, its cover in from the sides and under the camera as Now
+/// Playing's, and its name under it where Now Playing has the song's. On an
+/// iPad the name stands beside a smaller cover.
+class PhoneCoverHead extends StatelessWidget {
+  const PhoneCoverHead({
+    super.key,
+    required this.cover,
+    required this.about,
+    this.below = 0,
+  });
+  final Widget cover;
+  final Widget about;
+
+  /// Room under the name.
+  final double below;
+
+  static double _above(BuildContext context) =>
+      math.max(0.0, MediaQuery.paddingOf(context).top - 11) + 2 * phoneArtSide;
+
+  static double _side(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return phoneWide(context)
+        ? math.min(320, size.height * 0.36)
+        : size.width - 2 * phoneArtSide;
+  }
+
+  /// The cover's bottom edge.
+  static double bottom(BuildContext context) =>
+      _above(context) + _side(context);
+
+  @override
+  Widget build(BuildContext context) {
+    final square = SizedBox.square(dimension: _side(context), child: cover);
+    if (phoneWide(context)) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(24, _above(context), 24, below + 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          spacing: 24,
+          children: [
+            square,
+            Expanded(child: about),
+          ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: _above(context)),
+        Center(child: square),
+        Padding(padding: EdgeInsets.fromLTRB(24, 14, 24, below), child: about),
+      ],
     );
   }
 }

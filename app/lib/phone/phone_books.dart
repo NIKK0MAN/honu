@@ -156,11 +156,16 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> with ReloadOnSave {
                       ),
                     if (book.overview case final overview?) ...[
                       const SizedBox(height: 10),
-                      Text(
-                        overview,
-                        style: HonuPhoneText.body.copyWith(
-                          height: 1.45,
-                          color: c.textSecondary,
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: phoneReadingWidth,
+                        ),
+                        child: Text(
+                          overview,
+                          style: HonuPhoneText.body.copyWith(
+                            height: 1.45,
+                            color: c.textSecondary,
+                          ),
                         ),
                       ),
                     ],
@@ -171,8 +176,8 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> with ReloadOnSave {
           ),
           const PhoneClockShade(),
           Positioned(
-            left: 24,
-            right: 24,
+            left: phonePodSide(context),
+            right: phonePodSide(context),
             bottom: phoneFloor(context),
             child: LayoutBuilder(
               builder: (context, box) => PhonePod(

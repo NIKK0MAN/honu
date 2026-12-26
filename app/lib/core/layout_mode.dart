@@ -1,6 +1,7 @@
 // Which of Honu's layouts this is: TV, desktop or phone. Decided at launch.
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 enum LayoutChoice {
@@ -32,6 +33,35 @@ bool get phoneAway =>
       AppLifecycleState.detached => true,
       _ => false,
     };
+
+/// An iPad (or an Android tablet): by its screen, so in a narrow window
+/// beside another app too.
+bool get isTablet {
+  final screen =
+      WidgetsBinding.instance.platformDispatcher.views.firstOrNull?.display;
+  return screen != null &&
+      screen.size.shortestSide / screen.devicePixelRatio >= 600;
+}
+
+/// "On this …": what the device is called on screen.
+String get deviceWord => !isTablet
+    ? 'phone'
+    : Platform.isIOS
+    ? 'iPad'
+    : 'tablet';
+
+/// Phones stay upright, and turn sideways for the video player; a tablet
+/// turns however it's held.
+void turnScreen({required bool sideways}) =>
+    SystemChrome.setPreferredOrientations([
+      if (isTablet)
+        ...DeviceOrientation.values
+      else if (sideways) ...[
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ] else
+        DeviceOrientation.portraitUp,
+    ]);
 
 /// Whether this system is a phone.
 bool get isPhone => Platform.isIOS || Platform.isAndroid;

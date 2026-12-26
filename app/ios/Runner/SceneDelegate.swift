@@ -16,6 +16,15 @@ class HonuViewController: FlutterViewController {
       for case let scroll as UIScrollView in view.subviews {
         scroll.topEdgeEffect.isHidden = true
       }
+      // In a window on an iPad, pages start below the window's own buttons
+      // (close, minimise, full screen), which would cover Honu's.
+      if let window = view.window {
+        let clear = window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top
+        let extra = max(0, clear - window.safeAreaInsets.top)
+        if additionalSafeAreaInsets.top != extra {
+          additionalSafeAreaInsets.top = extra
+        }
+      }
     }
   }
 }

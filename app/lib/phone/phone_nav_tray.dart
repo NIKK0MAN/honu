@@ -110,7 +110,12 @@ class _NavTrayState extends State<_NavTray> {
     final size = MediaQuery.sizeOf(context);
     final from = widget.from;
     // Its ✕ where ☰ was: 4 from the screen's sides, 16 above the button.
-    final tray = Rect.fromLTRB(4, from.top - 16, size.width - 4, size.height);
+    final tray = Rect.fromLTRB(
+      4,
+      from.top - 16,
+      phoneWide(context) ? 420 : size.width - 4,
+      size.height,
+    );
     final users = HonuServices.maybeOf(context)?.store;
     final me = users?.profiles
         .where((p) => p.userId == widget.jellyfin.userId)

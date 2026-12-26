@@ -9,6 +9,7 @@ import '../core/jellyfin/jellyfin_client.dart';
 import '../features/books/reader_page.dart';
 import '../features/player/player_page.dart';
 import '../ui/icons.dart';
+import '../ui/layout.dart' show deviceWord;
 import '../ui/plastic.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -66,7 +67,7 @@ Future<void> openSaved(
     // Offline: its saved episodes, to pick from.
     await showPhoneMenu(
       context,
-      eyebrow: 'On this phone',
+      eyebrow: 'On this $deviceWord',
       title: first.title,
       art: first.blurHash(first.poster),
       items: [
@@ -182,8 +183,8 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
           // The music pod, where the shell has it (Figma M06), so saved
           // songs play and are controlled from here (offline above all).
           Positioned(
-            left: 24,
-            right: 24,
+            left: phonePodSide(context),
+            right: phonePodSide(context),
             bottom: phoneFloor(context), // no tab bar here
             child: ValueListenableBuilder(
               valueListenable: phoneMiniMusic,
@@ -249,7 +250,7 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
             child: Text(
-              HonuText.label('${byteSize(used)} used on this phone'),
+              HonuText.label('${byteSize(used)} used on this $deviceWord'),
               style: HonuPhoneText.meta.copyWith(color: c.textSecondary),
             ),
           ),
@@ -449,10 +450,10 @@ class PhoneDownloadButton extends StatelessWidget {
               )
             : null,
         semanticLabel: here
-            ? 'Downloaded. Delete from this phone'
+            ? 'Downloaded. Delete from this $deviceWord'
             : coming
             ? 'Downloading. Stop'
-            : 'Download to this phone',
+            : 'Download to this $deviceWord',
         selected: here || coming,
         onPressed:
             onPressed ??
@@ -463,7 +464,7 @@ class PhoneDownloadButton extends StatelessWidget {
               showPhoneMenu(
                 context,
                 eyebrow: items.first.title,
-                title: here ? 'On this phone' : 'Downloading',
+                title: here ? 'On this $deviceWord' : 'Downloading',
                 art: items.first.isTrack
                     ? items.first.artBlurHash
                     : items.first.blurHash(items.first.poster),
@@ -482,13 +483,13 @@ class PhoneOffline extends StatelessWidget {
   const PhoneOffline({
     super.key,
     required this.jellyfin,
-    this.text =
-        'Nothing from here is on this phone yet. What you download '
-        'plays and opens offline.',
+    this.text,
     this.onRetry,
   });
   final Jellyfin jellyfin;
-  final String text;
+
+  /// Why the page is empty (null: nothing here is downloaded).
+  final String? text;
 
   /// The server's there but this didn't load: says that instead, and
   /// offers to try again.
@@ -521,7 +522,9 @@ class PhoneOffline extends StatelessWidget {
             style: HonuPhoneText.button.copyWith(color: c.textPrimary),
           ),
           Text(
-            text,
+            text ??
+                'Nothing from here is on this $deviceWord yet. What you '
+                    'download plays and opens offline.',
             textAlign: TextAlign.center,
             style: HonuPhoneText.body.copyWith(color: c.textSecondary),
           ),
@@ -591,7 +594,6 @@ class OfflineDim extends StatelessWidget {
 void showNotDownloaded(BuildContext context) {
   final overlay = Overlay.of(context);
   if (_note?.mounted ?? false) return; // one at a time
-  final width = MediaQuery.sizeOf(context).width;
   final entry = _note = OverlayEntry(
     builder: (context) {
       final c = context.colors;
@@ -599,7 +601,8 @@ void showNotDownloaded(BuildContext context) {
         left: 24,
         right: 24,
         // Above the mini player and the tab bar.
-        bottom: phoneFloor(context) + phonePodPill(width - 48) * 2 + 20,
+        bottom:
+            phoneFloor(context) + phonePodPill(phonePodWidth(context)) * 2 + 20,
         child: IgnorePointer(
           child: Center(
             child: PlasticPill.soft(

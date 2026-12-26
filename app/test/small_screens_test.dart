@@ -1,5 +1,6 @@
 // Small screens and large text (job 11): an iPhone SE, the largest everyday
-// iPhone text size, and the smallest window on the Mac.
+// iPhone text size, and the smallest window on the Mac. And iPads: whole
+// screens, and windows beside another app.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -23,6 +24,7 @@ import 'package:honu/phone/phone_library.dart';
 import 'package:honu/phone/phone_sort_sheet.dart';
 import 'package:honu/phone/phone_now_playing.dart';
 import 'package:honu/phone/phone_person.dart';
+import 'package:honu/phone/phone_ui.dart' show PhonePod;
 import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/media.dart';
 import 'package:honu/ui/pod.dart';
@@ -188,7 +190,8 @@ void main() {
   }
 
   /// [page] on a screen of [size], text [scale] times as big; anything that
-  /// doesn't fit fails as an overflow.
+  /// doesn't fit fails as an overflow. [display]: the whole screen, when the
+  /// page is in a window on it.
   Future<void> open(
     WidgetTester t,
     Size size,
@@ -196,12 +199,15 @@ void main() {
     double scale = 1,
     EdgeInsets padding = EdgeInsets.zero,
     bool phone = true,
+    Size? display,
   }) async {
     desktopLayout = true;
     phoneLayout = phone;
     t.view.physicalSize = size;
-    t.view.devicePixelRatio = 1;
+    t.view.display.size = display ?? size;
+    t.view.devicePixelRatio = t.view.display.devicePixelRatio = 1;
     addTearDown(t.view.reset);
+    addTearDown(t.view.display.reset);
     server = (await t.runAsync(_serve))!;
     jf = Jellyfin(
       'http://127.0.0.1:${server.port}',
@@ -400,6 +406,64 @@ void main() {
         () => PhoneDetails(jellyfin: jf, item: film),
         scale: scale,
       );
+      await close(t);
+    });
+  }
+
+  const ipad = Size(820, 1180);
+  for (final (name, size, display, across) in [
+    ('iPad mini', const Size(744, 1133), null, 4),
+    ('iPad', ipad, null, 5),
+    ('iPad sideways', const Size(1180, 820), null, 7),
+    ('iPad 13-inch', const Size(1032, 1376), null, 6),
+    ('iPad 13-inch sideways', const Size(1376, 1032), null, 8),
+    ('a phone-sized window on an iPad', const Size(375, 755), ipad, 3),
+    ('a short window on an iPad', const Size(820, 486), ipad, 5),
+  ]) {
+    testWidgets('$name: pods no bigger than a phone\'s, $across films across', (
+      t,
+    ) async {
+      await open(
+        t,
+        size,
+        display: display,
+        () => Scaffold(
+          body: PhoneLibraryPage(
+            title: 'Movies',
+            jellyfin: jf,
+            library: (id: 'm', name: 'Movies', collectionType: 'movies'),
+          ),
+        ),
+      );
+      final names = find.text(_long);
+      final top = t.getTopLeft(names.first).dy;
+      final row = names.evaluate().indexed.where(
+        (e) => t.getTopLeft(names.at(e.$1)).dy == top,
+      );
+      expect(row, hasLength(across));
+      await close(t);
+
+      for (final page in [
+        () => PhoneDetails(jellyfin: jf, item: film),
+        () => PhoneAlbum(jellyfin: jf, album: MediaItem(_item('a1'))),
+      ]) {
+        await open(t, size, display: display, page);
+        final pod = t.getRect(find.byType(PhonePod).first);
+        expect(pod.width, lessThanOrEqualTo(432));
+        expect(pod.center.dx, closeTo(size.width / 2, 1));
+        expect(pod.bottom, lessThanOrEqualTo(size.height));
+        await close(t);
+      }
+
+      await open(
+        t,
+        size,
+        display: display,
+        () => PlayerPage(jellyfin: jf, item: film),
+      );
+      final pod = t.getRect(find.byType(HonuVideoPod));
+      expect(pod.left, greaterThanOrEqualTo(0));
+      expect(pod.right, lessThanOrEqualTo(size.width));
       await close(t);
     });
   }

@@ -362,8 +362,10 @@ class _PhoneFriendState extends State<PhoneFriend> {
     final albums = items.every((i) => i.isAlbum);
     return SizedBox(
       height: albums
-          ? 120 + textRoom(context, 42 + phoneTitleLine)
-          : 173 + textRoom(context, 49 + phoneTitleLine),
+          ? phoneTile(context, 112) + 8 + textRoom(context, 42 + phoneTitleLine)
+          : phoneTile(context, 165) +
+                8 +
+                textRoom(context, 49 + phoneTitleLine),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -375,7 +377,7 @@ class _PhoneFriendState extends State<PhoneFriend> {
             return PhoneMusicTile(
               jellyfin: _jf,
               item: item,
-              width: 112,
+              width: phoneTile(context, 112),
               onTap: () => _open(item),
               onHold: () => showPhoneHoldMenu(context, _jf, item),
             );
@@ -390,6 +392,7 @@ class _PhoneFriendState extends State<PhoneFriend> {
             child: PhonePoster(
               jellyfin: _jf,
               item: item,
+              width: phoneTile(context, 110),
               // Out of five, as the stars show it.
               under: switch (_stars[item.id]) {
                 final s? => '★ ${(s / 2).toStringAsFixed(s % 2 == 0 ? 0 : 1)}',

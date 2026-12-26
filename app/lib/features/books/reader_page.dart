@@ -902,12 +902,13 @@ class _ReaderPageState extends State<ReaderPage>
       label: HonuPhoneText.label.copyWith(color: soft),
     );
     final scaler = MediaQuery.textScalerOf(context);
-    const side = 30.0;
+    // A book page's line on an iPad, not the screen's width.
+    final side = math.max(30.0, (size.width - phoneReadingWidth) / 2);
     final width = size.width - 2 * side;
     final backTop = pad.top + 8;
     final textTop = backTop + phoneControl + 24;
     final podBottom = pad.bottom > 0 ? pad.bottom : 16.0;
-    final podWidth = size.width - 48;
+    final podWidth = phonePodWidth(context);
     final podTop = size.height - podBottom - podWidth * 150 / 660;
     final textHeight = podTop - 24 - textTop;
     _layOut(styles, scaler, textHeight, width);
@@ -1066,7 +1067,7 @@ class _ReaderPageState extends State<ReaderPage>
             ),
           ),
           Positioned(
-            left: 24,
+            left: phonePodSide(context),
             bottom: podBottom,
             child: fading(
               PhonePod(

@@ -111,7 +111,11 @@ class PlayerPage extends StatelessWidget {
       child: phoneLayout
           ? TvCanvas(
               width:
-                  MediaQuery.sizeOf(context).longestSide *
+                  // A tablet plays however it's held (in a narrow window,
+                  // smaller).
+                  (isTablet
+                      ? math.max(520, MediaQuery.sizeOf(context).width)
+                      : MediaQuery.sizeOf(context).longestSide) *
                   PodButton.phoneSize *
                   podScale /
                   44,
@@ -303,10 +307,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     holdSettingsMenu(this, true);
     _players++;
     if (phoneLayout) {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+      turnScreen(sideways: true);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
     appVolume.addListener(_volumeChanged);
@@ -1278,7 +1279,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     if (--_players == 0) {
       _music?.underVideo = false;
       if (phoneLayout) {
-        SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+        turnScreen(sideways: false);
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       }
     }
