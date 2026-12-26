@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/social/edit_profile.dart';
+import '../features/social/report.dart';
 import '../features/social/social.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
@@ -325,11 +326,34 @@ class _PhoneFriendState extends State<PhoneFriend> {
               ),
               const PhoneClockShade(),
               Positioned(left: 24, top: top + 8, child: const PhoneBack()),
+              if (friend != null && widget.social.blocked != null)
+                Positioned(
+                  right: 24,
+                  top: top + 8,
+                  child: PhoneIconButton(
+                    icon: HonuIcons.more,
+                    semanticLabel: 'Report or block',
+                    onPressed: () => _report(friend),
+                  ),
+                ),
             ],
           );
         },
       ),
     );
+  }
+
+  Future<void> _report(Friend friend) async {
+    await reportOrBlock(
+      context,
+      widget.social,
+      id: friend.id,
+      name: friend.name,
+    );
+    // Blocked: there's no page of theirs to be on.
+    if (mounted && !widget.social.friends.any((f) => f.id == friend.id)) {
+      await Navigator.of(context).maybePop();
+    }
   }
 
   /// Albums square, as in Music; films, shows and books as posters, with

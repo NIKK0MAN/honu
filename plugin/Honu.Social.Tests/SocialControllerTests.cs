@@ -5,13 +5,16 @@ using System.Linq;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Honu.Social;
 using Jellyfin.Data;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
+using MediaBrowser.Model.Activity;
 using MediaBrowser.Model.Dto;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -25,6 +28,7 @@ public class SocialControllerTests
     private readonly User _ana = NewUser("ana");
     private readonly User _bo = NewUser("bo");
     private readonly SocialStore _store = new(null, () => DateTime.UtcNow);
+    private readonly List<ActivityLog> _alerts = [];
     private readonly Film _film = new() { Id = Guid.NewGuid(), Name = "Red" };
 
     [Fact]
@@ -81,6 +85,64 @@ public class SocialControllerTests
         Assert.Equal(JsonValueKind.Null, json[0].GetProperty("Item").ValueKind);
     }
 
+    [Fact]
+    public void BlockedPeopleSeeNothingOfEachOther()
+    {
+        _store.CheckIn(_ana.Id, idle: false);
+        _store.SetReview(_ana.Id, _film.Id, 2, "Bo is awful");
+        var parties = new PartyStore();
+        var party = parties.Start(_ana.Id, "g", _film.Id.ToString());
+        parties.Invite(party.Id, _ana.Id, _bo.Id);
+
+        // Bo's Friends answer names Ana once: as blocked, not as a friend.
+        Controller(parties: parties).Block(_ana.Id);
+        var friends = JsonSerializer.SerializeToElement(Controller().Friends().Value);
+        Assert.Empty(friends.GetProperty("Friends").EnumerateArray());
+        Assert.Equal("ana", friends.GetProperty("Blocked")[0].GetProperty("Name").GetString());
+        Assert.IsType<NotFoundResult>(Controller().Friend(_ana.Id).Result);
+        Assert.Empty(_store.ReviewsOf(_film.Id, _bo.Id));
+        Assert.Empty(parties.Of(_bo.Id));
+
+        // And the other way round.
+        Assert.True(_store.Apart(_ana.Id, _bo.Id));
+        Controller().Unblock(_ana.Id);
+        Assert.Single(_store.ReviewsOf(_film.Id, _bo.Id));
+    }
+
+    [Fact]
+    public async Task AReportReachesTheAdminOnceAndHidesTheReview()
+    {
+        _store.SetReview(_ana.Id, _film.Id, 2, "Bo is awful");
+        var report = new ReportBody { UserId = _ana.Id, ItemId = _film.Id, Reason = "Bullying" };
+        await Controller().Report(report);
+        await Controller().Report(report);
+        var entry = Assert.Single(_alerts);
+        Assert.Equal("bo reported ana's review of Red in Honu", entry.Name);
+        Assert.Equal(Guid.Empty, entry.UserId);
+        Assert.Contains("Bo is awful", entry.Overview);
+        Assert.Empty(_store.ReviewsOf(_film.Id, _bo.Id));
+        Assert.Single(_store.ReviewsOf(_film.Id, _ana.Id));
+    }
+
+    [Fact]
+    public void OnlyAnAdminDeletesSomeoneElsesReview()
+    {
+        _store.SetReview(_ana.Id, _film.Id, 2, null);
+        Assert.IsType<ForbidResult>(Controller().DeleteReview(_film.Id, _ana.Id));
+        _bo.SetPermission(PermissionKind.IsAdministrator, true);
+        Controller().DeleteReview(_film.Id, _ana.Id);
+        Assert.Empty(_store.ReviewsOf(_film.Id, _ana.Id));
+    }
+
+    [Fact]
+    public void SlursAreRefusedAndOrdinaryWordsAreNot()
+    {
+        Assert.IsType<UnprocessableEntityResult>(Controller().SaveReview(_film.Id, new() { Stars = 2, Text = "Kill  yourself!" }));
+        Assert.True(WordFilter.Refuses("what a R3tard"));
+        Assert.False(WordFilter.Refuses("This damn film killed me. Pakistan, a tycoon, spicy raccoons."));
+        Assert.Empty(_store.ReviewsOf(_film.Id, _bo.Id));
+    }
+
     private void ShowsNothing()
     {
         var ana = AnaAsBoSeesHer();
@@ -116,10 +178,11 @@ public class SocialControllerTests
             }),
             Fake.Of<ILibraryManager>(new() { ["GetItemById"] = a => (Guid)a[0]! == Guid.Empty ? throw new ArgumentException("empty")
                 : (Guid)a[0]! == _film.Id ? _film : null }),
-            null!,
+            new JamStore(),
             parties!,
             null!,
-            null!)
+            null!,
+            Fake.Of<IActivityManager>(new() { ["CreateAsync"] = a => { _alerts.Add((ActivityLog)a[0]!); return Task.CompletedTask; } }))
         {
             ControllerContext = new ControllerContext
             {

@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/log.dart';
@@ -26,8 +27,28 @@ import '../../ui/pod_lane.dart';
 import '../../ui/layout.dart';
 import '../../ui/pod_menu.dart';
 import '../../ui/tokens.dart';
+import '../note.dart';
 import '../onboarding/services.dart';
 import 'video_parts.dart';
+
+/// The trailer's page in the YouTube app or the browser, where Honu can't
+/// play it itself: on phones, and in the App Store's Mac version.
+Future<void> openTrailerLink(BuildContext context, String url) async {
+  final link = webLink(url);
+  if (link == null) return;
+  try {
+    if (await launchUrl(link, mode: LaunchMode.externalApplication)) return;
+  } on PlatformException {
+    // Nothing opens it: say so.
+  }
+  if (!context.mounted) return;
+  await showNote(
+    context,
+    eyebrow: 'Trailer',
+    title: 'Couldn’t open the trailer',
+    body: 'Nothing on this device opens YouTube links.',
+  );
+}
 
 class TrailerPage extends StatefulWidget {
   const TrailerPage({

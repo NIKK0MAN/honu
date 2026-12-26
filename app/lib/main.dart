@@ -87,6 +87,7 @@ void main() {
       'Plays video and music. Closed source, by Wang Bin, free for Flutter '
       'apps through fvp: https://github.com/wang-bin/mdk-sdk',
     );
+    if (storeBuild) return;
     yield const LicenseEntryWithLineBreaks(
       ['yt-dlp'],
       'Finds trailers on computers. A separate program Honu downloads from '

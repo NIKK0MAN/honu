@@ -12,6 +12,7 @@ import 'package:flutter/services.dart' show KeyRepeatEvent;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/updates.dart' show storeBuild;
 import '../../ui/plastic.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/back_to_top.dart';
@@ -475,6 +476,7 @@ class _DetailsPageState extends State<DetailsPage>
     }
     final url = item.remoteTrailer;
     if (url == null || !mounted) return;
+    if (storeBuild) return openTrailerLink(context, url);
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TrailerPage(title: item.title, url: url, tint: _tint),

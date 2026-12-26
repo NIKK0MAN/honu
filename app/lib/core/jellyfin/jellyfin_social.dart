@@ -105,8 +105,22 @@ extension JellyfinSocial on Jellyfin {
     body: {'Stars': stars, 'Text': text},
   );
 
-  Future<void> deleteReview(String itemId) =>
-      _send('DELETE', '/HonuSocial/Reviews/$itemId');
+  /// Deletes your review, or (an admin) [userId]'s.
+  Future<void> deleteReview(String itemId, {String? userId}) => _send(
+    'DELETE',
+    '/HonuSocial/Reviews/$itemId${userId == null ? '' : '?userId=$userId'}',
+  );
+
+  /// Tells whoever runs the server about someone: their review of
+  /// [itemId], or (null) their name or picture.
+  Future<void> report(String userId, String reason, {String? itemId}) => _send(
+    'POST',
+    '/HonuSocial/Report',
+    body: {'UserId': userId, 'ItemId': itemId, 'Reason': reason},
+  );
+
+  Future<void> block(String userId, {required bool on}) =>
+      _send(on ? 'POST' : 'DELETE', '/HonuSocial/Block/$userId');
 
   /// A user's profile picture (404 when they have none). A known picture
   /// version ([Jellyfin.userImageTags]) is part of the address, so a new picture

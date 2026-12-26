@@ -66,6 +66,9 @@ enum HonuIcons {
   /// Three lines (☰): the phone's menu of sections.
   menu,
 
+  /// Three dots: more to do (report or block someone).
+  more,
+
   /// A cross: close (the ☰ menu).
   close,
 
@@ -95,6 +98,11 @@ enum HonuIcons {
 /// filled and stroked; all others are stroked.
 const _paths = <HonuIcons, List<String>>{
   HonuIcons.menu: ['M2 3.2H22', 'M2 12H22', 'M2 20.8H22'],
+  HonuIcons.more: [
+    'f:M6.4 12A2.2 2.2 0 1 1 2 12A2.2 2.2 0 1 1 6.4 12Z',
+    'f:M14.2 12A2.2 2.2 0 1 1 9.8 12A2.2 2.2 0 1 1 14.2 12Z',
+    'f:M22 12A2.2 2.2 0 1 1 17.6 12A2.2 2.2 0 1 1 22 12Z',
+  ],
   HonuIcons.close: ['M5.85 5.85L18.15 18.15', 'M18.15 5.85L5.85 18.15'],
   HonuIcons.home: ['M3.2 10.6L12 3.2L20.8 10.6V20.8H3.2Z', 'M12 20.8V14'],
   HonuIcons.tv: [

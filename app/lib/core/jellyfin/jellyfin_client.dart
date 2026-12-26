@@ -34,6 +34,9 @@ class JellyfinException implements Exception {
   /// The server has no such thing (404).
   bool get missing => detail.endsWith('-> 404');
 
+  /// Honu Social won't post these words (422).
+  bool get badWords => detail.endsWith('-> 422');
+
   /// Its https certificate can't be trusted (Honu refuses it).
   bool get badCertificate => detail.contains('CERTIFICATE_VERIFY_FAILED');
   @override

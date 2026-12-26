@@ -10,13 +10,16 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Playlists;
 using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.Activity;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Controller.Session;
 using Jellyfin.Data;
 using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 
 namespace Honu.Social;
 
@@ -39,6 +42,7 @@ public class SocialController : ControllerBase
     private readonly PartyStore _parties;
     private readonly QueueStore _queues;
     private readonly IProviderManager _providers;
+    private readonly IActivityManager _activity;
 
     /// <summary>Initializes a new instance of the <see cref="SocialController"/> class.</summary>
     /// <param name="store">Honu Social's store.</param>
@@ -49,8 +53,10 @@ public class SocialController : ControllerBase
     /// <param name="parties">The watch parties.</param>
     /// <param name="queues">Each device's music queue.</param>
     /// <param name="providers">Saves item pictures.</param>
-    public SocialController(SocialStore store, ISessionManager sessions, IUserManager users, ILibraryManager library, JamStore jams, PartyStore parties, QueueStore queues, IProviderManager providers)
+    /// <param name="activity">The dashboard's activity list, where reports go.</param>
+    public SocialController(SocialStore store, ISessionManager sessions, IUserManager users, ILibraryManager library, JamStore jams, PartyStore parties, QueueStore queues, IProviderManager providers, IActivityManager activity)
     {
+        _activity = activity;
         _providers = providers;
         _jams = jams;
         _parties = parties;
@@ -89,7 +95,7 @@ public class SocialController : ControllerBase
         var friends = _users.GetUsers()
             // Disabled accounts aren't friends. (IsHidden only keeps a user
             // off the login screen, so it doesn't count here.)
-            .Where(u => u.Id != me && !u.HasPermission(PermissionKind.IsDisabled))
+            .Where(u => u.Id != me && !u.HasPermission(PermissionKind.IsDisabled) && !_store.Apart(me, u.Id))
             .Select(u =>
             {
                 var theirs = sessions.Where(s => s.UserId == u.Id).ToList();
@@ -151,7 +157,97 @@ public class SocialController : ControllerBase
             .OrderBy(f => f.Status == "offline")
             .ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        return new { Status = _store.StatusOf(me), Friends = friends };
+        return new
+        {
+            Status = _store.StatusOf(me),
+            Friends = friends,
+            // Apps offer Block and Report when this is here.
+            Blocked = _store.BlockedBy(me).Select(id => new { Id = id, Name = UserName(id) }).Where(b => b.Name != null).ToList(),
+            Admin = IsAdmin(viewer),
+        };
+    }
+
+    private static bool IsAdmin(User? user) => user?.HasPermission(PermissionKind.IsAdministrator) == true;
+
+    /// <summary>
+    /// Blocks someone: from now on neither sees the other here, and they
+    /// leave each other's jams and parties.
+    /// </summary>
+    /// <param name="id">Whom.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("Block/{id}")]
+    public ActionResult Block([FromRoute] Guid id)
+    {
+        var me = Me;
+        if (id == me || UserName(id) == null)
+        {
+            return NotFound();
+        }
+
+        _store.Block(me, id, on: true);
+        foreach (var (host, guest) in new[] { (me, id), (id, me) })
+        {
+            foreach (var jam in _jams.Of(host).Where(j => j.Host == host))
+            {
+                _jams.Remove(jam.Id, host, guest);
+            }
+
+            foreach (var party in _parties.Of(host).Where(p => p.Host == host))
+            {
+                _parties.Remove(party.Id, host, guest);
+            }
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>Unblocks someone.</summary>
+    /// <param name="id">Whom.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("Block/{id}")]
+    public ActionResult Unblock([FromRoute] Guid id)
+    {
+        _store.Block(Me, id, on: false);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Reports someone's review, or their name or picture, to whoever runs
+    /// the server: it's in the dashboard's Alerts, and a reported review is
+    /// hidden from whoever reported it.
+    /// </summary>
+    /// <param name="report">Who, on what, and why.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("Report")]
+    public async Task<ActionResult> Report([FromBody] ReportBody report)
+    {
+        var me = Me;
+        var about = UserName(report.UserId);
+        var item = report.ItemId is { } itemId ? Visible(itemId, _users.GetUserById(me)) : null;
+        if (about == null || report.UserId == me || (report.ItemId != null && item == null))
+        {
+            return NotFound();
+        }
+
+        var review = item == null ? null : _store.ReviewsOf(item.Id, me).FirstOrDefault(r => r.UserId == report.UserId);
+        if (!_store.AddReport(me, report.UserId, item?.Id))
+        {
+            return NoContent();
+        }
+
+        // Jellyfin keeps 512 characters of each.
+        static string Cut(string s) => s.Length > 500 ? s[..500] : s;
+        await _activity.CreateAsync(new ActivityLog(
+            Cut(item == null ? $"{NameOf(me)} reported {about} in Honu" : $"{NameOf(me)} reported {about}'s review of {item.Name} in Honu"),
+            "HonuSocialReport",
+            // No user: the dashboard lists it under Alerts, not Activity.
+            Guid.Empty)
+        {
+            LogSeverity = LogLevel.Warning,
+            ShortOverview = Cut(report.Reason),
+            Overview = Cut($"{report.Reason}{(review?.Text == null ? string.Empty : $": \"{review.Text}\"")}"),
+        }).ConfigureAwait(false);
+        return NoContent();
     }
 
     /// <summary>The asking user's Honu closed or switched profile: offline now.</summary>
@@ -185,7 +281,7 @@ public class SocialController : ControllerBase
     {
         var viewer = _users.GetUserById(Me);
         var friend = _users.GetUserById(id);
-        if (viewer == null || friend == null || friend.HasPermission(PermissionKind.IsDisabled))
+        if (viewer == null || friend == null || friend.HasPermission(PermissionKind.IsDisabled) || _store.Apart(viewer.Id, id))
         {
             return NotFound();
         }
@@ -267,17 +363,29 @@ public class SocialController : ControllerBase
             return NotFound();
         }
 
+        if (WordFilter.Refuses(review.Text))
+        {
+            return UnprocessableEntity();
+        }
+
         _store.SetReview(me, itemId, review.Stars, review.Text);
         return NoContent();
     }
 
-    /// <summary>Deletes your review.</summary>
+    /// <summary>Deletes your review, or (an admin) someone else's.</summary>
     /// <param name="itemId">The film or show.</param>
+    /// <param name="userId">Whose; yours when left out.</param>
     /// <returns>No content.</returns>
     [HttpDelete("Reviews/{itemId}")]
-    public ActionResult DeleteReview([FromRoute] Guid itemId)
+    public ActionResult DeleteReview([FromRoute] Guid itemId, [FromQuery] Guid? userId = null)
     {
-        _store.DeleteReview(Me, itemId);
+        var whose = userId ?? Me;
+        if (whose != Me && !IsAdmin(_users.GetUserById(Me)))
+        {
+            return Forbid();
+        }
+
+        _store.DeleteReview(whose, itemId);
         return NoContent();
     }
 
@@ -294,7 +402,7 @@ public class SocialController : ControllerBase
         }
 
         return _store
-            .Recent(me, id => Visible(id, user) != null, id => _users.GetUserById(id)?.HasPermission(PermissionKind.IsDisabled) == false)
+            .Recent(me, id => Visible(id, user) != null, id => _users.GetUserById(id)?.HasPermission(PermissionKind.IsDisabled) == false && !_store.Apart(me, id))
             .Select(r => new { r.ItemId, r.UserIds, r.At })
             .ToList();
     }
@@ -390,7 +498,7 @@ public class SocialController : ControllerBase
     /// <returns>The jam, or not found once it's over.</returns>
     [HttpGet("Jam/{id}")]
     public ActionResult<object> GetJam(Guid id) =>
-        _jams.Get(id, Me) is { } jam ? View(jam, Me) : NotFound();
+        _jams.Get(id, Me) is { } jam && !_store.Apart(jam.Host, Me) ? View(jam, Me) : NotFound();
 
     /// <summary>The host's check-in (every few seconds).</summary>
     /// <param name="id">The jam's id.</param>
@@ -406,7 +514,7 @@ public class SocialController : ControllerBase
     /// <returns>The jam.</returns>
     [HttpPost("Jam/{id}/Join")]
     public ActionResult<object> JoinJam(Guid id) =>
-        _jams.Join(id, Me) && _jams.Get(id, Me) is { } jam ? View(jam, Me) : NotFound();
+        _jams.Get(id, Me) is { } open && !_store.Apart(open.Host, Me) && _jams.Join(id, Me) && _jams.Get(id, Me) is { } jam ? View(jam, Me) : NotFound();
 
     /// <summary>Leaves a jam, or turns down its invite.</summary>
     /// <param name="id">The jam's id.</param>
@@ -424,7 +532,7 @@ public class SocialController : ControllerBase
     /// <returns>No content.</returns>
     [HttpPost("Jam/{id}/Invite/{userId}")]
     public ActionResult Invite(Guid id, Guid userId) =>
-        _users.GetUserById(userId) != null && _jams.Invite(id, Me, userId) ? NoContent() : NotFound();
+        _users.GetUserById(userId) != null && !_store.Apart(Me, userId) && _jams.Invite(id, Me, userId) ? NoContent() : NotFound();
 
     /// <summary>The host removes someone.</summary>
     /// <param name="id">The jam's id.</param>
@@ -500,7 +608,7 @@ public class SocialController : ControllerBase
     /// <returns>No content.</returns>
     [HttpPost("Party/{id}/Invite/{userId}")]
     public ActionResult InviteToParty(Guid id, Guid userId) =>
-        _users.GetUserById(userId) != null && _parties.Invite(id, Me, userId) ? NoContent() : NotFound();
+        _users.GetUserById(userId) != null && !_store.Apart(Me, userId) && _parties.Invite(id, Me, userId) ? NoContent() : NotFound();
 
     /// <summary>An invited person joins.</summary>
     /// <param name="id">The party's id.</param>
@@ -684,6 +792,19 @@ public sealed class QueueBody
 
     /// <summary>Gets or sets when the server got it (set by the server).</summary>
     public DateTime At { get; set; }
+}
+
+/// <summary>A report as the app sends it.</summary>
+public sealed class ReportBody
+{
+    /// <summary>Gets or sets whom it's about.</summary>
+    public Guid UserId { get; set; }
+
+    /// <summary>Gets or sets the film or show their review is on; null: the person.</summary>
+    public Guid? ItemId { get; set; }
+
+    /// <summary>Gets or sets why, as the app words it.</summary>
+    public string Reason { get; set; } = string.Empty;
 }
 
 /// <summary>A review as the app sends it.</summary>

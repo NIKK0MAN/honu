@@ -23,6 +23,10 @@ import 'jellyfin/jellyfin_client.dart' show honuVersion;
 import 'log.dart';
 import 'update_key.dart';
 
+/// The App Store's build (tools/store.sh): the store updates it, and Apple
+/// allows no downloaded programs, so no updater and no yt-dlp.
+const storeBuild = bool.fromEnvironment('HONU_STORE');
+
 /// The release friends get: GitHub's latest, which is never a test build
 /// (those are pre-releases). A test build (0.5.0-test.2) follows the newest
 /// release of any kind instead, so test releases update each other. Trying the updater, a build can follow a
@@ -231,6 +235,7 @@ bool _checking = false;
 /// and downloads it when there is one. Quiet on any failure (offline, GitHub
 /// down): Settings shows it, and the next call tries again.
 Future<void> checkForUpdate({bool again = false}) async {
+  if (storeBuild) return;
   final last = _checked;
   final lately =
       last != null && DateTime.now().difference(last) < const Duration(days: 1);
@@ -272,6 +277,7 @@ Future<void> checkForUpdate({bool again = false}) async {
 /// Checks now, then keeps an eye on it: a TV box that only ever sleeps would
 /// otherwise never hear of an update.
 Future<void> keepUpToDate() async {
+  if (storeBuild) return;
   await checkForUpdate();
   if (updateStatus.value == UpdateStatus.notInstalled) return; // and phones
   Timer.periodic(const Duration(hours: 1), (_) => checkForUpdate());
@@ -302,6 +308,7 @@ Future<String?> releaseNotes(String version) async {
 
 /// Applies the downloaded update and starts the new Honu.
 Future<void> restartToUpdate() async {
+  if (storeBuild) return;
   final update = updateReady.value;
   if (update == null) return;
   final file = update.file.path;

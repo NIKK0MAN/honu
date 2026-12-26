@@ -4,7 +4,9 @@
 // page. About (Figma "Settings · About"): version, updates, what's new.
 import 'dart:io';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/downloads.dart' show byteSize, downloads;
 import '../../core/image_store.dart';
@@ -180,12 +182,49 @@ class _SettingsPageState extends State<SettingsPage> {
     eyebrow: 'About',
     title: 'Privacy',
     body:
-        'No analytics and no ads. Honu contacts your Jellyfin server, GitHub '
-        'for updates, and YouTube or another site when you play a trailer. '
+        'No analytics and no ads. Honu contacts your Jellyfin server, '
+        '${storeBuild ? '' : 'GitHub for updates, '}and YouTube or another '
+        'site when you play a trailer. '
         'If your server has Honu Social, people on it see your status, what '
         'you play in any Jellyfin app, your favourites and your ratings. '
         'Invisible hides all of that except reviews.',
   );
+
+  Future<void> _unblock(Social social, String id) async {
+    try {
+      await social.block(id, on: false);
+    } on JellyfinException {
+      if (!mounted) return;
+      await showNote(
+        context,
+        eyebrow: 'Blocked people',
+        title: 'That didn’t work',
+        body: 'The server didn’t answer. Try again in a moment.',
+      );
+    }
+  }
+
+  /// A page of Honu's own, in the browser.
+  Future<void> _web(String page) async {
+    final url = 'https://github.com/NIKK0MAN/honu/$page';
+    try {
+      if (await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } on PlatformException {
+      // No browser: say where it is instead.
+    }
+    if (!mounted) return;
+    await showNote(
+      context,
+      eyebrow: 'About',
+      title: 'Couldn’t open the browser',
+      body: 'The page is at $url',
+    );
+  }
 
   String _language(String key) {
     final code = _config?[key] as String?;
@@ -605,6 +644,19 @@ class _SettingsPageState extends State<SettingsPage> {
               social.setStatus,
             ),
           ),
+        if (Social.current case final social?
+            when social.blocked?.isNotEmpty ?? false)
+          _row(
+            'Blocked people',
+            value: '${social.blocked!.length}',
+            opens: true,
+            onSelect: () => _choose<String?>(
+              'Blocked people',
+              {for (final b in social.blocked!) b.id: 'Unblock ${b.name}'},
+              null,
+              (id) => _unblock(social, id!),
+            ),
+          ),
         _row(
           'Switch profile',
           heading: Social.current?.available ?? false ? 'Account' : null,
@@ -769,7 +821,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // on the left.
         _row('Version', value: honuVersion),
         // A phone updates from its app store.
-        if (!phoneLayout)
+        if (!phoneLayout && !storeBuild)
           _row(
             'Updates',
             value: switch (updateStatus.value) {
@@ -786,8 +838,21 @@ class _SettingsPageState extends State<SettingsPage> {
                 ? restartToUpdate()
                 : checkForUpdate(again: true),
           ),
-        _row('What’s new', opens: true, onSelect: _whatsNew),
+        if (!storeBuild) _row('What’s new', opens: true, onSelect: _whatsNew),
         _row('Privacy', value: 'No analytics', opens: true, onSelect: _privacy),
+        // The TV has no browser to open them in.
+        if (phoneLayout || desktopLayout) ...[
+          _row(
+            'Privacy policy',
+            opens: true,
+            onSelect: () => _web('blob/main/docs/privacy.md'),
+          ),
+          _row(
+            'Help and contact',
+            opens: true,
+            onSelect: () => _web('blob/main/docs/help.md'),
+          ),
+        ],
         _row(
           'Open-source licences',
           opens: true,

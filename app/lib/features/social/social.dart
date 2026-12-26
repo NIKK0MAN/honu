@@ -144,6 +144,18 @@ class Social extends ChangeNotifier {
   /// Everyone else on the server: online first, then by name.
   List<Friend> friends = const [];
 
+  /// People you blocked; null when this server's Honu Social is too old to
+  /// block or report.
+  List<({String id, String name})>? blocked;
+
+  /// You run this server: you may delete others' reviews.
+  bool admin = false;
+
+  Future<void> block(String id, {bool on = true}) async {
+    await jellyfin.block(id, on: on);
+    await refresh();
+  }
+
   List<Friend> get online => [
     for (final f in friends)
       if (f.status != null) f,
@@ -194,6 +206,12 @@ class Social extends ChangeNotifier {
         for (final f in (r['Friends'] as List? ?? const []).cast<Map>())
           Friend(f),
       ];
+      blocked = [
+        for (final b in (r['Blocked'] as List? ?? const []).cast<Map>())
+          (id: b['Id'] as String, name: b['Name'] as String? ?? ''),
+      ];
+      if (r['Blocked'] == null) blocked = null;
+      admin = r['Admin'] == true;
       // A friend's new picture shows on the next check (an older plugin
       // sends no version: their picture shows as first loaded).
       for (final f in (r['Friends'] as List? ?? const []).cast<Map>()) {

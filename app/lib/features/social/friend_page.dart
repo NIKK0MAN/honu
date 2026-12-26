@@ -26,6 +26,7 @@ import '../music/cover_tint.dart';
 import '../playback/item_menu.dart';
 import '../playback/open_item.dart';
 import 'edit_profile.dart';
+import 'report.dart';
 import 'social.dart';
 
 /// Someone's avatar clicked anywhere (a poster's watchers, a jam's or a
@@ -152,6 +153,17 @@ class _FriendPageState extends State<FriendPage> {
     } on JellyfinException {
       if (mounted && _recent == null) setState(() => _failed = true);
     }
+  }
+
+  Future<void> _report() async {
+    await reportOrBlock(
+      context,
+      widget.social,
+      id: widget.friendId,
+      name: _friend?.name ?? '',
+    );
+    // Blocked: there's no page of theirs to be on.
+    if (mounted && _friend == null) await Navigator.of(context).maybePop();
   }
 
   /// The friend as last heard (they may go offline while you look).
@@ -313,6 +325,13 @@ class _FriendPageState extends State<FriendPage> {
                                                   if (mounted) setState(() {});
                                                 },
                                               ),
+                                            )
+                                          else if (friend != null &&
+                                              widget.social.blocked != null)
+                                            HonuIconButton(
+                                              icon: HonuIcons.more,
+                                              semanticLabel: 'Report or block',
+                                              onPressed: _report,
                                             ),
                                         ],
                                       ),

@@ -50,6 +50,12 @@ public sealed record Watched(Guid UserId, Guid ItemId, DateTime At, Kind Kind = 
 /// </summary>
 public sealed record Review(Guid UserId, Guid ItemId, double Stars, string? Text, DateTime At);
 
+/// <summary>
+/// Someone reported <paramref name="About"/>: their review of
+/// <paramref name="ItemId"/>, or (null) their name or picture.
+/// </summary>
+public sealed record Report(Guid By, Guid About, Guid? ItemId, DateTime At);
+
 /// <summary>Statuses, check-ins and the watch log, kept in one JSON file.</summary>
 public sealed class SocialStore
 {
@@ -382,7 +388,9 @@ public sealed class SocialStore
 
     /// <summary>
     /// Reviews of <paramref name="item"/>: <paramref name="viewer"/>'s first,
-    /// then everyone else's, newest first.
+    /// then everyone else's, newest first. Leaves out anyone
+    /// <see cref="Apart"/>, and a review the viewer reported (until it's
+    /// written anew).
     /// </summary>
     /// <param name="item">The film or show.</param>
     /// <param name="viewer">Who's asking.</param>
@@ -392,10 +400,77 @@ public sealed class SocialStore
         lock (_lock)
         {
             return _saved.Reviews
-                .Where(r => r.ItemId == item)
+                .Where(r => r.ItemId == item && !Apart(viewer, r.UserId))
+                .Where(r => !_saved.Reports.Any(p => p.By == viewer && p.About == r.UserId && p.ItemId == item && p.At >= r.At))
                 .OrderByDescending(r => r.UserId == viewer)
                 .ThenByDescending(r => r.At)
                 .ToList();
+        }
+    }
+
+    /// <summary><paramref name="user"/> blocks <paramref name="other"/>, or stops.</summary>
+    /// <param name="user">Who blocks.</param>
+    /// <param name="other">Whom.</param>
+    /// <param name="on">Block, or unblock.</param>
+    public void Block(Guid user, Guid other, bool on)
+    {
+        lock (_lock)
+        {
+            if (!_saved.Blocks.TryGetValue(user, out var blocked))
+            {
+                blocked = _saved.Blocks[user] = new();
+            }
+
+            if (on ? blocked.Add(other) : blocked.Remove(other))
+            {
+                Save();
+            }
+        }
+    }
+
+    /// <summary>Whom <paramref name="user"/> blocked.</summary>
+    /// <param name="user">The user.</param>
+    /// <returns>Their ids.</returns>
+    public IReadOnlyList<Guid> BlockedBy(Guid user)
+    {
+        lock (_lock)
+        {
+            return _saved.Blocks.TryGetValue(user, out var blocked) ? blocked.ToList() : Array.Empty<Guid>();
+        }
+    }
+
+    /// <summary>Whether either blocked the other: neither sees anything of the other.</summary>
+    /// <param name="a">One.</param>
+    /// <param name="b">The other.</param>
+    /// <returns>Whether to keep them apart.</returns>
+    public bool Apart(Guid a, Guid b)
+    {
+        lock (_lock)
+        {
+            return (_saved.Blocks.TryGetValue(a, out var by) && by.Contains(b))
+                || (_saved.Blocks.TryGetValue(b, out by) && by.Contains(a));
+        }
+    }
+
+    /// <summary>Remembers a report, so what it's about is hidden from whoever made it.</summary>
+    /// <param name="by">Who reports.</param>
+    /// <param name="about">Whom.</param>
+    /// <param name="item">The film or show their review is on; null: the person.</param>
+    /// <returns>False when they reported this already: nobody can flood the admin.</returns>
+    public bool AddReport(Guid by, Guid about, Guid? item)
+    {
+        lock (_lock)
+        {
+            var written = _saved.Reviews.FirstOrDefault(r => r.UserId == about && r.ItemId == item)?.At;
+            if (_saved.Reports.Any(p => p.By == by && p.About == about && p.ItemId == item && !(p.At < written)))
+            {
+                return false;
+            }
+
+            _saved.Reports.RemoveAll(p => p.By == by && p.About == about && p.ItemId == item);
+            _saved.Reports.Add(new Report(by, about, item, _now()));
+            Save();
+            return true;
         }
     }
 
@@ -480,5 +555,10 @@ public sealed class SocialStore
         public List<Watched> Log { get; set; } = new();
 
         public List<Review> Reviews { get; set; } = new();
+
+        /// <summary>Gets or sets whom each person blocked.</summary>
+        public Dictionary<Guid, HashSet<Guid>> Blocks { get; set; } = new();
+
+        public List<Report> Reports { get; set; } = new();
     }
 }

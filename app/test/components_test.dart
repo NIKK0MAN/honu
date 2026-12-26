@@ -218,6 +218,7 @@ void main() {
     (t) async {
       // Bare marks and the playback buttons are smaller on purpose.
       const small = {
+        HonuIcons.more,
         HonuIcons.close,
         HonuIcons.check,
         HonuIcons.minus,

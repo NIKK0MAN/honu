@@ -27,6 +27,8 @@ import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../../ui/user_face.dart';
 import '../note.dart';
+import 'report.dart';
+import 'social.dart';
 
 /// The Friends section's heading: "Friends · ★ 4.5" (out of five).
 String reviewsTitle(Reviews r) => r.average == null
@@ -176,7 +178,9 @@ class _ReviewCardsState extends State<ReviewCards> {
                 opacity: dim ? 0.5 : 1,
                 child: _FriendReview(
                   jellyfin: widget.jellyfin,
+                  item: widget.item,
                   review: r,
+                  onChanged: widget.onChanged,
                   tint: widget.tint,
                   open: _open == r.userId,
                   onToggle: () => setState(
@@ -255,8 +259,14 @@ Widget _button(HonuIcons icon, String label, VoidCallback onPressed) =>
     );
 
 /// An open review's contents under the pill's part: [body] (three
-/// lines), [count] bottom left and [post] bottom right.
-Widget _inside({required Widget body, Widget? count, Widget? post}) => Stack(
+/// lines), [count] bottom left and [post] bottom right; [more] on the low
+/// part of the top edge.
+Widget _inside({
+  required Widget body,
+  Widget? count,
+  Widget? post,
+  Widget? more,
+}) => Stack(
   clipBehavior: Clip.none,
   children: [
     Positioned(
@@ -266,6 +276,7 @@ Widget _inside({required Widget body, Widget? count, Widget? post}) => Stack(
       height: _lines * 3,
       child: body,
     ),
+    if (more != null) Positioned(right: 14, top: 44, child: more),
     if (post != null)
       Positioned(
         left: 28,
@@ -457,7 +468,9 @@ class _Lit extends CustomPainter {
 class _FriendReview extends StatefulWidget {
   const _FriendReview({
     required this.jellyfin,
+    required this.item,
     required this.review,
+    required this.onChanged,
     required this.tint,
     required this.open,
     required this.onToggle,
@@ -465,7 +478,9 @@ class _FriendReview extends StatefulWidget {
   });
 
   final Jellyfin jellyfin;
+  final MediaItem item;
   final Review review;
+  final VoidCallback onChanged;
   final Color? tint;
   final bool open;
   final VoidCallback onToggle;
@@ -499,6 +514,9 @@ class _FriendReviewState extends State<_FriendReview> {
     final words = r.text?.trim() ?? '';
     final has = words.isNotEmpty;
     final stars = '${r.stars / 2} stars';
+    // On the TV, from their page.
+    final social = Social.current;
+    final report = desktopLayout && social?.blocked != null;
     final head = _head(
       context,
       jellyfin: widget.jellyfin,
@@ -547,6 +565,19 @@ class _FriendReviewState extends State<_FriendReview> {
             inside: !has
                 ? null
                 : _inside(
+                    more: !report
+                        ? null
+                        : _button(HonuIcons.more, 'Report or block', () async {
+                            if (await reportOrBlock(
+                              context,
+                              social!,
+                              id: r.userId,
+                              name: r.name,
+                              item: widget.item,
+                            )) {
+                              widget.onChanged();
+                            }
+                          }),
                     body: _Scrolls(
                       controller: _scroll,
                       child: SingleChildScrollView(
@@ -694,7 +725,7 @@ class _YourReviewState extends State<_YourReview>
       }
       widget.onChanged();
       return true;
-    } on JellyfinException {
+    } on JellyfinException catch (e) {
       // Left as it was, to try again.
       if (mounted) {
         unawaited(
@@ -702,7 +733,10 @@ class _YourReviewState extends State<_YourReview>
             context,
             eyebrow: 'Your review',
             title: 'Couldn’t save your review',
-            body: 'The server didn’t answer. Try again in a moment.',
+            body: e.badWords
+                ? 'It has a word that isn’t allowed here. Change it, then post '
+                      'again.'
+                : 'The server didn’t answer. Try again in a moment.',
           ),
         );
       }

@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- Report or block someone, from their page or their review (needs the new Honu Social). Reports show in the Jellyfin dashboard's Alerts. Unblock in Settings, under Profile.
+- Honu Social refuses reviews with slurs or calls to self-harm, and whoever runs the server can delete any review.
+- Settings, under About: the privacy policy, and help and contact.
+- App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
+
 ### Fixed
 - Home's Recently added rows follow the tabs' order for everyone: Movies, TV, Music, Books. They used each account's order on the server.
 - Finding servers and nearby jams works on a Mac with a VPN on.

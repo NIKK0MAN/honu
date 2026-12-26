@@ -4,6 +4,12 @@ Honu Social is an optional plugin for the person who runs the Jellyfin server. I
 
 Tell the people on your server before you install it. Once they've opened Honu, others on the server can see what they play. [Privacy](privacy.md#with-honu-social) has the full list.
 
+## Reports and blocking
+
+Anyone can report a review or a person in Honu. You'll find reports in Jellyfin's dashboard, under Alerts. To delete a review, sign in to Honu as an administrator, open the review, press the three dots, then **Delete this review**.
+
+People can block each other. Neither then sees the other's status, reviews or invites.
+
 ## Install
 
 You need Jellyfin 12.4 or newer.

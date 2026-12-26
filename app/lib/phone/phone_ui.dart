@@ -837,6 +837,8 @@ class PhoneChip extends StatelessWidget {
     );
     return PhoneFixedText(
       child: Semantics(
+        // Its own stop for VoiceOver, not part of what it sits in.
+        container: true,
         button: true,
         selected: lit,
         child: PhonePress(

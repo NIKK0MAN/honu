@@ -5,8 +5,8 @@ Honu has no ads, no analytics and no cloud service.
 ## What Honu connects to
 
 - **Your Jellyfin server**, for everything you browse and play. The server sees your device's name and what you play, as it does with any Jellyfin app.
-- **GitHub**, to check for updates and download them.
-- **YouTube, or whichever site hosts a trailer**, only when you play one. On computers Honu uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) for this. It downloads yt-dlp from GitHub the first time and keeps it up to date.
+- **GitHub**, to check for updates and download them. The App Store version doesn't: the App Store updates it.
+- **YouTube, or whichever site hosts a trailer**, only when you play one. On phones and in the Mac App Store version, the trailer opens in your browser or the YouTube app. On other computers Honu uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) for this. It downloads yt-dlp from GitHub the first time and keeps it up to date.
 - **Your home network**, to find Jellyfin servers and nearby music jams.
 
 ## With Honu Social
@@ -23,4 +23,12 @@ Set your status to **Invisible** to hide all of it, except ratings and reviews o
 
 ## On your device
 
-[SECURITY.md](../SECURITY.md) explains where Honu keeps your sign-in.
+Honu keeps your settings, pictures it has already loaded, and anything you download. [SECURITY.md](../SECURITY.md) explains where it keeps your sign-in. Removing a profile signs it out. On a phone, deleting the app deletes the rest.
+
+If you pick a photo for your profile or a playlist, Honu sends that one to your server and nowhere else. It doesn't use the camera, the microphone or your location.
+
+## Your account and your data
+
+Honu's makers have no servers and never receive your data. Your account, what you've played and your reviews are on the Jellyfin server you sign in to, and the person who runs it can see and delete them. Ask them to delete your account. You can delete your own reviews in Honu.
+
+Questions: see [Help and contact](help.md).

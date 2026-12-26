@@ -6,16 +6,14 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../features/details/details_settings.dart';
-import '../features/note.dart';
 import '../ui/focusable.dart';
 import '../ui/reload_on_save.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/music/cover_tint.dart';
-import '../core/playback/trailers.dart' show webLink;
 import '../features/playback/play.dart';
+import '../features/player/trailer_page.dart' show openTrailerLink;
 import '../ui/blurhash.dart';
 import '../ui/logo.dart';
 import '../ui/icons.dart';
@@ -213,18 +211,8 @@ class _PhoneDetailsState extends State<PhoneDetails>
         // Fall back to the web trailer.
       }
     }
-    if (webLink(_item.remoteTrailer ?? '') case final url?) {
-      try {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      } on Object {
-        if (!mounted) return;
-        await showNote(
-          context,
-          eyebrow: 'Trailer',
-          title: 'Couldn’t open the trailer',
-          body: 'This phone has no app that opens YouTube links.',
-        );
-      }
+    if (_item.remoteTrailer case final url? when mounted) {
+      await openTrailerLink(context, url);
     }
   }
 
