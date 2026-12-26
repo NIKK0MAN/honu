@@ -28,6 +28,7 @@ import 'phone_menu.dart';
 import 'phone_settings_panel.dart';
 import '../ui/sheet.dart' show PanelHost, SidePanel;
 import '../features/social/reviews.dart';
+import '../features/social/social.dart';
 import 'phone_person.dart';
 import '../core/layout_mode.dart' show isTablet, phoneWindow;
 import 'phone_ui.dart';
@@ -171,6 +172,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
 
   Future<void> _loadReviews() async {
     if (_item.isEpisode || _item.isCollection) return;
+    if (Social.current?.tooOld ?? false) return;
     try {
       final r = await _jf.socialReviews(widget.item.id);
       if (mounted) setState(() => _reviews = r);

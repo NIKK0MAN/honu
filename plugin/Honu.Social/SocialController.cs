@@ -229,6 +229,8 @@ public class SocialController : ControllerBase
             return NotFound();
         }
 
+        // The app's own reasons are short; nobody writes the admin an essay.
+        var reason = report.Reason.Length > 60 ? report.Reason[..60] : report.Reason;
         var review = item == null ? null : _store.ReviewsOf(item.Id, me).FirstOrDefault(r => r.UserId == report.UserId);
         if (!_store.AddReport(me, report.UserId, item?.Id))
         {
@@ -244,8 +246,8 @@ public class SocialController : ControllerBase
             Guid.Empty)
         {
             LogSeverity = LogLevel.Warning,
-            ShortOverview = Cut(report.Reason),
-            Overview = Cut($"{report.Reason}{(review?.Text == null ? string.Empty : $": \"{review.Text}\"")}"),
+            ShortOverview = reason,
+            Overview = Cut($"{reason}{(review?.Text == null ? string.Empty : $": \"{review.Text}\"")}"),
         }).ConfigureAwait(false);
         return NoContent();
     }
@@ -259,7 +261,7 @@ public class SocialController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Sets the asking user's status (SO-3, SO-4).</summary>
+    /// <summary>Sets the asking user's status.</summary>
     /// <param name="status">Online, Away, Dnd or Invisible.</param>
     /// <returns>No content.</returns>
     [HttpPost("Status")]
@@ -270,7 +272,7 @@ public class SocialController : ControllerBase
     }
 
     /// <summary>
-    /// A friend's profile (SO-8): what they watched, listened to and read
+    /// A friend's profile: what they watched, listened to and read
     /// lately and their favourite films and shows, only those the asking
     /// user may see.
     /// </summary>
@@ -313,7 +315,7 @@ public class SocialController : ControllerBase
     }
 
     /// <summary>
-    /// Everyone's reviews of a film or show (SO-9, SO-10): yours first, the
+    /// Everyone's reviews of a film or show: yours first, the
     /// average of all stars, and who wrote each.
     /// </summary>
     /// <param name="itemId">The film or show.</param>
@@ -349,7 +351,7 @@ public class SocialController : ControllerBase
         };
     }
 
-    /// <summary>Saves your review, replacing your old one (SO-9b).</summary>
+    /// <summary>Saves your review, replacing your old one.</summary>
     /// <param name="itemId">The film or show.</param>
     /// <param name="review">Stars (1–10) and optional text (up to 280).</param>
     /// <returns>No content.</returns>
@@ -389,7 +391,7 @@ public class SocialController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Films and series friends started lately (SO-7).</summary>
+    /// <summary>Films and series friends started lately.</summary>
     /// <returns>Item ids with who watched them, newest first.</returns>
     [HttpGet("Recent")]
     public ActionResult<object> Recent()

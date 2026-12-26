@@ -74,8 +74,8 @@ class _SignedInState extends State<SignedIn> {
     _live.commands
         .where((c) => remoteCommands.contains(c.type))
         .listen((c) => applyRemote(music, jf, c));
-    jams.attach(jf, music); // MU-8
-    // Watch parties (SO-13): joining opens the player in step.
+    jams.attach(jf, music);
+    // Watch parties: joining opens the player in step.
     parties
       ..attach(jf, _live.commands)
       ..openPlayer = (item, at) => Navigator.of(context).push(

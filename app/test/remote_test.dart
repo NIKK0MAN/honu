@@ -1,4 +1,4 @@
-// Commands from your other devices (MU-7) applied to the music here.
+// Commands from your other devices applied to the music here.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

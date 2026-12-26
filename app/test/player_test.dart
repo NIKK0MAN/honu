@@ -435,7 +435,7 @@ void main() {
     expect(video.position, const Duration(minutes: 21), reason: 'resumed');
     expect(video.uri, contains('/Videos/e24/stream?static=true'));
     expect(_askedHow?['DeviceProfile'], isNotNull, reason: 'told the server');
-    // HDR (PL-11): HDR10 and HLG are the player's to tone-map; Dolby Vision
+    // HDR: HDR10 and HLG are the player's to tone-map; Dolby Vision
     // alone (profile 5) is the server's to convert.
     final ranges =
         ((((_askedHow!['DeviceProfile'] as Map)['CodecProfiles'] as List).single

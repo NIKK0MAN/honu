@@ -1,4 +1,4 @@
-// Edit profile (SO-8; Figma D10c, M23): your own name and picture, from
+// Edit profile (Figma D10c, M23): your own name and picture, from
 // your profile page. Desktop and TV: the glass sheet with Edit details'
 // rows, field and buttons (the TV changes the name only: no files to pick
 // with a remote). Phone: the hold menu's plastic tray, its rows and the

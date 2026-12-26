@@ -99,7 +99,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     };
   }
 
-  // The Playing on menu (MU-7), grown out of the pill.
+  // The Playing on menu, grown out of the pill.
   bool _menuOpen = false;
   Timer? _tick; // moves another device's progress on between reports
 
@@ -450,7 +450,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
 }
 
 /// The pod without its disc (the disc is drawn on top so it can move).
-/// With another device's music (MU-7) it shows that song, "On Desktop",
+/// With another device's music it shows that song, "On Desktop",
 /// and its buttons control that device. The last button opens Playing on.
 class _Pod extends StatelessWidget {
   const _Pod({
@@ -528,7 +528,7 @@ class _Pod extends StatelessWidget {
                   // Scrolls through when it doesn't fit.
                   HonuMarquee(
                     HonuText.label(
-                      // In a jam (MU-8, Figma 11j): how many are in it.
+                      // In a jam (Figma 11j): how many are in it.
                       switch (jams.current) {
                         final jam? =>
                           'Jam · ${jam.people} '

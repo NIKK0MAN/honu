@@ -60,7 +60,7 @@ Future<void> showSongMenu(
           children: [
             HonuSheetHeader(eyebrow: track.artist ?? 'Song', title: track.name),
             if (!isCompactSheet(sheet)) const SizedBox(height: 16),
-            // A guest in a jam: songs go to the jam (MU-8).
+            // A guest in a jam: songs go to the jam.
             if (jams.joined != null && !music.active) ...[
               if (queueIndex == null)
                 HonuSheetRow(

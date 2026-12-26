@@ -142,7 +142,7 @@ extension JellyfinSocial on Jellyfin {
     return r;
   }
 
-  // Your own profile (SO-8). Jellyfin 12 lets users change their own name
+  // Your own profile. Jellyfin 12 lets users change their own name
   // and picture unless an admin turned off their "preference access"
   // (Jellyfin answers 403, as JellyfinError.unauthorized).
 

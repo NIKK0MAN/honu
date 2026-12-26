@@ -19,4 +19,6 @@ You need Jellyfin 12.4 or newer.
 3. Check that the account Jellyfin runs as can read the file.
 4. Restart Jellyfin. **Honu Social** appears under Plugins in the dashboard.
 
+The App Store version of Honu needs Honu Social 0.7.1 or newer: older ones can't report or block, so it leaves the social parts out.
+
 To update it, replace the file and restart Jellyfin. To remove it, delete the folder and restart.

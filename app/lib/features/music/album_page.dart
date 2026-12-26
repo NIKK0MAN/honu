@@ -87,7 +87,7 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   ({bool edit, bool own}) _rights = (edit: false, own: false);
   late _Tab _tab = widget.queueOnly ? _Tab.queue : _Tab.album;
 
-  /// Now Playing follows the music (MU-7): this device's while it plays
+  /// Now Playing follows the music: this device's while it plays
   /// here, else another device's, as it moves between them.
   MusicPlayer? get _music {
     final here = HonuServices.maybeOf(context)?.music;
@@ -131,11 +131,11 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   // grows out of the pod; B or the settings button closes it.
   bool _menuOpen = false;
 
-  // Or the Playing on menu (MU-7), from its own button.
+  // Or the Playing on menu, from its own button.
   bool _playingOn = false;
   final _playingOnNode = FocusNode();
 
-  // Or the Volume menu (desktop, PL-14), from its own button.
+  // Or the Volume menu (desktop), from its own button.
   bool _volume = false;
   final _volumeNode = FocusNode();
 
@@ -616,7 +616,7 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
       subtitle: inQueue
           ? [
               ?track.artist,
-              // In a jam: who added it (MU-8).
+              // In a jam: who added it.
               if (jams.addedBy(music, music.index + i) case final who?)
                 'Added by $who',
             ].join(' · ')

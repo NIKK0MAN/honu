@@ -456,12 +456,17 @@ public sealed class SocialStore
     /// <param name="by">Who reports.</param>
     /// <param name="about">Whom.</param>
     /// <param name="item">The film or show their review is on; null: the person.</param>
-    /// <returns>False when they reported this already: nobody can flood the admin.</returns>
+    /// <returns>False when there's no such review, or they reported it already: nobody can flood the admin.</returns>
     public bool AddReport(Guid by, Guid about, Guid? item)
     {
         lock (_lock)
         {
             var written = _saved.Reviews.FirstOrDefault(r => r.UserId == about && r.ItemId == item)?.At;
+            if (item != null && written == null)
+            {
+                return false; // no such review
+            }
+
             if (_saved.Reports.Any(p => p.By == by && p.About == about && p.ItemId == item && !(p.At < written)))
             {
                 return false;
@@ -471,6 +476,27 @@ public sealed class SocialStore
             _saved.Reports.Add(new Report(by, about, item, _now()));
             Save();
             return true;
+        }
+    }
+
+    /// <summary>Drops everything kept about someone whose account is gone.</summary>
+    /// <param name="user">Who.</param>
+    public void Forget(Guid user)
+    {
+        lock (_lock)
+        {
+            _saved.Statuses.Remove(user);
+            _saved.Opened!.Remove(user);
+            _saved.Log.RemoveAll(w => w.UserId == user);
+            _saved.Reviews.RemoveAll(r => r.UserId == user);
+            _saved.Reports.RemoveAll(r => r.By == user || r.About == user);
+            _saved.Blocks.Remove(user);
+            foreach (var blocked in _saved.Blocks.Values)
+            {
+                blocked.Remove(user);
+            }
+
+            Save();
         }
     }
 

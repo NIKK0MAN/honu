@@ -406,7 +406,7 @@ void main() {
       2,
       reason: 'only Join and Decline while it shows',
     );
-    // Do not disturb hides it (SO-3); back to Online, it's there again.
+    // Do not disturb hides it; back to Online, it's there again.
     Future<void> status(HonuStatus to) async {
       // As setStatus does, without the server (its timers on this clock).
       social.mine = to;

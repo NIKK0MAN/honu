@@ -4,7 +4,7 @@
 // on the pill, then the pill fades in (the mini player's disc moves the
 // same way). A friend's pod: what they're watching. Yours: your status
 // and Settings. Back closes it the other way round. A jam nearby, or an
-// invite to one (MU-8, Figma 11l), opens the same way as the host's pod
+// invite to one (Figma 11l), opens the same way as the host's pod
 // with Join and Decline, without holding focus: the bumpers and Right from
 // the nav bar reach it.
 import 'dart:async';
@@ -151,7 +151,7 @@ class PresenceState extends State<Presence> {
   _Invite? get _offer => _open == null ? _invite() : null;
 
   /// A watch party invite first (Figma 16b), else a jam (11l). None in
-  /// Do not disturb (SO-3); a live one shows again when you're back.
+  /// Do not disturb; a live one shows again when you're back.
   _Invite? _invite() {
     if (_social.mine == HonuStatus.doNotDisturb) return null;
     if (parties.offer case final p?) {

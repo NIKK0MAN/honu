@@ -916,7 +916,7 @@ class Jam {
             invited.where((m) => m.id == userId).firstOrNull?.name;
 }
 
-/// Another of your devices (MU-7): its name and what it's playing, if
+/// Another of your devices: its name and what it's playing, if
 /// anything (the song, paused or not, where, and the queue's ids).
 typedef OtherDevice = ({
   String sessionId,

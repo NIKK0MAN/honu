@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/updates.dart' show storeBuild;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../ui/layout.dart';
 import '../../ui/nav.dart';
@@ -148,6 +149,10 @@ class Social extends ChangeNotifier {
   /// block or report.
   List<({String id, String name})>? blocked;
 
+  /// The App Store asks for a way to report and block wherever people's
+  /// words show: with a Honu Social that has none, they don't.
+  bool tooOld = false;
+
   /// You run this server: you may delete others' reviews.
   bool admin = false;
 
@@ -195,6 +200,8 @@ class Social extends ChangeNotifier {
         reading: nowReading.value,
       );
       if (picked != _picked) return;
+      tooOld = storeBuild && r['Blocked'] == null;
+      if (tooOld) return;
       available = true;
       mine = switch (r['Status']) {
         'Away' => HonuStatus.away,

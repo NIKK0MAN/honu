@@ -13,7 +13,7 @@ import 'jams.dart';
 import 'music.dart';
 
 class Devices extends ChangeNotifier {
-  // A jam you're a guest in shows as the host's device (MU-8).
+  // A jam you're a guest in shows as the host's device.
   Devices() {
     jams.addListener(notifyListeners);
   }

@@ -234,7 +234,7 @@ class HonuSettings extends ChangeNotifier {
   set downloadOnCellular(bool on) =>
       _write(_read()..['downloadOnCellular'] = on);
 
-  /// Honu's own volume on this device (desktop, PL-14), 0 to 1.
+  /// Honu's own volume on this device (desktop), 0 to 1.
   double get volume =>
       ((_read()['volume'] as num?)?.toDouble() ?? 1).clamp(0.0, 1.0);
   set volume(double v) => _write(_read()..['volume'] = v);

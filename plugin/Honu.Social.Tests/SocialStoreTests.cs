@@ -249,6 +249,34 @@ public class SocialStoreTests
     }
 
     [Fact]
+    public void OnlyARealReviewCanBeReported()
+    {
+        var s = Store();
+        Assert.False(s.AddReport(Bo, Ana, Film));
+        s.SetReview(Ana, Film, 4, "Good");
+        Assert.True(s.AddReport(Bo, Ana, Film));
+        Assert.False(s.AddReport(Bo, Ana, Film));
+        Assert.True(s.AddReport(Bo, Ana, null)); // the person
+    }
+
+    [Fact]
+    public void ADeletedAccountLeavesNothing()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + "/HonuSocial.json");
+        var s = Store(path);
+        s.SetStatus(Ana, Status.Away);
+        s.CheckIn(Ana, false);
+        s.Started(Ana, Film);
+        s.SetReview(Ana, Film, 4, "Good");
+        s.AddReport(Bo, Ana, Film);
+        s.Block(Ana, Bo, true);
+        s.Block(Bo, Ana, true);
+        Assert.Contains(Ana.ToString(), File.ReadAllText(path));
+        s.Forget(Ana);
+        Assert.DoesNotContain(Ana.ToString(), File.ReadAllText(path));
+    }
+
+    [Fact]
     public void StatusesAndLogSurviveARestart()
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + "/HonuSocial.json");

@@ -102,7 +102,7 @@ class MusicPlayer extends ChangeNotifier {
   Object? _state;
   List<MediaItem> _songs = const [];
 
-  /// What was last shared with your other devices (MU-7).
+  /// What was last shared with your other devices.
   Object? _shared;
 
   /// Seeks so far: each one is shared (see [_shareQueue]).
@@ -228,7 +228,7 @@ class MusicPlayer extends ChangeNotifier {
   bool get playing => value.isPlaying;
 
   /// While nothing plays here, the music may be on another of your devices
-  /// (MU-7): then songs started or queued here go there. [command] is
+  ///: then songs started or queued here go there. [command] is
   /// PlayNow, PlayNext or PlayLast; true when that device took them.
   Future<bool> Function(String command, List<MediaItem> tracks, int start)?
   elsewhere;
@@ -272,7 +272,7 @@ class MusicPlayer extends ChangeNotifier {
   bool _starting = false, _opening = false, _silent = false;
 
   // The next song, opened during the last seconds of this one, so it
-  // starts the moment this ends (MU-3: no pause to load between songs).
+  // starts the moment this ends (no pause to load between songs).
   VideoPlayerController? _ready;
   MediaItem? _readyTrack;
 
@@ -442,7 +442,7 @@ class MusicPlayer extends ChangeNotifier {
           // Started: playing, though the player may not say so yet (other
           // devices showed it paused until the next report, 10 s later).
           paused: phase == PlaybackPhase.started ? false : !playing,
-          // The whole queue, so another device can take it over (MU-7).
+          // The whole queue, so another device can take it over.
           queue: [for (final t in _queue) t.id],
           repeat: _repeat.server,
           shuffle: _shuffle,
@@ -475,10 +475,10 @@ class MusicPlayer extends ChangeNotifier {
     }
   }
 
-  /// Carries on (remote control, MU-7).
+  /// Carries on (remote control).
   void resume() => _player?.play();
 
-  /// Jumps within the song (remote control, MU-7).
+  /// Jumps within the song (remote control).
   void seekTo(Duration at) {
     _seeks++;
     _player?.seekTo(at);

@@ -84,6 +84,11 @@ void main() {
         ('uchardet', 'Reads subtitles, under the LGPL 2.1.', 'LGPL-2.1'),
         ('Mbed TLS', 'Secure connections for films.', 'Apache-2.0'),
         ('libxml2', 'Reads streams.', 'libxml2'),
+        (
+          'media_kit',
+          'How films get onto the screen (https://github.com/media-kit).',
+          'media_kit',
+        ),
       ] else
         (
           'FFmpeg',

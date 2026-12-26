@@ -331,7 +331,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       }
       _open(widget.startAt ?? widget.item.position, keepTracks: picked != null);
     });
-    // A watch party (SO-13): this player follows the group.
+    // A watch party: this player follows the group.
     parties
       ..watching = widget.item.id
       ..watcher = this;
@@ -1039,7 +1039,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   void _playPause() {
     if (_inParty) {
-      // Everyone pauses and plays together (SO-14).
+      // Everyone pauses and plays together.
       _v.isPlaying ? parties.sync?.pause() : parties.sync?.unpause();
     } else {
       _v.isPlaying ? _video?.pause() : _video?.play();

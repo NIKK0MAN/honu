@@ -95,7 +95,7 @@ class _WhosWatchingPageState extends State<WhosWatchingPage> {
                 for (final (i, p) in profiles.indexed)
                   _ProfileCircle(
                     name: p.userName,
-                    // Profiles on more than one server (ON-8): which is
+                    // Profiles on more than one server: which is
                     // whose.
                     server:
                         {for (final q in profiles) q.serverId ?? q.serverUrl}

@@ -3,7 +3,7 @@ part of 'jellyfin_client.dart';
 
 extension JellyfinPlayback on Jellyfin {
   /// Tells the server this device can be controlled from your other
-  /// devices (MU-7): it plays music and takes play, pause, skip, seek and
+  /// devices: it plays music and takes play, pause, skip, seek and
   /// stop commands over the live connection.
   Future<void> reportCapabilities() => _send(
     'POST',
@@ -203,7 +203,7 @@ extension JellyfinPlayback on Jellyfin {
     },
   );
 
-  /// Your other devices (MU-7): every session of yours but this one, with
+  /// Your other devices: every session of yours but this one, with
   /// what each is playing. Only your own, even for an admin (who may
   /// control everyone's).
   Future<List<OtherDevice>> otherDevices() async {
@@ -284,7 +284,7 @@ extension JellyfinPlayback on Jellyfin {
 
   // --- SyncPlay (watch parties' sync, Jellyfin's own) -----------------------
 
-  /// This device's music queue changed (MU-7): shared with your other
+  /// This device's music queue changed: shared with your other
   /// devices through Honu Social. Quietly does nothing without it.
   Future<void> shareQueue(
     List<String> ids,

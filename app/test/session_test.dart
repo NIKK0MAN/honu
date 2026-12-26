@@ -159,7 +159,7 @@ void main() {
     expect(store.recentSearches('u2'), isEmpty);
   });
 
-  testWidgets('profiles on two servers (ON-8): kept apart, named by server', (
+  testWidgets('profiles on two servers: kept apart, named by server', (
     t,
   ) async {
     final dir = (await t.runAsync(

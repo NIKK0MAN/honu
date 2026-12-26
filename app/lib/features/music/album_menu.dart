@@ -102,7 +102,7 @@ Future<void> showAlbumMenu(
                   if (saved != null) refreshPages.value++;
                 }),
               ),
-            // A guest in a jam: its songs go to the jam (MU-8).
+            // A guest in a jam: its songs go to the jam.
             if (music != null && jams.joined != null && !music.active)
               HonuSheetRow(
                 label: 'Add to jam',

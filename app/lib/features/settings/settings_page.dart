@@ -191,11 +191,13 @@ class _SettingsPageState extends State<SettingsPage> {
     title: 'Privacy',
     body:
         'No analytics and no ads. Honu contacts your Jellyfin server, '
-        '${storeBuild ? '' : 'GitHub for updates, '}and YouTube or another '
-        'site when you play a trailer. '
+        '${storeBuild ? '' : 'GitHub for updates, '}YouTube or another site '
+        'when you play a trailer, and your home network to find servers and '
+        'jams. '
         'If your server has Honu Social, people on it see your status, what '
         'you play in any Jellyfin app, your favourites and your ratings. '
-        'Invisible hides all of that except reviews.',
+        'Invisible hides all of that, except ratings and reviews on a '
+        'title’s own page.',
   );
 
   Future<void> _unblock(Social social, String id) async {
