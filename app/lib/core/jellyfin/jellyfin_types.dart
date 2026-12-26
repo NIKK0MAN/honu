@@ -52,9 +52,17 @@ String repairText(String text) {
   }
 }
 
+/// What your other devices call this one. iOS keeps its name to itself (every
+/// one answers "localhost").
+String get _deviceName => !Platform.isIOS
+    ? Platform.localHostname
+    : isTablet
+    ? 'iPad'
+    : 'iPhone';
+
 /// The value Jellyfin expects in the `Authorization` header.
 String authHeader({required String deviceId, String? token}) =>
-    'MediaBrowser Client="Honu", Device="${Platform.localHostname}", '
+    'MediaBrowser Client="Honu", Device="$_deviceName", '
     'DeviceId="$deviceId", Version="$honuVersion"'
     '${token == null ? '' : ', Token="$token"'}';
 

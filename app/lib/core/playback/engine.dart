@@ -65,6 +65,14 @@ void chooseTracks(
       onUnreadable: onUnreadable,
     );
     mpv.describe(id).then((now) => log('[tracks] now $now'));
+    // Half a minute in: whether a big film (4K, HDR) keeps up.
+    Future.delayed(const Duration(seconds: 30), () async {
+      try {
+        log('[tracks] later ${await mpv.describe(id)}');
+      } on Object {
+        // Closed by then.
+      }
+    });
     return;
   }
   final info = video.getMediaInfo();

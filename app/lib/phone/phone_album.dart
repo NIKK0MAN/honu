@@ -212,8 +212,26 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
     if (mounted) setState(() {});
   });
 
+  Widget _cover(BuildContext context) => switch (_album.cover) {
+    final cover? => HonuImage(
+      url: _jf.imageUrl(cover, maxWidth: phoneArtPixels),
+      headers: _jf.headers,
+      width: phoneArtPixels,
+      blurHash: _album.artBlurHash,
+    ),
+    null => ColoredBox(
+      color:
+          _repaint ??
+          blurHashColour(_album.artBlurHash) ??
+          context.colors.surfaceGlass,
+    ),
+  };
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PhoneArtPage(art: _cover(context), builder: _page);
+
+  Widget _page(BuildContext context) {
     final c = context.colors;
     final album = _album;
     final tracks = _tracks ?? const <MediaItem>[];
@@ -221,7 +239,6 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
     // ground, as Now Playing's.
     final tint = _repaint ?? blurHashColour(album.artBlurHash);
     final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
-    final cover = album.cover;
     final total = tracks.fold(Duration.zero, (t, s) => t + s.runtime);
     // The pod has the count; the minutes and an album's format (FLAC) are
     // under its name.
@@ -268,14 +285,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                       SliverList.list(
                         children: [
                           PhoneCoverHead(
-                            cover: cover == null
-                                ? ColoredBox(color: tint ?? c.surfaceGlass)
-                                : HonuImage(
-                                    url: _jf.imageUrl(cover, maxWidth: 1200),
-                                    headers: _jf.headers,
-                                    width: 1200,
-                                    blurHash: album.artBlurHash,
-                                  ),
+                            cover: _cover(context),
                             below: 12,
                             about: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -698,7 +708,8 @@ class _Song extends StatelessWidget {
 /// An album's or artist's top: the page's colour behind the clock and
 /// camera, its cover in from the sides and under the camera as Now
 /// Playing's, and its name under it where Now Playing has the song's. On an
-/// iPad the name stands beside a smaller cover.
+/// iPad the cover runs to the edges; with the art beside the page
+/// ([PhoneArtPage]) only the name is here.
 class PhoneCoverHead extends StatelessWidget {
   const PhoneCoverHead({
     super.key,
@@ -715,39 +726,44 @@ class PhoneCoverHead extends StatelessWidget {
   static double _above(BuildContext context) =>
       math.max(0.0, MediaQuery.paddingOf(context).top - 11) + 2 * phoneArtSide;
 
-  static double _side(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    return phoneWide(context)
-        ? math.min(320, size.height * 0.36)
-        : size.width - 2 * phoneArtSide;
-  }
-
-  /// The cover's bottom edge.
+  /// The cover's bottom edge (beside it: under the clock).
   static double bottom(BuildContext context) =>
-      _above(context) + _side(context);
+      PhoneArtPage.beside(context) != null
+      ? MediaQuery.paddingOf(context).top + 8
+      : phoneWide(context)
+      // A cover shows whole: its lettering often runs to its edges.
+      ? PhoneArtPage.topArt(context, under: 320)
+      : _above(context) + MediaQuery.sizeOf(context).width - 2 * phoneArtSide;
 
   @override
   Widget build(BuildContext context) {
-    final square = SizedBox.square(dimension: _side(context), child: cover);
-    if (phoneWide(context)) {
-      return Padding(
-        padding: EdgeInsets.fromLTRB(24, _above(context), 24, below + 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          spacing: 24,
-          children: [
-            square,
-            Expanded(child: about),
-          ],
-        ),
-      );
-    }
+    final beside = PhoneArtPage.beside(context) != null;
+    final wide = phoneWide(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(height: _above(context)),
-        Center(child: square),
-        Padding(padding: EdgeInsets.fromLTRB(24, 14, 24, below), child: about),
+        if (beside)
+          SizedBox(height: bottom(context))
+        else if (wide)
+          SizedBox(height: bottom(context), child: cover)
+        else ...[
+          SizedBox(height: _above(context)),
+          Center(
+            child: SizedBox.square(
+              dimension: bottom(context) - _above(context),
+              child: cover,
+            ),
+          ),
+        ],
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            24,
+            wide || beside ? 24 : 14,
+            24,
+            wide || beside ? below + 8 : below,
+          ),
+          child: about,
+        ),
       ],
     );
   }

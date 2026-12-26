@@ -232,13 +232,14 @@ class PhoneSongEnd extends StatelessWidget {
 /// A description: up to four lines; longer, three and "More" under them at
 /// the left. A tap shows all of it, another folds it. VoiceOver reads all.
 class PhoneLongText extends StatefulWidget {
-  const PhoneLongText(this.text, {super.key, this.onToggle});
+  const PhoneLongText(this.text, {super.key, this.onToggle, this.lines = 4});
   final String text;
 
   /// Opened (true) or folded: its height is about to change.
   final ValueChanged<bool>? onToggle;
 
-  static const lines = 4;
+  /// How many show before it's opened.
+  final int lines;
 
   @override
   State<PhoneLongText> createState() => _PhoneLongTextState();
@@ -255,7 +256,7 @@ class _PhoneLongTextState extends State<PhoneLongText> {
   bool _long(double width, TextScaler scaler, TextStyle style) {
     final painter = TextPainter(
       text: TextSpan(text: widget.text, style: style),
-      maxLines: PhoneLongText.lines,
+      maxLines: widget.lines,
       textDirection: TextDirection.ltr,
       textScaler: scaler,
     )..layout(maxWidth: width);
@@ -291,7 +292,7 @@ class _PhoneLongTextState extends State<PhoneLongText> {
                         Text(
                           widget.text,
                           style: style,
-                          maxLines: _open ? null : PhoneLongText.lines - 1,
+                          maxLines: _open ? null : widget.lines - 1,
                           overflow: _open ? null : TextOverflow.ellipsis,
                         ),
                         if (!_open)
@@ -449,7 +450,7 @@ const phoneControlFace = phoneControl * 48 / 64;
 
 /// The pod's long part, at [width] (the pod's own): the tab bar is this
 /// tall, the same weight as a pod.
-double phonePodPill(double width) => width * 104 / 660;
+double phonePodPill(double width) => phonePodBase(width) * 104 / 660;
 
 /// The phone's one spacing step: the side margins, a plain page's top
 /// (under the clock), and the room between a page's last item and what
@@ -472,20 +473,106 @@ bool phoneWide(BuildContext context) {
 }
 
 /// The pods', mini player's and tab bar's width: [phoneGap] in from both
-/// sides, and on an iPad no bigger than on the largest phone.
+/// sides, and on an iPad short enough to reach across.
 double phonePodWidth(BuildContext context) {
   final width = MediaQuery.sizeOf(context).width - 2 * phoneGap;
-  return phoneWide(context) ? math.min(width, 432) : width;
+  return phoneWide(context) ? math.min(width, 560) : width;
 }
+
+/// The width a pod [width] wide gets its height (and its buttons' size)
+/// from: a phone's own; an iPad's pods are longer for their height, so the
+/// words between their buttons have room.
+double phonePodBase(double width) =>
+    isTablet && width > 345 ? (width * 0.88).clamp(345, 432) : width;
 
 /// How far in from both sides that puts them.
 double phonePodSide(BuildContext context) =>
     (MediaQuery.sizeOf(context).width - phonePodWidth(context)) / 2;
 
 double phonePodHeight(BuildContext context) =>
-    phonePodWidth(context) * 150 / 660;
+    phonePodBase(phonePodWidth(context)) * 150 / 660;
 
-/// A page's top art (Home's hero, a film's), under the clock.
+/// How wide a cover is fetched: an iPad shows it bigger.
+int get phoneArtPixels => isTablet ? 1800 : 1200;
+
+/// A details page (a film, an album, an artist, a book) and its [art], laid
+/// out by the window's shape, not the device: a wide one has the art big and
+/// square down its left side and the page, a phone's, in the column beside
+/// it; any other has the page alone, which draws the art at its top itself
+/// ([topArt] tall).
+class PhoneArtPage extends StatelessWidget {
+  const PhoneArtPage({super.key, required this.art, required this.builder});
+  final Widget art;
+  final WidgetBuilder builder;
+
+  /// The least room beside the art (a phone's page), or under it (the title,
+  /// what it's about and the pod).
+  static const _column = 420.0;
+
+  /// How wide the art is on the left (0: it isn't there).
+  static double side(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return phoneWide(context) && size.width > size.height
+        ? math.min(size.height, size.width - _column)
+        : 0;
+  }
+
+  /// [context] is in the column beside the art: how far in it starts.
+  static double? beside(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<BesideArt>()?.left;
+
+  /// The art's height at the top of a tall iPad page, the clock over it:
+  /// square where [under], the room it leaves, lets it.
+  static double topArt(BuildContext context, {double under = _column}) {
+    final size = MediaQuery.sizeOf(context);
+    return math.min(size.width, size.height - under);
+  }
+
+  /// [child] laid out for the room right of [left] (0: all of it).
+  static Widget column(BuildContext context, double left, Widget child) {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        size: Size(media.size.width - left, media.size.height),
+      ),
+      child: BesideArt(left: left > 0 ? left : null, child: child),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = side(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (left > 0)
+          SizedBox(
+            width: left,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [art, const PhoneClockShade()],
+            ),
+          ),
+        // Keyed: turning the iPad keeps the page's place.
+        Expanded(
+          key: const ValueKey('page'),
+          child: column(context, left, Builder(builder: builder)),
+        ),
+      ],
+    );
+  }
+}
+
+/// The page's art is on its left, [left] wide: where its panels start.
+class BesideArt extends InheritedWidget {
+  const BesideArt({super.key, required this.left, required super.child});
+  final double? left;
+
+  @override
+  bool updateShouldNotify(BesideArt old) => left != old.left;
+}
+
+/// Home's hero, under the clock.
 double phoneArtHeight(BuildContext context) {
   if (!phoneWide(context)) return 420;
   final size = MediaQuery.sizeOf(context);
@@ -596,7 +683,7 @@ int phoneAcross(BuildContext context) {
   final large = _textScale(context) > 1.5;
   if (!phoneWide(context)) return large ? 2 : 3;
   return (MediaQuery.sizeOf(context).width - 2 * phoneGap) ~/
-      (large ? 230 : 150);
+      (large ? 230 : 170);
 }
 
 /// Text in plastic of a fixed height (page tops, tabs, pods) grows with the
@@ -1064,7 +1151,7 @@ class PhonePod extends StatelessWidget {
     // through it), so the perched disc's tap zone fits inside its box:
     // taps outside a widget's box never reach it.
     final room = nest ? _discRoom : 0.0;
-    final scale = (fullWidth ?? width) / 660;
+    final scale = phonePodBase(fullWidth ?? width) / 660;
     return SizedBox(
       width: width,
       height: scale * (150 + room),

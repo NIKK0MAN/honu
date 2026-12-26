@@ -78,8 +78,27 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
     }
   }
 
+  Widget get _picture {
+    final p = widget.person;
+    return p.imageTag == null
+        ? ProfileTone(name: p.name)
+        : HonuImage(
+            url: _jf.personImageUrl(
+              p.id,
+              p.imageTag!,
+              maxWidth: phoneArtPixels,
+            ),
+            headers: _jf.headers,
+            width: phoneArtPixels,
+            alignment: const Alignment(0, -0.6),
+          );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PhoneArtPage(art: _picture, builder: _page);
+
+  Widget _page(BuildContext context) {
     final c = context.colors;
     final p = widget.person;
     final top = MediaQuery.paddingOf(context).top;
@@ -87,14 +106,6 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
     final count = _titles == null
         ? null
         : '${titles.length} title${titles.length == 1 ? '' : 's'}';
-    final picture = p.imageTag == null
-        ? ProfileTone(name: p.name)
-        : HonuImage(
-            url: _jf.personImageUrl(p.id, p.imageTag!, maxWidth: 1200),
-            headers: _jf.headers,
-            width: 1200,
-            alignment: const Alignment(0, -0.6),
-          );
     final about = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 6,
@@ -118,14 +129,14 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
           CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
-                // An iPad: beside the name, not a wide strip of a face.
-                child: phoneWide(context)
-                    ? PhoneCoverHead(cover: picture, about: about)
+                child:
+                    phoneWide(context) || PhoneArtPage.beside(context) != null
+                    ? PhoneCoverHead(cover: _picture, about: about)
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           // As tall as a film's art, the face kept in view.
-                          SizedBox(height: 420 + top, child: picture),
+                          SizedBox(height: 420 + top, child: _picture),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
                             child: about,

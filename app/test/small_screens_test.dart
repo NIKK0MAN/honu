@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -411,18 +412,41 @@ void main() {
   }
 
   const ipad = Size(820, 1180);
+  testWidgets('a film sideways: one swipe from the art to the rest and back', (
+    t,
+  ) async {
+    const size = Size(1180, 820);
+    await open(t, size, () => PhoneDetails(jellyfin: jf, item: film));
+    final pod = find.byType(PhonePod);
+    final before = t.getRect(pod);
+    await t.flingFrom(const Offset(300, 500), const Offset(0, -150), 900);
+    await t.pumpAndSettle();
+    final page = t.state<ScrollableState>(find.byType(Scrollable).first);
+    expect(page.position.pixels, size.height);
+    // Turned upright and back: still there.
+    t.view.physicalSize = size.flipped * t.view.devicePixelRatio;
+    await t.pumpAndSettle();
+    expect(page.position.pixels, greaterThan(size.height));
+    t.view.physicalSize = size * t.view.devicePixelRatio;
+    await t.pumpAndSettle();
+    expect(page.position.pixels, size.height);
+    await t.flingFrom(const Offset(300, 300), const Offset(0, 150), 900);
+    await t.pumpAndSettle();
+    expect(page.position.pixels, 0);
+    expect(t.getRect(pod), before);
+    await close(t);
+  });
+
   for (final (name, size, display, across) in [
     ('iPad mini', const Size(744, 1133), null, 4),
-    ('iPad', ipad, null, 5),
-    ('iPad sideways', const Size(1180, 820), null, 7),
-    ('iPad 13-inch', const Size(1032, 1376), null, 6),
-    ('iPad 13-inch sideways', const Size(1376, 1032), null, 8),
+    ('iPad', ipad, null, 4),
+    ('iPad sideways', const Size(1180, 820), null, 6),
+    ('iPad 13-inch', const Size(1032, 1376), null, 5),
+    ('iPad 13-inch sideways', const Size(1376, 1032), null, 7),
     ('a phone-sized window on an iPad', const Size(375, 755), ipad, 3),
-    ('a short window on an iPad', const Size(820, 486), ipad, 5),
+    ('a short window on an iPad', const Size(820, 486), ipad, 4),
   ]) {
-    testWidgets('$name: pods no bigger than a phone\'s, $across films across', (
-      t,
-    ) async {
+    testWidgets('$name: pods fit their page, $across films across', (t) async {
       await open(
         t,
         size,
@@ -449,8 +473,12 @@ void main() {
       ]) {
         await open(t, size, display: display, page);
         final pod = t.getRect(find.byType(PhonePod).first);
-        expect(pod.width, lessThanOrEqualTo(432));
-        expect(pod.center.dx, closeTo(size.width / 2, 1));
+        expect(pod.width, lessThanOrEqualTo(560));
+        // A wide window: in the column right of the art, as tall as it is.
+        final left = size.width > size.height
+            ? math.min(size.height, size.width - 420)
+            : 0;
+        expect(pod.center.dx, closeTo((left + size.width) / 2, 1));
         expect(pod.bottom, lessThanOrEqualTo(size.height));
         await close(t);
       }

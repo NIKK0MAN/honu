@@ -3,7 +3,7 @@
 // sections, Downloads, Settings) — you mostly stay in one.
 import 'dart:async';
 import 'dart:io' show Directory;
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';

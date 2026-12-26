@@ -1,8 +1,11 @@
 // A book on a phone (Figma M11): the cover standing over its own colour,
 // then title, author · year and the description. The TV's pod: Read in the
 // circle; favourite, your place, file type and length in the pill.
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
+import '../core/layout_mode.dart' show isTablet;
 import '../features/playback/play.dart';
 
 import '../ui/reload_on_save.dart';
@@ -68,56 +71,72 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> with ReloadOnSave {
     if (mounted) setState(() {}); // your new place, in the pod
   }
 
+  /// The cover (2:3) whole on its colour, as big as the room lets it: as
+  /// tall as a movie's art on a phone (420 under the status bar).
+  Widget _art(BuildContext context) => ColoredBox(
+    color: blurHashColour(_book.artBlurHash) ?? context.colors.surfaceGlass,
+    child: Padding(
+      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final h = math.min(
+            box.maxHeight * (isTablet ? 0.88 : 328 / 420),
+            box.maxWidth * 0.8 * 3 / 2,
+          );
+          return Center(
+            child: SizedBox(
+              width: h * 2 / 3,
+              height: h,
+              child: _book.cover == null
+                  ? null
+                  : DecoratedBox(
+                      decoration: const BoxDecoration(
+                        boxShadow: [
+                          BoxShadow(
+                            color: Color(0x66000000),
+                            offset: Offset(0, 12),
+                            blurRadius: 24,
+                          ),
+                        ],
+                      ),
+                      child: PhoneArt(
+                        jellyfin: _jf,
+                        item: _book,
+                        image: _book.cover,
+                        width: h * 2 / 3,
+                      ),
+                    ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PhoneArtPage(art: _art(context), builder: _page);
+
+  Widget _page(BuildContext context) {
     final c = context.colors;
     final book = _book;
     final top = MediaQuery.paddingOf(context).top;
     final tint = blurHashColour(book.artBlurHash);
-    final cover = book.cover;
     return Scaffold(
       body: Stack(
         children: [
           ListView(
             padding: EdgeInsets.only(bottom: phoneBottomRoom(context)),
             children: [
-              // As tall as a movie's art (420 under the status bar), the
-              // cover (2:3) in its middle.
-              ColoredBox(
-                color: tint ?? c.surfaceGlass,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    0,
-                    top + _coverRoom,
-                    0,
-                    _coverRoom,
-                  ),
-                  child: Center(
-                    child: SizedBox(
-                      width: _coverHeight * 2 / 3,
-                      height: _coverHeight,
-                      child: cover == null
-                          ? null
-                          : DecoratedBox(
-                              decoration: const BoxDecoration(
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Color(0x66000000),
-                                    offset: Offset(0, 12),
-                                    blurRadius: 24,
-                                  ),
-                                ],
-                              ),
-                              child: PhoneArt(
-                                jellyfin: _jf,
-                                item: book,
-                                image: cover,
-                                width: _coverHeight * 2 / 3,
-                              ),
-                            ),
-                    ),
-                  ),
-                ),
+              SizedBox(
+                height: PhoneArtPage.beside(context) != null
+                    ? top + 8
+                    : phoneWide(context)
+                    ? PhoneArtPage.topArt(context)
+                    : 420 + top,
+                child: PhoneArtPage.beside(context) != null
+                    ? null
+                    : _art(context),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
@@ -221,8 +240,3 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> with ReloadOnSave {
     );
   }
 }
-
-/// The cover's height, and the room above and below it, in a movie's
-/// 420-tall art.
-const _coverHeight = 328.0;
-const _coverRoom = (420 - _coverHeight) / 2;

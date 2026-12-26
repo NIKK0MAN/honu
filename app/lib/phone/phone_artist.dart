@@ -162,13 +162,25 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
     if (mounted) setState(() {});
   });
 
+  Widget get _picture => switch (_artist.cover) {
+    final cover? => HonuImage(
+      url: _jf.imageUrl(cover, maxWidth: phoneArtPixels),
+      headers: _jf.headers,
+      width: phoneArtPixels,
+      blurHash: _artist.artBlurHash,
+    ),
+    null => ProfileTone(name: _artist.name),
+  };
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PhoneArtPage(art: _picture, builder: _page);
+
+  Widget _page(BuildContext context) {
     final c = context.colors;
     final artist = _artist;
     final tint = blurHashColour(artist.artBlurHash);
     final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
-    final cover = artist.cover;
     String count(int n, String what) => '$n $what${n == 1 ? '' : 's'}';
     final screen = MediaQuery.sizeOf(context).height;
     // Settings rises to the picture's bottom edge (as to an album's cover).
@@ -196,14 +208,7 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
                 padding: EdgeInsets.only(bottom: phoneBottomRoom(context)),
                 children: [
                   PhoneCoverHead(
-                    cover: cover == null
-                        ? ProfileTone(name: artist.name)
-                        : HonuImage(
-                            url: _jf.imageUrl(cover, maxWidth: 1200),
-                            headers: _jf.headers,
-                            width: 1200,
-                            blurHash: artist.artBlurHash,
-                          ),
+                    cover: _picture,
                     about: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 6,

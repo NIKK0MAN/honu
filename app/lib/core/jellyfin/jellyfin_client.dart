@@ -9,6 +9,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:html/parser.dart' as html;
 
+import '../layout_mode.dart' show isTablet;
+
 part 'jellyfin_editing.dart';
 part 'jellyfin_library.dart';
 part 'jellyfin_playback.dart';

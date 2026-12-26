@@ -909,7 +909,7 @@ class _ReaderPageState extends State<ReaderPage>
     final textTop = backTop + phoneControl + 24;
     final podBottom = pad.bottom > 0 ? pad.bottom : 16.0;
     final podWidth = phonePodWidth(context);
-    final podTop = size.height - podBottom - podWidth * 150 / 660;
+    final podTop = size.height - podBottom - phonePodHeight(context);
     final textHeight = podTop - 24 - textTop;
     _layOut(styles, scaler, textHeight, width);
     final shown = _podShown;

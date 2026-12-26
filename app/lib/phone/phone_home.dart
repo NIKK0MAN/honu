@@ -735,7 +735,7 @@ abstract final class PhonePresence {
   // The desktop's top right on its 1920 canvas.
   static const _box = Size(1920, 300);
   static double _scale(BuildContext context) =>
-      phonePodWidth(context) / podSize.width;
+      phonePodBase(phonePodWidth(context)) / podSize.width;
 
   /// Where the open pod ends: a tap or scroll below it closes it.
   static double below(BuildContext context, double rowTop) =>

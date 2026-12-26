@@ -16,6 +16,7 @@ import 'icons.dart';
 import 'layout.dart';
 import 'plastic.dart';
 import 'pod_lane.dart';
+import '../phone/phone_ui.dart' show phonePodBase, phonePodWidth;
 import 'theme.dart';
 import 'tokens.dart';
 
@@ -163,7 +164,8 @@ class _HonuPodState extends State<HonuPod> {
   ) {
     final c = context.colors;
     // Held narrower than itself (the phone's mini player beside the folded
-    // tab bar): its pill shortens, the pod as tall.
+    // tab bar) or, on an iPad, wider: its pill's length changes, the pod as
+    // tall.
     return LayoutBuilder(
       builder: (context, box) => _sized(
         context,
@@ -174,7 +176,7 @@ class _HonuPodState extends State<HonuPod> {
         // Its height sets the scale, the width what's left of the pill.
         box.hasTightWidth && box.hasTightHeight
             ? math.min(
-                HonuSize.pod.width,
+                phoneLayout ? double.infinity : HonuSize.pod.width,
                 box.maxWidth / box.maxHeight * HonuSize.pod.height,
               )
             : HonuSize.pod.width,

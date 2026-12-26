@@ -95,14 +95,17 @@ Color trayColour(Color ring) {
 }
 
 /// The small label on a page's pod or the mini player. A phone draws its
-/// pods at about half size: there it comes out at 11 pt, the app's smallest.
+/// pods at about half size: there it comes out at 11 pt, the app's smallest,
+/// on an iPad at 13.
 TextStyle podLabel(BuildContext context) {
   final style = HonuText.labelStyle.copyWith(
     color: context.colors.textOnPlastic,
   );
   if (!phoneLayout) return style;
   final size =
-      11 * HonuSize.pod.width / (MediaQuery.sizeOf(context).width - 48);
+      (isTablet ? 13 : 11) *
+      HonuSize.pod.width /
+      phonePodBase(phonePodWidth(context));
   return style.copyWith(fontSize: size, letterSpacing: size * 0.08);
 }
 

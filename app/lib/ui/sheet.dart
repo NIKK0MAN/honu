@@ -8,7 +8,8 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import '../phone/phone_ui.dart' show phoneRowsSide;
+
+import '../phone/phone_ui.dart' show PhoneArtPage, phoneRowsSide;
 import 'controls.dart';
 import 'focusable.dart';
 import 'icons.dart';
@@ -114,6 +115,8 @@ Future<T?> showHonuSheet<T>(
     );
   }
   if (PanelHost.of(context) case final host? when !glass) {
+    // An iPad's page beside its art: the panel is in the page's column.
+    final left = PhoneArtPage.beside(context) ?? 0;
     return navigator.push<T>(
       PageRouteBuilder<T>(
         opaque: false,
@@ -123,14 +126,21 @@ Future<T?> showHonuSheet<T>(
         transitionDuration: SidePanel.duration(slide: !host.covered),
         reverseTransitionDuration: const Duration(milliseconds: 200),
         pageBuilder: (context, anim, _) => themes.wrap(
-          _Keys(
-            child: SidePanel(
-              animation: anim,
-              slide: !host.covered,
-              top: host.top,
-              ground: host.ground,
-              onDismiss: () => Navigator.of(context).maybePop(),
-              child: child,
+          Padding(
+            padding: EdgeInsets.only(left: left),
+            child: PhoneArtPage.column(
+              context,
+              left,
+              _Keys(
+                child: SidePanel(
+                  animation: anim,
+                  slide: !host.covered,
+                  top: host.top,
+                  ground: host.ground,
+                  onDismiss: () => Navigator.of(context).maybePop(),
+                  child: child,
+                ),
+              ),
             ),
           ),
         ),

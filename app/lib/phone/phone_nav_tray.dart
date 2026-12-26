@@ -56,6 +56,16 @@ class _NavTrayState extends State<_NavTray> {
   Map<String, int> _counts = const {};
   final _field = TextEditingController();
 
+  /// An iPad's tray is a card, only as tall as its rows: measured as they
+  /// first show, while it's still the size of ☰.
+  final _rows = GlobalKey();
+  double? _rowsHeight;
+
+  void _measure() {
+    final h = _rows.currentContext?.size?.height;
+    if (mounted && h != _rowsHeight) setState(() => _rowsHeight = h);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -110,11 +120,19 @@ class _NavTrayState extends State<_NavTray> {
     final size = MediaQuery.sizeOf(context);
     final from = widget.from;
     // Its ✕ where ☰ was: 4 from the screen's sides, 16 above the button.
+    final wide = phoneWide(context);
+    if (wide) WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    final top = 16 + from.height + 12;
     final tray = Rect.fromLTRB(
       4,
       from.top - 16,
-      phoneWide(context) ? 420 : size.width - 4,
-      size.height,
+      wide ? 420 : size.width - 4,
+      wide
+          ? min(
+              size.height - 16,
+              from.top - 16 + top + (_rowsHeight ?? size.height) + 20,
+            )
+          : size.height,
     );
     final users = HonuServices.maybeOf(context)?.store;
     final me = users?.profiles
@@ -235,7 +253,9 @@ class _NavTrayState extends State<_NavTray> {
         final words = ((t - 0.55) / 0.45).clamp(0.0, 1.0);
         final corner = BorderRadius.lerp(
           BorderRadius.circular(from.height / 2),
-          const BorderRadius.vertical(top: Radius.circular(28)),
+          wide
+              ? BorderRadius.circular(28)
+              : const BorderRadius.vertical(top: Radius.circular(28)),
           t,
         )!;
         return Material(
@@ -260,22 +280,32 @@ class _NavTrayState extends State<_NavTray> {
                         maxHeight: tray.height,
                         child: Stack(
                           children: [
-                            // Taller than the tray, as a sheet's.
+                            // Taller than a phone's tray, as a sheet's.
                             Positioned.fill(
-                              bottom: -56,
+                              bottom: wide ? 0 : -56,
                               child: PhoneTrayPlastic(tint: widget.tint),
                             ),
                             Opacity(
                               opacity: words,
-                              child: ListView(
+                              child: SingleChildScrollView(
                                 // In line with the ☰ button (the tray is 4 in).
                                 padding: EdgeInsets.fromLTRB(
                                   from.left - 4,
-                                  16 + from.height + 12,
+                                  top,
                                   from.left - 4,
-                                  24 + MediaQuery.paddingOf(context).bottom,
+                                  wide
+                                      ? 20
+                                      : 24 +
+                                            MediaQuery.paddingOf(context)
+                                                .bottom,
                                 ),
-                                children: menu,
+                                child: Column(
+                                  key: _rows,
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: menu,
+                                ),
                               ),
                             ),
                             // Beside ✕: whose Honu this is, as the hold menu's
