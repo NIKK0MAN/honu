@@ -17,6 +17,7 @@ analyzer:
     - linux/**
     - android/**
     - ios/**
+    - packages/fvp/** # as it comes
 
 linter:
   # The lint rules applied to this project can be customized in the

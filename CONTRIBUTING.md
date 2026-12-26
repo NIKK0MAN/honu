@@ -15,6 +15,8 @@ cd app
 flutter run
 ```
 
+For an iPhone, run `tools/mpv.sh` first. It fetches mpv, which plays films there.
+
 The plugin needs the .NET 10 SDK:
 
 ```sh

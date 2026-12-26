@@ -7,7 +7,7 @@ flowchart LR
   subgraph App["Honu app (each device)"]
     UI["Screens and layouts<br/><small>Figma-designed, TV, desktop and phone</small>"]
     JC["Jellyfin client<br/><small>hand-written, for Jellyfin 12</small>"]
-    PL["Player<br/><small>fvp (libmdk), hardware decoding</small>"]
+    PL["Player<br/><small>fvp (libmdk), or mpv on iPhone; hardware decoding</small>"]
     SC["Social client<br/><small>presence bar, friends, watch parties, jams</small>"]
     FI["Focus and input<br/><small>controller, mouse, keyboard, glyphs</small>"]
     LS["Local store and updater<br/><small>plain files; sign-ins in the secure store on Windows and phones, a user-only file on Mac and Linux</small>"]

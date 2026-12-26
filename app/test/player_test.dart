@@ -256,6 +256,46 @@ void main() {
     await t.runAsync(server.close);
   });
 
+  testWidgets('the end of a film closes its page only, controls up or not', (
+    t,
+  ) async {
+    final video = _FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(
+      MaterialApp(navigatorKey: nav, theme: honuTheme(), home: const Text('1')),
+    );
+    void go(Widget page) =>
+        nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => page));
+    go(const Text('details'));
+    go(
+      PlayerPage(jellyfin: jf, item: MediaItem({'Id': 'm1', 'Type': 'Movie'})),
+    );
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(HonuVideoPod), findsOneWidget);
+    video._events.add(VideoEvent(eventType: VideoEventType.completed));
+    await t.pump();
+    await t.pump();
+    await t.pumpAndSettle();
+    expect(find.byType(PlayerPage), findsNothing);
+    expect(find.text('details'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
   testWidgets('a phone: taps hide and show the pod; buttons light only while '
       'pressed', (t) async {
     phoneLayout = touchInUse.value = true;

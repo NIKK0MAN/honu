@@ -2,6 +2,7 @@
 
 The Flutter app for Linux/SteamOS, Windows, macOS, iPhone and Android. The phone versions aren't released yet.
 
+- `packages/`: films on the iPhone (`honu_mpv`), and our copy of fvp, which plays them everywhere else
 - `lib/core/`: the Jellyfin client, playback, downloads, updates and sign-in
 - `lib/features/`: the TV and desktop screens
 - `lib/phone/`: the phone screens

@@ -304,10 +304,9 @@ packages:
   fvp:
     dependency: "direct main"
     description:
-      name: fvp
-      sha256: "1ee9df424ace41988c2e10ed01f35b170d9ef00c62330acd1b97f007ca56ec99"
-      url: "https://pub.dev"
-    source: hosted
+      path: "packages/fvp"
+      relative: true
+    source: path
     version: "0.40.0"
   gamepads:
     dependency: "direct main"
@@ -373,6 +372,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  honu_mpv:
+    dependency: "direct main"
+    description:
+      path: "packages/honu_mpv"
+      relative: true
+    source: path
+    version: "0.0.1"
   hooks:
     dependency: transitive
     description:
@@ -987,7 +993,7 @@ packages:
     source: hosted
     version: "2.12.4"
   video_player_platform_interface:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       name: video_player_platform_interface
       sha256: "92c0fbabe20c788e71fd10d26cea998d0d253282e65d145aed0818731cf593ce"

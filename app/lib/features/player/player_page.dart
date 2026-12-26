@@ -11,13 +11,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/desktop_bridge.dart';
 import '../../core/playback/volume.dart';
 
-import 'package:fvp/fvp.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/jellyfin/live.dart';
 import '../../core/log.dart';
+import '../../core/playback/engine.dart';
 import '../../core/playback/keep_awake.dart';
 import '../../core/playback/music.dart';
 import '../../core/playback/parties.dart';
@@ -57,6 +57,16 @@ const videoQualities = <int?, String>{
 /// keep their own fonts and placement, so the engine draws them.
 bool honuDrawsSubtitle(MediaTrack t) =>
     t.isText && t.codec != 'ass' && t.codec != 'ssa';
+
+/// The end of a film: its page goes, once, with whatever is open on top of it
+/// (Back would only hide the controls).
+void closePlayer(BuildContext context) {
+  final route = ModalRoute.of(context);
+  if (route == null || !route.isActive) return;
+  route.navigator!
+    ..popUntil((r) => r == route)
+    ..pop();
+}
 
 class PlayerPage extends StatelessWidget {
   const PlayerPage({
@@ -249,6 +259,12 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       log('[subtitles] $e');
     }
   }
+
+  /// Styled subtitles the engine has no font for: Honu draws their words.
+  final _unreadable = <int>{};
+
+  bool _honuDraws(MediaTrack t) =>
+      honuDrawsSubtitle(t) || _unreadable.contains(t.index);
 
   /// A subtitle file loaded beside the video; it keeps drawing until it's
   /// unloaded, whatever the file's own tracks are set to.
@@ -631,62 +647,54 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
         .firstOrNull;
     if (chosen != null &&
         chosen.deliveryMethod != 'Encode' &&
-        honuDrawsSubtitle(chosen)) {
+        _honuDraws(chosen)) {
       if (_drawn != chosen.index) _loadCues(chosen);
     } else {
       _drawn = null;
       _cues = const [];
     }
     try {
-      final info = video.getMediaInfo();
       log(
-        '[tracks] want audio=$_audio subtitle=$_subtitle direct=${source.direct} '
-        'file has audio=${info?.audio?.length} subtitles=${info?.subtitle?.length}; '
+        '[tracks] want audio=$_audio subtitle=$_subtitle direct=${source.direct}; '
         'server audio=${[for (final t in source.audio) '${t.index}${t.external ? 'x' : ''}']} '
         'subs=${[for (final t in source.subtitles) '${t.index}${t.external ? 'x' : ''}${t.isText ? '' : 'img'}:${t.deliveryMethod}']}',
       );
-      if (source.direct) {
-        final inFile = [
-          for (final t in source.audio)
-            if (!t.external) t,
-        ];
-        final a = inFile.indexWhere((t) => t.index == _audio);
-        if (a >= 0) video.setAudioTracks([a]);
-      }
-      final sub = source.subtitles
-          .where((t) => t.index == _subtitle)
-          .firstOrNull;
+      // Off, burned into the picture by the server, or drawn by Honu: the
+      // engine shows none.
+      final sub =
+          chosen == null ||
+              chosen.deliveryMethod == 'Encode' ||
+              _honuDraws(chosen)
+          ? null
+          : chosen;
       final file =
-          sub != null &&
-          !honuDrawsSubtitle(sub) &&
-          sub.deliveryUrl != null &&
-          (sub.external || sub.deliveryMethod == 'External');
-      if (_subtitleFile && !file) {
-        video.setExternalSubtitle(''); // unload the subtitle file
-        _subtitleFile = false;
+          sub?.deliveryUrl != null &&
+          (sub!.external || sub.deliveryMethod == 'External');
+      // Where a track is among the file's own of its kind.
+      int? inFile(List<MediaTrack> tracks, int? index) {
+        final at = [
+          for (final t in tracks)
+            if (!t.external) t.index,
+        ].indexOf(index ?? -1);
+        return source.direct && at >= 0 ? at : null;
       }
-      if (sub == null ||
-          sub.deliveryMethod == 'Encode' ||
-          honuDrawsSubtitle(sub)) {
-        // Off, burned into the picture by the server, or drawn by Honu:
-        // the engine shows none.
-        video.setSubtitleTracks([]);
-      } else if (file) {
-        video.setExternalSubtitle('${_jf.baseUrl}${sub.deliveryUrl}');
-        video.setSubtitleTracks([0]);
-        _subtitleFile = true;
-      } else if (source.direct) {
-        final inFile = [
-          for (final t in source.subtitles)
-            if (!t.external) t,
-        ];
-        video.setSubtitleTracks([inFile.indexOf(sub)]);
-      }
-      log(
-        '[tracks] now audio=${video.getActiveAudioTracks()} '
-        'subtitles=${video.getActiveSubtitleTracks()}',
+
+      chooseTracks(
+        video,
+        audio: inFile(source.audio, _audio),
+        subtitle: inFile(source.subtitles, sub?.index),
+        subtitleFile: file ? '${_jf.baseUrl}${sub.deliveryUrl}' : null,
+        hadFile: _subtitleFile,
+        nudge: nudge,
+        onUnreadable: sub == null
+            ? null
+            : () {
+                if (!mounted || _subtitle != sub.index) return;
+                _unreadable.add(sub.index);
+                _applyTracks();
+              },
       );
-      if (nudge) video.seekTo(video.value.position);
+      _subtitleFile = file;
     } on Object catch (e) {
       log('[tracks] $e'); // the film still plays
     }
@@ -826,7 +834,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     if (v.isCompleted && mounted) {
       // The end: straight on to the next episode unless it was cancelled.
       if (_next != null && !_upNextCancelled) return _playNext();
-      Navigator.of(context).maybePop();
+      closePlayer(context);
       return;
     }
     _maybeUpNext(v);
@@ -1064,7 +1072,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                   (_menuFrom == null && source.subtitles.isEmpty),
               onSelect: () => _openMenu(_Menu.audio),
             ),
-          if (source != null && source.subtitles.any(honuDrawsSubtitle))
+          if (source != null && source.subtitles.any(_honuDraws))
             PodMenuRow(
               label: 'Subtitle style',
               value: _style.size.label,

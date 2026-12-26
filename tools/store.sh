@@ -10,6 +10,6 @@ set -- "$1" --release --build-name="$2" --build-number="$3" \
   --dart-define=HONU_VERSION="$2" --dart-define=HONU_STORE=true
 case $1 in
   mac) shift; FLUTTER_XCODE_HONU_ENTITLEMENTS=Store flutter build macos "$@" ;;
-  iphone) shift; flutter build ios --no-codesign "$@" ;;
+  iphone) shift; ../tools/mpv.sh; flutter build ios --no-codesign "$@" ;;
   *) echo "mac or iphone?"; exit 1 ;;
 esac

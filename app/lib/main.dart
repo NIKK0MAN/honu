@@ -55,7 +55,7 @@ void main() {
       () => settings.volume = appVolume.value,
     );
   });
-  setUpFvp(hardwareDecoding: settings.hardwareDecoding);
+  setUpPlayer(hardwareDecoding: settings.hardwareDecoding);
   LicenseRegistry.addLicense(() async* {
     for (final font in ['DM Sans', 'DM Mono']) {
       final file = font.replaceAll(' ', '');
@@ -66,15 +66,36 @@ void main() {
     // What the player and the book reader bring along: Flutter only knows
     // the packages' own licences.
     for (final (name, about, file) in [
-      (
-        'FFmpeg',
-        'Honu plays with FFmpeg (https://ffmpeg.org), under the LGPL 2.1 or '
-            'later. It comes inside libmdk, built from FFmpeg commit 464fc8c or '
-            'near it: https://github.com/FFmpeg/FFmpeg, with '
-            'https://github.com/wang-bin/avbuild. On computers it is a file of '
-            'its own, which you may replace with your own build.',
-        'LGPL-2.1',
-      ),
+      if (Platform.isIOS) ...[
+        (
+          'mpv',
+          'Plays films (https://mpv.io), version 0.36, under the LGPL 2.1 or '
+              'later. It and what it uses are files of their own inside the '
+              'app, built from source by '
+              'https://github.com/media-kit/libmpv-darwin-build (v0.7.3).',
+          'LGPL-2.1',
+        ),
+        (
+          'FFmpeg',
+          'Decodes films (https://ffmpeg.org), version 6.0, under the LGPL 3 '
+              'or later. Built from source by '
+              'https://github.com/media-kit/libmpv-darwin-build (v0.7.3).',
+          'LGPL-3.0',
+        ),
+        ('FriBidi', 'Lays out subtitles, under the LGPL 2.1.', 'LGPL-2.1'),
+        ('uchardet', 'Reads subtitles, under the LGPL 2.1.', 'LGPL-2.1'),
+        ('Mbed TLS', 'Secure connections for films.', 'Apache-2.0'),
+        ('libxml2', 'Reads streams.', 'libxml2'),
+      ] else
+        (
+          'FFmpeg',
+          'Honu plays with FFmpeg (https://ffmpeg.org), under the LGPL 2.1 or '
+              'later. It comes inside libmdk, built from FFmpeg commit 464fc8c or '
+              'near it: https://github.com/FFmpeg/FFmpeg, with '
+              'https://github.com/wang-bin/avbuild. On computers it is a file of '
+              'its own, which you may replace with your own build.',
+          'LGPL-2.1',
+        ),
       ('libass', 'Draws styled subtitles.', 'libass'),
       ('dav1d', 'Decodes AV1 video.', 'dav1d'),
       ('PDFium', 'Shows PDF books.', 'PDFium'),
@@ -82,6 +103,7 @@ void main() {
       final text = await rootBundle.loadString('assets/licences/$file.txt');
       yield LicenseEntryWithLineBreaks([name], '$about\n\n$text');
     }
+    if (Platform.isIOS) return;
     yield const LicenseEntryWithLineBreaks(
       ['libmdk'],
       'Plays video and music. Closed source, by Wang Bin, free for Flutter '

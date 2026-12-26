@@ -10,10 +10,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Settings, under About: the privacy policy, and help and contact.
 - App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
 
+### Changed
+- iPhone: films and shows play with mpv, so the app holds only open-source video parts there. Styled (ASS) subtitles now show with their own fonts, colours and places. Every other system plays as before.
+
 ### Fixed
 - Home's Recently added rows follow the tabs' order for everyone: Movies, TV, Music, Books. They used each account's order on the server.
 - Finding servers and nearby jams works on a Mac with a VPN on.
 - Mac: Settings (⌘,) and Help are in the menu bar, and entries that did nothing (Find, Spelling and others) are gone.
+- A film or trailer closes by itself at the end while its controls show.
+- iPhone: a film whose server goes away waits and carries on when it's back, instead of ending there.
 - Mac: Honu plays with only the video files it comes with. If Homebrew's FFmpeg was installed, it loaded that too.
 
 ## [0.7.0] - 2026-12-24

@@ -30,6 +30,7 @@ import '../../ui/pod_menu.dart';
 import '../../ui/tokens.dart';
 import '../note.dart';
 import '../onboarding/services.dart';
+import 'player_page.dart' show closePlayer;
 import 'video_parts.dart';
 
 /// The trailer's page in the YouTube app or the browser, where Honu can't
@@ -134,7 +135,7 @@ class _TrailerPageState extends State<TrailerPage> {
     keepAwake(this, _video?.value.isPlaying ?? false);
     // The end: back to the details.
     if (_video?.value.isCompleted ?? false) {
-      Navigator.of(context).maybePop();
+      closePlayer(context);
       return;
     }
     setState(() {});
