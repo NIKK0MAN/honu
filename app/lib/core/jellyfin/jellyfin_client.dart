@@ -9,7 +9,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:html/parser.dart' as html;
 
-import '../layout_mode.dart' show isTablet;
+import '../layout_mode.dart'
+    show isTablet, layoutFollowsWindow, layoutJustChanged;
 
 part 'jellyfin_editing.dart';
 part 'jellyfin_library.dart';
@@ -67,6 +68,12 @@ class Jellyfin {
   bool get _unsure => serverId != null && token != null && _known != baseUrl;
   Future<void> _makeSure() =>
       _asking ??= publicInfo().whenComplete(() => _asking = null);
+
+  /// Throws when what answers at the server's address isn't it (someone
+  /// else's network): for what the player opens by itself, with the key.
+  Future<void> makeSure() async {
+    if (_unsure) await _makeSure();
+  }
 
   /// Not answering here: moves to another of [addresses] that answers.
   /// Opened offline, Honu takes the first listed, which may not be the
@@ -136,6 +143,24 @@ class Jellyfin {
     'Authorization': authHeader(deviceId: deviceId, token: token),
   };
 
+  /// A computer's window getting narrow or wide builds its pages anew, in
+  /// the other layout: they get their last answers from here at once,
+  /// without asking the server. Any change made there empties it.
+  final _answers = <String, String>{};
+  static const _mostAnswers = 80;
+
+  void _remember(String path, String text) {
+    _answers.remove(path);
+    if (_answers.length >= _mostAnswers) _answers.remove(_answers.keys.first);
+    _answers[path] = text;
+  }
+
+  /// Sent all the time; what a page shows doesn't come from it, or the page
+  /// asks again by itself (the player closing).
+  static final _chatter = RegExp(
+    '/Sessions|/SyncPlay/|/HonuSocial/(Queue|Jam|Party|Status|Bye)',
+  );
+
   /// JSON reply: a map, or a list for a few endpoints (Latest).
   Future<dynamic> _send(
     String method,
@@ -147,14 +172,21 @@ class Jellyfin {
     // Not /System: the server's info is how the phone tells it's back. Nor
     // what's on right now: asked every few seconds, each answer was a write
     // to the phone's storage, and an old one means nothing offline.
-    final keep =
-        pageCache != null &&
+    final page =
         method == 'GET' &&
         !path.startsWith(
           RegExp('/System/|/Sessions|/HonuSocial/(Queues|Jam|Part|Friends)'),
         );
+    final keep = page && pageCache != null;
+    if (layoutFollowsWindow) {
+      if (page && layoutJustChanged) {
+        if (_answers[path] case final last?) return jsonDecode(last);
+      } else if (method != 'GET' && !path.startsWith(_chatter)) {
+        _answers.clear();
+      }
+    }
     try {
-      return await _ask(method, path, body, contentType, timeout, keep);
+      return await _ask(method, path, body, contentType, timeout, page);
     } on JellyfinException catch (e) {
       if (!keep || e.error != JellyfinError.unreachable) rethrow;
       // No server: its last answer, if this phone has one.
@@ -173,7 +205,7 @@ class Jellyfin {
     Object? body,
     ContentType? contentType,
     Duration timeout,
-    bool keep,
+    bool page,
   ) async {
     final who = path == _whoPath;
     if (!who && _unsure) await _makeSure();
@@ -231,7 +263,10 @@ class Jellyfin {
       // A web page from something in between (a proxy, a hotel's sign-in).
       throw JellyfinException(JellyfinError.other, '$path: not an answer');
     }
-    if (keep && text.isNotEmpty) {
+    if (layoutFollowsWindow && page && text.length < 1000000) {
+      _remember(path, text);
+    }
+    if (page && pageCache != null && text.isNotEmpty) {
       try {
         final f = _cached(path);
         await f.parent.create(recursive: true);

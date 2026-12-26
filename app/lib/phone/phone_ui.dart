@@ -1215,11 +1215,11 @@ class PhonePod extends StatelessWidget {
             disc: shown,
           ),
         ),
-        // On the perch: 80 in from the pod's right end, a third of it over
-        // the pill's top edge (the desktop's nested disc).
+        // On the perch: near the pod's right end, however long the pod, a
+        // third of it over the pill's top edge (the desktop's nested disc).
         if (shown)
           Positioned(
-            left: podPerchX - podPerchSize / 2 - _discSide,
+            right: 660 - podPerchX - podPerchSize / 2 - _discSide,
             top: _discRoom + 13.667 - podPerchSize / 2 - _discUp,
             width: podPerchSize + 2 * _discSide,
             height: podPerchSize + _discUp,

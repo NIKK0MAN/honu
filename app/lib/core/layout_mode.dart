@@ -46,8 +46,17 @@ bool fitWindow(double width) {
   final narrow = width < (phoneWindow ? _desktopLeast : _phoneMost);
   if (narrow == phoneWindow) return false;
   phoneLayout = phoneWindow = narrow;
+  _changedAt = DateTime.now();
   return true;
 }
+
+DateTime? _changedAt;
+
+/// The window just got narrow or wide: the pages being built are those that
+/// were on screen, so what they last showed will do ([Jellyfin]).
+bool get layoutJustChanged =>
+    _changedAt != null &&
+    DateTime.now().difference(_changedAt!) < const Duration(seconds: 3);
 
 /// A phone that's locked, or with another app in front: nobody is looking.
 /// Honu only runs on then while music plays, so what's just for the screen

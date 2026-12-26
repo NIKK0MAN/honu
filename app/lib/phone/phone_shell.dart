@@ -89,6 +89,7 @@ class _PhoneShellState extends State<PhoneShell>
       _musicMode = on;
       if (on) _tab = _musicTab;
     });
+    if (on) _place.section = tabs[_musicTab];
     if (on) _musicView.value = 0;
   }
 
@@ -282,8 +283,10 @@ class _PhoneShellState extends State<PhoneShell>
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    // Music mode: open on For you.
-    if (HonuServices.maybeOf(context)?.settings.musicMode ?? false) {
+    // Music mode: open on For you (not when a computer's window gets narrow
+    // on another section).
+    if ((HonuServices.maybeOf(context)?.settings.musicMode ?? false) &&
+        (_place.libraries == null || _place.section == tabs[_musicTab])) {
       _musicMode = true;
       _tab = _musicTab;
     }
@@ -398,6 +401,10 @@ class _PhoneShellState extends State<PhoneShell>
         ? _place.remoteFilm ??= RemoteFilm()
         : music;
   }
+
+  /// The sections built: a phone's all from the start; in a computer's
+  /// window, which comes and goes, each when first opened.
+  final _opened = <int>{};
 
   /// Each section's subtree, to find its scroll (new ones each era, so
   /// the sections start fresh when the server's back).
@@ -515,6 +522,7 @@ class _PhoneShellState extends State<PhoneShell>
   Widget build(BuildContext context) {
     final c = context.colors;
     final floor = phoneFloor(context);
+    _opened.addAll(phoneWindow ? [_tab] : [for (var i = 0; i < 5; i++) i]);
     final page = Scaffold(
       body: Stack(
         children: [
@@ -529,6 +537,7 @@ class _PhoneShellState extends State<PhoneShell>
                 PhoneHome(
                   key: _sectionKey(0),
                   jellyfin: widget.jellyfin,
+                  place: _place,
                   onSection: (type) => _show(
                     1 +
                         const [
@@ -547,7 +556,9 @@ class _PhoneShellState extends State<PhoneShell>
                 ])
                   KeyedSubtree(
                     key: _sectionKey(tabs.indexOf(t)),
-                    child: _section(t, type, c),
+                    child: _opened.contains(tabs.indexOf(t))
+                        ? _section(t, type, c)
+                        : const SizedBox(),
                   ),
               ],
             ),

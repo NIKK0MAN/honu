@@ -46,12 +46,15 @@ class _CastRow extends StatelessWidget {
                   ),
             art: p.imageTag == null
                 ? ProfileTone(name: p.name)
-                : Image.network(
-                    jellyfin.personImageUrl(p.id, p.imageTag!, maxWidth: 300),
+                : HonuImage(
+                    url: jellyfin.personImageUrl(
+                      p.id,
+                      p.imageTag!,
+                      maxWidth: 300,
+                    ),
                     headers: jellyfin.headers,
-                    fit: BoxFit.cover,
-                    cacheWidth: 300,
-                    errorBuilder: (_, _, _) => ProfileTone(name: p.name),
+                    width: 300,
+                    missing: ProfileTone(name: p.name),
                   ),
             onSelect: () => openPerson(context, jellyfin, p),
           ),

@@ -69,6 +69,7 @@ Future<List<Zipped>> epubTexts(FileParts from) async {
   );
   final entries = ByteData.sublistView(list);
   final out = <Zipped>[];
+  var packed = 0;
   for (var at = 0; at + 46 <= list.length;) {
     final nameEnd = at + 46 + entries.getUint16(at + 28, Endian.little);
     final name = utf8.decode(
@@ -76,6 +77,9 @@ Future<List<Zipped>> epubTexts(FileParts from) async {
       allowMalformed: true,
     );
     if (_text.hasMatch(name)) {
+      // The list can name one piece thousands of times.
+      packed += entries.getUint32(at + 20, Endian.little);
+      if (packed > mostBookText) throw const FormatException('too much text');
       final header = entries.getUint32(at + 42, Endian.little);
       final local = ByteData.sublistView(await from.read(header, header + 30));
       final data =

@@ -6,9 +6,9 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/image_store.dart' show serverImage;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../ui/blurhash.dart';
-import '../../ui/logo.dart';
 
 final _tints = <String, Future<Color?>>{};
 
@@ -36,7 +36,7 @@ Future<Color?> coverTint(Jellyfin jf, MediaItem item) {
   return _tints.putIfAbsent(url, () async {
     final Color? tint;
     try {
-      tint = await _sample(logoImage(url, jf.headers));
+      tint = await _sample(serverImage(url, jf.headers));
     } on Object {
       unawaited(_tints.remove(url)); // didn't load: tried again next time
       return null;

@@ -21,7 +21,7 @@ import '../../ui/blurhash.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
-import '../../ui/logo.dart' show logoImage;
+import '../../core/image_store.dart' show serverImage;
 import '../../ui/marquee.dart';
 import '../../ui/paced_ticker.dart';
 import '../../ui/pod.dart';
@@ -180,6 +180,16 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     widget.lane.addListener(_sync);
     devices.addListener(_sync);
     parties.addListener(_partiesChanged);
+  }
+
+  /// The window changed size: the page's pod moved, and the disc with it.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final at = _nestedNow; // follows the window from here on
+    if (_shown != LaneMode.nested || (_step?.isActive ?? false)) return;
+    _travel = Duration.zero;
+    _spot = at;
   }
 
   @override
@@ -644,13 +654,13 @@ class MusicDisc extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   if (jf != null && cover != null)
-                    // logoImage: on a phone through the picture store,
+                    // serverImage: on a phone through the picture store,
                     // so a download's kept art shows offline.
                     Image(
                       image: ResizeImage.resizeIfNeeded(
                         260,
                         null,
-                        logoImage(
+                        serverImage(
                           jf.imageUrl(cover, maxWidth: 260),
                           jf.headers,
                         ),

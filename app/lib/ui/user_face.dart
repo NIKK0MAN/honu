@@ -5,7 +5,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/image_store.dart';
-import 'logo.dart';
 import 'nav.dart';
 
 class UserFace extends StatelessWidget {
@@ -31,7 +30,7 @@ class UserFace extends StatelessWidget {
       // Kept on disk when its version is in the address (a new picture is a
       // new address): there at once next time, wherever the server is.
       image: url.contains('tag=')
-          ? logoImage(url, headers)
+          ? serverImage(url, headers)
           : NetworkImage(url, headers: headers),
       fit: BoxFit.cover,
       gaplessPlayback: true,

@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app.dart' show startPage;
 import '../open_page.dart';
 import 'signed_in.dart';
+import '../../core/image_store.dart' show serverImage;
 import '../../core/desktop_bridge.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/parties.dart';
@@ -37,6 +38,7 @@ import '../../ui/motion.dart';
 import '../../ui/nav.dart';
 import '../../ui/pod.dart';
 import '../../ui/pod_lane.dart';
+import '../../ui/reload_on_save.dart' show userDataChanged;
 import '../../ui/theme.dart';
 import '../../ui/tile_row.dart';
 import '../../ui/tokens.dart';
@@ -216,7 +218,7 @@ class _HomePageState extends State<HomePage> {
       for (final art in [item.backdrop, item.logo])
         if (art != null)
           precacheImage(
-            logoImage(
+            serverImage(
               art == item.logo
                   ? _jf.imageUrl(art, maxWidth: 1100)
                   : _jf.fullImageUrl(art), // the hero: full quality
@@ -226,7 +228,9 @@ class _HomePageState extends State<HomePage> {
             onError: (_, _) {},
           ),
     ]).timeout(const Duration(seconds: 4), onTimeout: () => []);
-    if (mounted && _wanted == next) setState(() => _heroIndex = next);
+    if (!mounted || _wanted != next) return;
+    _place.hero = item.id;
+    setState(() => _heroIndex = next);
   }
 
   /// Browsing by hand restarts the 10 s clock.
@@ -347,8 +351,11 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _libraries = _place.libraries = all;
         _hero = results[0];
-        _heroIndex = 0;
-        _wanted = 0;
+        // (A window that got wide: the one that was showing.)
+        _heroIndex = _wanted = math.max(
+          0,
+          layoutJustChanged ? _hero.indexWhere((i) => i.id == _place.hero) : 0,
+        );
         _rows = first.where((r) => r.$2.isNotEmpty).toList();
         _more = true;
         _loaded = true;
@@ -477,8 +484,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _play(MediaItem item) async {
-    await playItem(context, _jf, item);
-    _refreshRows(); // positions changed
+    await playItem(context, _jf, item); // (the rows follow userDataChanged)
   }
 
   /// 0 is Home; then one tab per library type in [_tabNames].
@@ -1077,7 +1083,7 @@ class _BackdropState extends State<_Backdrop>
     if (_listener != null) _stream?.removeListener(_listener!);
     final art = widget.item?.backdrop;
     if (art == null) return;
-    _stream = logoImage(
+    _stream = serverImage(
       widget.jellyfin.fullImageUrl(art), // full quality
       widget.jellyfin.headers,
     ).resolve(ImageConfiguration.empty);

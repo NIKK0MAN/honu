@@ -238,12 +238,12 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                       onExit: (_) => setState(() => _overArt = false),
                       child: cover == null
                           ? ProfileTone(name: artist.name)
-                          : Image.network(
-                              _jf.fullImageUrl(cover), // full quality
+                          : HonuImage(
+                              url: _jf.fullImageUrl(cover), // full quality
                               headers: _jf.headers,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  ProfileTone(name: artist.name),
+                              width: null,
+                              blurHash: artist.blurHash(cover),
+                              missing: ProfileTone(name: artist.name),
                             ),
                     ),
                   ),

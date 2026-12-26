@@ -85,7 +85,11 @@ Stream<DiscoveredServer> discoverServers({
     final s = parseDiscoveryReply(utf8.decode(dg.data, allowMalformed: true));
     if (s != null && seen.add(s.id.isEmpty ? s.address : s.id)) out.add(s);
   });
-  await broadcast(socket, 'Who is JellyfinServer?', 7359);
+  try {
+    await broadcast(socket, 'Who is JellyfinServer?', 7359);
+  } on SocketException {
+    // This network won't: whoever answered already still counts.
+  }
   Timer(listenFor, () {
     sub.cancel();
     socket.close();

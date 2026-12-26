@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../ui/reload_on_save.dart';
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/layout_mode.dart' show phoneWindow;
 import '../core/session/settings.dart';
 import '../features/onboarding/services.dart';
 import '../features/library/explore_page.dart';
@@ -223,7 +224,9 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> with ReloadOnSave {
         favourites: c.only.contains('Favourites'),
         genre: c.genre,
         start: start,
-        limit: 60,
+        // A computer's window: as the desktop's shelves ask, whose answer
+        // does here.
+        limit: phoneWindow ? 200 : 60,
         search: _search,
       );
     }

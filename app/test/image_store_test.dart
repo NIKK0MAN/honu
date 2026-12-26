@@ -10,6 +10,7 @@ void main() {
   var served = 0;
 
   setUp(() async {
+    served = 0;
     tmp = await Directory.systemTemp.createTemp('images');
     store = ImageStore(
       cacheFolder: '${tmp.path}/cache',
@@ -18,6 +19,7 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((r) {
       served++;
+      expect(r.headers.value('authorization'), isNull, reason: 'no key');
       r.response
         ..add([1, 2, 3, r.uri.queryParameters['maxWidth']!.length])
         ..close();
@@ -35,7 +37,7 @@ void main() {
   test(
     'cached once, then read from disk; offline any size stands in',
     () async {
-      expect(await store.bytes(url(300), {}), [1, 2, 3, 3]);
+      expect(await store.bytes(url(300), {'Authorization': 'k'}), [1, 2, 3, 3]);
       await Future<void>.delayed(const Duration(milliseconds: 50)); // written
       expect(await store.bytes(url(300), {}), [1, 2, 3, 3]);
       expect(served, 1);
@@ -52,6 +54,16 @@ void main() {
       expect(store.bytes(big, {}), throwsA(anything));
     },
   );
+
+  test('a bigger size already here does for a smaller one', () async {
+    await store.bytes(url(900), {});
+    await Future<void>.delayed(const Duration(milliseconds: 50)); // written
+    expect(await store.bytes(url(300), {}), [1, 2, 3, 3]);
+    expect(served, 1);
+    await store.bytes(url(100), {}); // nine times: too big to be worth it
+    await store.bytes(url(300, id: 'b'), {});
+    expect(served, 3);
+  });
 
   test('kept art serves offline and goes when forgotten', () async {
     final small = url(300);

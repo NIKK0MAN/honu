@@ -16,6 +16,7 @@ import 'package:honu/features/home/home_page.dart';
 import 'package:honu/features/home/signed_in.dart';
 import 'package:honu/features/library/explore_page.dart';
 import 'package:honu/features/library/library_view.dart';
+import 'package:honu/features/music/mini_player.dart';
 import 'package:honu/features/onboarding/services.dart';
 import 'package:honu/features/open_page.dart';
 import 'package:honu/features/settings/settings_page.dart';
@@ -30,6 +31,7 @@ import 'package:honu/phone/phone_search.dart';
 import 'package:honu/phone/phone_shell.dart';
 import 'package:honu/phone/phone_ui.dart';
 import 'package:honu/ui/layout.dart';
+import 'package:honu/ui/pod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -100,10 +102,16 @@ Map<String, Object?> _item(String id) => {
   ],
 };
 
+/// What the server was asked, in order.
+final _asked = <String>[];
+
 Future<HttpServer> _serve() async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((req) async {
     final p = req.uri.path;
+    if (!RegExp('^/(Sessions|HonuSocial|System|socket)|/Images/').hasMatch(p)) {
+      _asked.add('${req.method} ${req.uri}');
+    }
     // No Honu Social there.
     if (p.startsWith('/HonuSocial')) {
       req.response.statusCode = 404;
@@ -479,6 +487,78 @@ void main() {
     wall.onOpen(MediaItem(_film(2)));
     await settle(t);
     expect(t.widget<PhoneDetails>(find.byType(PhoneDetails)).item.id, 'm2');
+    await close(t);
+  });
+
+  for (final (name, page) in <(String, Widget Function()?)>[
+    ('Home', null),
+    ('Movies', null),
+    ('TV', null),
+    ('Music', null),
+    ('Books', null),
+    ('a film', () => itemPage(jf, MediaItem(_film(3)))),
+    ('a show', () => itemPage(jf, MediaItem(_item('t1')))),
+    ('an album', () => itemPage(jf, MediaItem(_item('a1')))),
+    ('an artist', () => itemPage(jf, MediaItem(_item('r1')))),
+    ('a book', () => itemPage(jf, MediaItem(_item('b1')))),
+  ]) {
+    testWidgets('$name isn\'t asked for again as the layout changes', (
+      t,
+    ) async {
+      await open(t);
+      if (page == null) {
+        await t.tap(find.text(name).first);
+      } else {
+        nav(t).push(MaterialPageRoute<void>(builder: (_) => page()));
+      }
+      await settle(t);
+      for (final shape in [narrow, wide, narrow]) {
+        _asked.clear();
+        await resize(t, shape);
+        expect(_asked, isEmpty, reason: '$shape');
+      }
+      await close(t);
+    });
+  }
+
+  testWidgets('the music\'s disc sits on the pod in a window of any shape', (
+    t,
+  ) async {
+    await open(t);
+    final music = HonuServices.of(nav(t).context).music!;
+    await t.runAsync(
+      () => music.play(jf, [MediaItem(_item('s1'))], here: true),
+    );
+    openItem(nav(t).overlay!.context, jf, MediaItem(_film(3)));
+    await settle(t);
+    for (final shape in const [
+      Size(420, 860), Size(599, 900), Size(880, 900), //
+      Size(1030, 940), Size(1130, 940), Size(1280, 700), Size(1512, 949),
+    ]) {
+      await resize(t, shape);
+      await settle(t);
+      final pod = t.getRect(
+        find.descendant(
+          of: find.byType(phoneLayout ? PhoneDetails : DetailsPage),
+          matching: find.byType(HonuPod),
+        ),
+      );
+      final disc = t.getRect(find.byType(MusicDisc).last);
+      // In pod units, from its right end and its top edge.
+      final unit = pod.height / 150;
+      expect(
+        (pod.right - disc.center.dx) / unit,
+        closeTo(83, 6),
+        reason: '$shape',
+      );
+      expect(
+        (disc.center.dy - pod.top) / unit,
+        closeTo(14, 6),
+        reason: '$shape',
+      );
+      expect(pod.bottom, greaterThan(shape.height - 60), reason: '$shape');
+    }
+    await t.runAsync(music.stop);
     await close(t);
   });
 }

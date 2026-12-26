@@ -92,17 +92,45 @@ class ImageStore {
     return null;
   }
 
+  /// The sizes of each picture seen since Honu opened: a bigger one does for
+  /// a smaller (the window got narrow: the same pictures, smaller).
+  final _sizes = <String, Map<int, String>>{};
+
+  /// [url]'s file, or that of the same picture a bit bigger.
+  File? _cached(String url) {
+    final hit = _in(cacheDir, url);
+    if (hit.existsSync()) return hit;
+    final width = _width(url);
+    if (width == null) return null;
+    for (final MapEntry(key: w, value: u) in {
+      ...?_sizes[pictureOf(url)],
+    }.entries) {
+      // Much bigger costs more to decode than it saves.
+      if (w <= width || w > width * 4) continue;
+      final f = _in(cacheDir, u);
+      if (f.existsSync()) return f;
+    }
+    return null;
+  }
+
+  static int? _width(String url) =>
+      int.tryParse(Uri.parse(url).queryParameters['maxWidth'] ?? '');
+
   /// The picture at [url]: from the cache, kept art, or the server (then
   /// cached); with no server, any size of it on this device.
   Future<Uint8List> bytes(String url, Map<String, String> headers) async {
-    final hit = _in(cacheDir, url);
-    if (hit.existsSync()) {
-      unawaited(_touch(hit));
-      return hit.readAsBytes();
+    final hit = _in(cacheDir, url), width = _width(url);
+    if (_cached(url) case final f?) {
+      if (width != null && f.path == hit.path) {
+        (_sizes[pictureOf(url)] ??= {})[width] = url;
+      }
+      unawaited(_touch(f));
+      return f.readAsBytes();
     }
     if (_any(keptDir, url) case final kept?) return kept.readAsBytes();
     try {
       final data = await _fetch(url, headers);
+      if (width != null) (_sizes[pictureOf(url)] ??= {})[width] = url;
       unawaited(_put(hit, data));
       return data;
     } on Object {
@@ -118,7 +146,9 @@ class ImageStore {
     final b = BytesBuilder(copy: false);
     try {
       final req = await http.getUrl(Uri.parse(url));
-      headers.forEach(req.headers.set);
+      // Jellyfin gives pictures without a sign-in: the key isn't sent to
+      // whatever has the server's address on someone else's network.
+      if (!url.contains('/Images/')) headers.forEach(req.headers.set);
       res = await req.close().timeout(wait);
       await res.timeout(wait).forEach(b.add);
     } on Object {
@@ -218,6 +248,15 @@ class ImageStore {
 
 /// This device's pictures.
 final imageStore = ImageStore();
+
+/// A picture's address without its size.
+String pictureOf(String url) => url.split('&maxWidth=').first;
+
+/// A picture from the server, through the store (kept on disk).
+ImageProvider serverImage(String url, Map<String, String>? headers) =>
+    ImageStore.used
+    ? StoredImage(url, headers ?? const {})
+    : NetworkImage(url, headers: headers);
 
 /// A picture from [ImageStore] (for Image's image).
 @immutable

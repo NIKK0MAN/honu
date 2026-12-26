@@ -2,7 +2,7 @@
 // fading into the ground, title, meta, page dots), then rows: Continue
 // watching and Next up as wide cards with progress, Recently added as
 // posters.
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart' show Drag;
@@ -10,17 +10,19 @@ import 'package:flutter/gestures.dart' show Drag;
 import '../ui/reload_on_save.dart';
 import '../ui/logo.dart';
 
+import '../core/image_store.dart' show serverImage;
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
 import '../ui/blurhash.dart';
-import '../ui/layout.dart' show podSize;
+import '../ui/layout.dart' show layoutJustChanged, podSize;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_friend.dart';
 import 'phone_album.dart' show openPhoneAlbum;
 import 'phone_details.dart';
 import 'phone_menu.dart';
+import '../features/home/signed_in.dart' show HomePlace;
 import '../features/onboarding/services.dart';
 import '../features/settings/settings_page.dart';
 import '../features/social/presence.dart';
@@ -31,7 +33,15 @@ import 'phone_sort_sheet.dart' show PhoneTint;
 import 'phone_ui.dart';
 
 class PhoneHome extends StatefulWidget {
-  const PhoneHome({super.key, required this.jellyfin, this.onSection});
+  const PhoneHome({
+    super.key,
+    required this.jellyfin,
+    this.onSection,
+    this.place,
+  });
+
+  /// Kept as a computer's window changes the layout.
+  final HomePlace? place;
   final Jellyfin jellyfin;
 
   /// A Recently added heading tapped: its library's section (movies,
@@ -52,6 +62,28 @@ typedef _Row = ({
 class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   @override
   void reloadSaved() => _load();
+  @override
+  VoidCallback get reloadWatched => _watched;
+
+  /// Continue watching and Next up as they are now.
+  Future<void> _watched() async {
+    try {
+      final r = await Future.wait([_jf.continueWatching(), _jf.nextUp()]);
+      if (mounted) setState(() => _setRows(r[0], r[1]));
+    } on JellyfinException {
+      // What's here stays.
+    }
+  }
+
+  void _setRows(List<MediaItem> resume, List<MediaItem> next) {
+    _resume = resume;
+    // Next up without what's already in Continue watching.
+    final resumed = {for (final i in resume) i.seriesId ?? i.id};
+    _nextUp = [
+      for (final i in next)
+        if (!resumed.contains(i.seriesId ?? i.id)) i,
+    ];
+  }
 
   Jellyfin get _jf => widget.jellyfin;
   List<MediaItem> _suggested = [];
@@ -61,7 +93,8 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   // The slide shown, kept with its title and dots when the hero rebuilds.
   // Starts far along so it loops both ways: 6000 is a whole number of
   // rounds for any slide count up to 6 (the hero's most).
-  final _heroPage = PageController(initialPage: 6000);
+  // (A computer's window that got narrow: on the one that was showing.)
+  late final _heroPage = PageController(initialPage: 6000 + _heroIndex);
   List<MediaItem> _resume = [], _nextUp = [], _friendItems = [];
   List<_Row> _latestRows = [];
   bool _loaded = false;
@@ -141,22 +174,22 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
         _jf.nextUp(),
       ]);
       if (!mounted) return;
-      // Next up without what's already in Continue watching.
-      final resumed = {for (final i in r[1]) i.seriesId ?? i.id};
       setState(() {
         _suggested = r[0];
-        _resume = r[1];
-        _nextUp = [
-          for (final i in r[2])
-            if (!resumed.contains(i.seriesId ?? i.id)) i,
-        ];
+        if (!_loaded && layoutJustChanged) {
+          _heroIndex = max(
+            0,
+            _hero.indexWhere((i) => i.id == widget.place?.hero),
+          );
+        }
+        _setRows(r[1], r[2]);
         _loaded = true;
       });
       // Every slide's logo loads now, not when it's swiped to.
       for (final slide in _posterHero ? const <MediaItem>[] : _hero) {
         if (slide.logo case final logo?) {
           precacheImage(
-            logoImage(_jf.imageUrl(logo, maxWidth: 900), _jf.headers),
+            serverImage(_jf.imageUrl(logo, maxWidth: 900), _jf.headers),
             context,
           ).ignore();
         }
@@ -408,7 +441,7 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   ImageProvider _heroImage(MediaItem slide) => ResizeImage.resizeIfNeeded(
     _heroWidth,
     null,
-    logoImage(_heroUrl(slide), _jf.headers),
+    serverImage(_heroUrl(slide), _jf.headers),
   );
 
   Widget _heroView(HonuColors c) {
@@ -444,7 +477,10 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
             allowImplicitScrolling: true,
             itemCount: n > 1 ? null : 1,
             controller: _heroPage,
-            onPageChanged: (i) => setState(() => _heroIndex = i % n),
+            onPageChanged: (i) => setState(() {
+              _heroIndex = i % n;
+              widget.place?.hero = _hero[_heroIndex].id;
+            }),
             itemBuilder: (_, i) {
               final slide = _hero[i % n];
               final art = HonuImage(

@@ -8,16 +8,26 @@ import 'package:material_ui/material_ui.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import 'layout.dart' show refreshPages;
 
+/// Counts watched / favourite changes made from a menu, and players that
+/// closed (once the server has your place), so screens that show the same
+/// titles elsewhere can refresh too.
+final userDataChanged = ValueNotifier<int>(0);
+
 mixin ReloadOnSave<T extends StatefulWidget> on State<T> {
-  bool _stale = false, _seen = true;
+  VoidCallback? _stale;
+  bool _seen = true;
 
   /// Loads the page's things again, keeping what shows until they're here.
   void reloadSaved();
+
+  /// The same for what you've watched, on pages that show it.
+  VoidCallback? get reloadWatched => null;
 
   @override
   void initState() {
     super.initState();
     refreshPages.addListener(_saved);
+    userDataChanged.addListener(_watched);
   }
 
   @override
@@ -28,24 +38,30 @@ mixin ReloadOnSave<T extends StatefulWidget> on State<T> {
     _seen =
         (ModalRoute.isCurrentOf(context) ?? true) &&
         TickerMode.valuesOf(context).enabled;
-    if (_stale && _seen) {
-      _stale = false;
-      reloadSaved();
+    if (_stale case final reload? when _seen) {
+      _stale = null;
+      reload();
     }
   }
 
-  void _saved() {
+  void _saved() => _reload(reloadSaved);
+  void _watched() {
+    if (reloadWatched case final reload?) _reload(reload);
+  }
+
+  void _reload(VoidCallback reload) {
     if (!mounted) return;
     if (_seen) {
-      reloadSaved();
-    } else {
-      _stale = true;
+      reload();
+    } else if (_stale != reloadSaved) {
+      _stale = reload; // everything covers what you've watched
     }
   }
 
   @override
   void dispose() {
     refreshPages.removeListener(_saved);
+    userDataChanged.removeListener(_watched);
     super.dispose();
   }
 }

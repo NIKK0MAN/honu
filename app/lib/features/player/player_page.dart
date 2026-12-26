@@ -32,6 +32,7 @@ import '../../ui/icons.dart';
 import '../../ui/message.dart';
 import '../../ui/nav.dart';
 import '../../ui/pod.dart';
+import '../../ui/reload_on_save.dart' show userDataChanged;
 import '../../ui/layout.dart';
 import '../../ui/pod_menu.dart';
 import '../../ui/pod_lane.dart';
@@ -543,7 +544,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     final mine = ++_opens;
     // Closed, or opened again meanwhile (which closed this one's player).
     bool over() => !mounted || mine != _opens;
-    _at = at;
+    _at = _last = at;
     final old = _video;
     if (old != null) {
       _stopReporting();
@@ -621,7 +622,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       if (over()) return;
       setState(
         () => _problem = e is JellyfinException
-            ? 'Couldn’t play this. Try again, or pick another version.'
+            ? e.error == JellyfinError.unreachable
+                  ? 'Your server isn’t answering. Your place is kept.'
+                  : 'Try again, or pick another version.'
             : _v.errorDescription ?? 'The file wouldn’t start.',
       );
       return;
@@ -773,6 +776,14 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   /// Playing, and the server knows.
   bool _started = false;
 
+  /// Where it last really was: an engine that gives up mid-film says 0:00,
+  /// one that lost the connection the film's end.
+  Duration _last = Duration.zero;
+
+  /// Broken off, not over; and where that was opened again before.
+  bool _cut = false;
+  Duration? _reopened;
+
   /// Where the film is, also while it opens again.
   Duration get _place => _started ? _v.position : _at;
 
@@ -780,8 +791,12 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   /// would lose its place (a stop at 0:00).
   void _stopReporting() {
     _report?.cancel();
-    if (_started) _sendReport(PlaybackPhase.stopped);
-    _started = false;
+    // Then the pages underneath show your new place.
+    if (_started) {
+      _sendReport(PlaybackPhase.stopped)
+          .whenComplete(() => userDataChanged.value++);
+    }
+    _started = _cut = false;
   }
 
   /// This player gives way to another item's: whatever is open on top of it
@@ -795,14 +810,14 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       ..pushReplacement(MaterialPageRoute<void>(builder: (_) => next));
   }
 
-  void _sendReport(PlaybackPhase phase) {
+  Future<void> _sendReport(PlaybackPhase phase) {
     final v = _v;
     // Fire and forget: a missed report must never interrupt playback.
-    _jf
+    return _jf
         .reportPlayback(
           phase,
           widget.item,
-          v.position,
+          _cut || v.hasError ? _last : v.position,
           paused: !v.isPlaying,
           source: _source,
         )
@@ -811,6 +826,20 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   void _changed() {
     final v = _v;
+    if (!v.isCompleted && !v.hasError) _last = v.position;
+    // Well before its end the connection went: opened again from there. The
+    // same place twice is its end (a file that says it's longer).
+    if (v.isCompleted &&
+        mounted &&
+        v.duration - _last > const Duration(seconds: 30) &&
+        (_reopened == null ||
+            (_last - _reopened!).abs() > const Duration(seconds: 5))) {
+      log('[play] broke off at ${_last.inSeconds} s');
+      _reopened = _last;
+      _cut = true;
+      _open(_last);
+      return;
+    }
     if (v.isPlaying != _wasPlaying) {
       _wasPlaying = v.isPlaying;
       keepAwake(this, v.isPlaying);
@@ -1328,8 +1357,15 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
           body: _problem ?? v.errorDescription ?? 'The file wouldn’t start.',
           actions: [
             HonuButton(
-              label: 'Back',
+              label: 'Try again',
               autofocus: true,
+              onPressed: () {
+                setState(() => _problem = null);
+                _open(_last);
+              },
+            ),
+            HonuButton(
+              label: 'Back',
               onPressed: () => Navigator.of(context).maybePop(),
             ),
           ],

@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../open_page.dart';
+import '../../core/image_store.dart' show serverImage;
 import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
@@ -497,12 +498,11 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   Widget? _cover(MediaItem track) {
     final cover = track.cover;
     if (cover == null) return null;
-    return Image.network(
-      _jf.imageUrl(cover, maxWidth: 96),
+    return HonuImage(
+      url: _jf.imageUrl(cover, maxWidth: 96),
       headers: _jf.headers,
-      fit: BoxFit.cover,
-      cacheWidth: 96,
-      errorBuilder: (_, _, _) => const SizedBox(),
+      width: 96,
+      blurHash: track.blurHash(cover),
     );
   }
 
@@ -1437,10 +1437,11 @@ class _FadeArtState extends State<_FadeArt> {
 
   Widget _image((String, String, String) cover, {bool fadeIn = false}) {
     final jf = widget.jellyfin;
-    return Image.network(
-      jf.fullImageUrl(cover), // full quality: half the screen
+    final url = jf.fullImageUrl(cover); // full quality: half the screen
+    final image = serverImage(url, jf.headers);
+    return Image(
+      image: image,
       key: ValueKey(cover),
-      headers: jf.headers,
       fit: BoxFit.cover,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) => const SizedBox(),
@@ -1456,7 +1457,13 @@ class _FadeArtState extends State<_FadeArt> {
                         Opacity(opacity: t, child: child),
                     child: child,
                   )
-          : null,
+          : (context, child, frame, sync) => frame == null
+                ? PictureMeanwhile(
+                    url: url,
+                    image: image,
+                    otherwise: const SizedBox(),
+                  )
+                : child,
     );
   }
 

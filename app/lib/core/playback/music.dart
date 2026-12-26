@@ -297,13 +297,27 @@ class MusicPlayer extends ChangeNotifier {
     final next = _song(_songUri(jf, track), jf.headers);
     _ready = next;
     _readyTrack = track;
-    next.initialize().catchError((Object _) {
+    _open(next, jf).catchError((Object _) {
       if (_ready == next) _dropReady();
     });
   }
 
-  /// Opens song [i] and plays it ([paused]: ready, but not started).
-  Future<void> _load(int i, {bool paused = false}) async {
+  static Future<void> _open(VideoPlayerController song, Jellyfin jf) async {
+    if (song.dataSource.startsWith('http')) await jf.makeSure();
+    await song.initialize();
+  }
+
+  /// Where a song broke off (the connection went) and is opened again.
+  Duration? _cutAt;
+
+  /// Opens song [i] and plays it ([paused]: ready, but not started), from
+  /// [at], trying [tries] times more while the server doesn't answer.
+  Future<void> _load(
+    int i, {
+    bool paused = false,
+    Duration? at,
+    int tries = 0,
+  }) async {
     final jf = _jf;
     if (jf == null || i < 0 || i >= _queue.length) return;
     _stopReporting();
@@ -328,8 +342,10 @@ class MusicPlayer extends ChangeNotifier {
     notifyListeners(); // the old song's clock and state are gone
     unawaited(old?.dispose()); // closing the last song never holds up the next
     try {
-      if (!player.value.isInitialized) await player.initialize();
+      if (!player.value.isInitialized) await _open(player, jf);
       if (_player != player) return; // skipped again meanwhile
+      if (at != null) await player.seekTo(at);
+      if (_player != player) return;
       await player.setVolume(appVolume.value);
       // Paused while it opened: it stays so.
       if (_starting) await player.play();
@@ -337,6 +353,11 @@ class MusicPlayer extends ChangeNotifier {
       log('[music] ${track.name}: $e');
       if (_player == player) _opening = _starting = false;
       notifyListeners();
+      if (tries > 0) {
+        Timer(const Duration(seconds: 5), () {
+          if (_player == player) _load(i, at: at, tries: tries - 1);
+        });
+      }
       return;
     }
     if (_player != player) return;
@@ -370,7 +391,20 @@ class MusicPlayer extends ChangeNotifier {
   void _changed() {
     final v = value;
     if (v.position > Duration.zero) _silent = false;
+    final player = _player;
+    if (v.isCompleted &&
+        player is NativeSongController &&
+        player.cut &&
+        (_cutAt == null ||
+            (v.position - _cutAt!).abs() > const Duration(seconds: 3))) {
+      // The connection went: on from there, for as long
+      // as a minute without the server.
+      _cutAt = v.position;
+      _load(_index, at: _cutAt, tries: 12);
+      return;
+    }
     if (v.isCompleted) {
+      _cutAt = null;
       // On to the next song (or this one again); the end of the queue
       // clears it (the mini player goes, Now Playing closes), or starts
       // over when repeating everything.

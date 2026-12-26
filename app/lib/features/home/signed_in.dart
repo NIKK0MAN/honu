@@ -24,6 +24,9 @@ class HomePlace {
   String section = 'Home';
   String search = '';
 
+  /// The film on Home's big picture, by its id.
+  String? hero;
+
   /// The server's libraries, once known: the desktop's tabs show at once.
   List<Library>? libraries;
 

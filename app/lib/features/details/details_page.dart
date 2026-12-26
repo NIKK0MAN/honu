@@ -44,6 +44,7 @@ import '../player/player_page.dart';
 import '../player/trailer_page.dart';
 import '../social/reviews.dart';
 import '../social/social.dart';
+import '../../ui/reload_on_save.dart';
 import '../../ui/sheet.dart';
 import 'details_settings.dart';
 import 'person_page.dart';
@@ -64,7 +65,12 @@ class DetailsPage extends StatefulWidget {
 }
 
 class _DetailsPageState extends State<DetailsPage>
-    with SingleTickerProviderStateMixin, DetailsSettings {
+    with SingleTickerProviderStateMixin, ReloadOnSave, DetailsSettings {
+  @override
+  void reloadSaved() => _load();
+  @override
+  VoidCallback get reloadWatched => _load;
+
   @override
   Jellyfin get settingsServer => _jf;
   @override
@@ -274,7 +280,6 @@ class _DetailsPageState extends State<DetailsPage>
   @override
   void initState() {
     super.initState();
-    refreshPages.addListener(_load);
     _load();
     _loadReviews();
     // Friends' line: worth a short wait (no jump when it arrives), not more.
@@ -299,7 +304,6 @@ class _DetailsPageState extends State<DetailsPage>
 
   @override
   void dispose() {
-    refreshPages.removeListener(_load);
     _snap.dispose();
     _scroll.dispose();
     _nextTile.dispose();
@@ -417,7 +421,6 @@ class _DetailsPageState extends State<DetailsPage>
           : (id: id, audio: audioTrack, subtitle: subtitleTrack ?? -1),
       version: versionId,
     );
-    _load(); // positions and "next episode" changed
   }
 
   /// What Play starts: the film, or a series' or collection's next one.
@@ -496,8 +499,7 @@ class _DetailsPageState extends State<DetailsPage>
     // The page that opened this one (a library grid) holds the same item:
     // its menu says the same now. Home's rows follow too.
     widget.item.setUserData(favorite: on);
-    userDataChanged.value++;
-    _load();
+    userDataChanged.value++; // this page too
   }
 
   // Replaces this page, so Back from a "More like this" chain returns to

@@ -279,7 +279,14 @@ class _Top extends StatelessWidget {
                 ] else
                   const SizedBox(height: 32),
                 if (item.overview case final overview?)
-                  Flexible(child: LongText(overview, focusNode: overviewNode)),
+                  Flexible(
+                    child: LongText(
+                      overview,
+                      focusNode: overviewNode,
+                      // A window taller than a screen has room for more.
+                      lines: 6 + math.max(0, splitHeight(context) - 1200) ~/ 38,
+                    ),
+                  ),
                 const SizedBox(height: 40),
                 if ((item.isSeries || item.isCollection) && next != null) ...[
                   Text(

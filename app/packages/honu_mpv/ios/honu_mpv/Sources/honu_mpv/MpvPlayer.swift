@@ -61,6 +61,14 @@ final class MpvPlayer {
       "stream-lavf-o": "reconnect=1,reconnect_delay_max=7",
       "user-agent": "Honu",
       "tls-verify": "yes",
+      // Only what Honu tells the server it plays (jellyfin_types.dart, and
+      // sounds a file brings along): the hundreds of rare decoders are where
+      // crafted files find holes. "-": nothing else.
+      "vd": "h264,hevc,libdav1d,av1,vp9,vp8,mpeg2video,mpeg4,vc1,msmpeg4,wmv3,mjpeg,png,-",
+      "ad":
+        "aac,aac_fixed,aac_latm,mp3float,mp3,ac3,ac3_fixed,eac3,dca,truehd,mlp,flac,opus,libopus,"
+        + "vorbis,alac,mp2float,mp2,wmav2,wmapro,pcm_s16le,pcm_s24le,pcm_s32le,pcm_s16be,"
+        + "pcm_s24be,pcm_f32le,pcm_u8,pcm_bluray,pcm_dvd,-",
     ]
     #if targetEnvironment(simulator)
       // This mpv has no sound here, no OpenGL, and crashes turning a picture.
@@ -339,14 +347,22 @@ final class MpvPlayer {
     tell("completed")
   }
 
-  private func goOn(from at: Double, _ mine: Int) {
+  /// Asks until the server really has the film again: a proxy in front of a
+  /// server that's starting answers too. Refused for good: an error.
+  private func goOn(from at: Double, _ mine: Int, refused: Int = 0) {
     var request = URLRequest(url: URL(string: url)!, timeoutInterval: 5)
     headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
     request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
     URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
-      self?.work.asyncAfter(deadline: .now() + (response == nil ? 3 : 0)) {
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      let back = (200..<300).contains(status)
+      self?.work.asyncAfter(deadline: .now() + (back ? 0 : 3)) {
         guard let self = self, self.lost, self.asked == mine, !self.gone else { return }
-        if response == nil { return self.goOn(from: at, mine) }
+        if !back {
+          let no = [401, 403, 404].contains(status) ? refused + 1 : 0
+          if no < 10 { return self.goOn(from: at, mine, refused: no) }
+          return self.tell("error", ["message": "The server stopped sending this (\(status))."])
+        }
         self.ends += 1
         MpvPlayer.run(self.mpv, ["seek", "\(at)", "absolute+exact"])
       }

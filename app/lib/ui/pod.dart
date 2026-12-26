@@ -203,11 +203,12 @@ class _HonuPodState extends State<HonuPod> {
       },
       // Drawn at full size, scaled down on desktop ([podScale]).
       builder: (context, up, _) {
-        // The faces sit on the pod's top edge, riding up as it grows.
+        // The faces sit on the pod's top edge, riding up as it grows, as far
+        // from its right end whatever its length.
+        final longer = width - HonuSize.pod.width;
         final perches = [
-          for (final f in faces)
-            if (f.$2 > 0.02) f,
-          if (disc.$2 > 0.02) disc,
+          for (final (x, t) in [...faces, disc])
+            if (t > 0.02) (x + longer, t),
         ];
         return SizedBox(
           width: width * podScale,

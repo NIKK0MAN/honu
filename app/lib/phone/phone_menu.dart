@@ -12,7 +12,7 @@ import '../core/playback/jams.dart';
 import '../features/music/delete_playlist.dart';
 import '../features/music/new_playlist.dart';
 import '../features/onboarding/services.dart';
-import '../features/playback/item_menu.dart' show userDataChanged;
+import '../ui/reload_on_save.dart' show userDataChanged;
 import '../features/playback/play.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';

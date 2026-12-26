@@ -18,6 +18,7 @@ import 'image_store.dart';
 import 'mpris.dart';
 import 'playback/devices.dart';
 import 'playback/music.dart';
+import 'playback/remote.dart' show filmCommands;
 import 'playback/remote_music.dart';
 
 const _channel = MethodChannel('honu/desktop');
@@ -218,6 +219,19 @@ class NowPlayingBridge {
     if (name == 'settings') return settingsMenu?.call();
     final music = _music;
     if (music == null) return;
+    // A film's open over the paused music: play and pause are the film's.
+    if (music.underVideo) {
+      final film = switch (name) {
+        'play' => 'Unpause',
+        'pause' => 'Pause',
+        'toggle' => 'PlayPause',
+        _ => null,
+      };
+      if (film != null) {
+        filmCommands?.call((type: 'Playstate', data: {'Command': film}));
+      }
+      return;
+    }
     switch (name) {
       case 'play':
         music.resume();

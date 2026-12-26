@@ -395,7 +395,8 @@ class Downloads extends ChangeNotifier {
     if (_running == id) {
       _http?.close(force: true); // the transfer stops and cleans up
     }
-    if (_sent.remove(id)) {
+    // (Asked for before Honu last closed counts too.)
+    if (_sent.remove(id) || (gone != null && !gone.done)) {
       _iosChannel?.invokeMethod<void>('cancel', {'id': id});
     }
     for (final f in [

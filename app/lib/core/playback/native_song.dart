@@ -30,6 +30,10 @@ class NativeSongController extends VideoPlayerController {
         switch (call.method) {
           case 'ended':
             song?._ended();
+          case 'cut': // the connection went: over, but not at its end
+            song
+              ?.._cut = true
+              .._ended();
           case 'paused': // by iOS: a call, or the headphones went
             song?._paused();
           case 'resume': // the call's over
@@ -58,12 +62,16 @@ class NativeSongController extends VideoPlayerController {
     );
   }
 
+  /// It stopped before its end: the position says where.
+  bool get cut => _cut;
+  bool _cut = false;
+
   void _ended() {
     if (_gone) return;
     value = value.copyWith(
       isPlaying: false,
       isCompleted: true,
-      position: value.duration,
+      position: _cut ? value.position : value.duration,
     );
   }
 

@@ -463,7 +463,15 @@ extension JellyfinPlayback on Jellyfin {
       );
     }
     final bytes = BytesBuilder(copy: false);
-    await res.timeout(wait).forEach(bytes.add);
+    await for (final part in res.timeout(wait)) {
+      bytes.add(part);
+      if (bytes.length > to - from) {
+        throw JellyfinException(
+          JellyfinError.other,
+          '$itemId: more than asked',
+        );
+      }
+    }
     return (bytes: bytes.takeBytes(), size: size);
   }
 }

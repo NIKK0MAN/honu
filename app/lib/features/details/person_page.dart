@@ -152,12 +152,11 @@ class _PersonPageState extends State<PersonPage> {
                 ),
                 child: tag == null
                     ? ProfileTone(name: widget.name)
-                    : Image.network(
-                        _jf.personImageUrl(widget.id, tag, maxWidth: 600),
+                    : HonuImage(
+                        url: _jf.personImageUrl(widget.id, tag, maxWidth: 600),
                         headers: _jf.headers,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            ProfileTone(name: widget.name),
+                        width: null,
+                        missing: ProfileTone(name: widget.name),
                       ),
               ),
             ),

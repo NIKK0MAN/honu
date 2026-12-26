@@ -11,13 +11,9 @@ import '../../ui/blurhash.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
 import '../../ui/pod.dart';
+import '../../ui/reload_on_save.dart' show userDataChanged;
 import '../../ui/sheet.dart';
 import 'play.dart';
-
-/// Counts watched / favourite changes made from a menu, so screens that
-/// show the same titles elsewhere (Home's rows, behind a library tab) can
-/// refresh too.
-final userDataChanged = ValueNotifier<int>(0);
 
 /// Gives [child] (a tile) the context menu for [item] on X.
 class ItemMenu extends StatelessWidget {

@@ -209,6 +209,52 @@ class BlurHashBox extends StatelessWidget {
   }
 }
 
+/// The pictures on screen lately, whatever their size ([pictureOf]).
+final _lately = <String, ImageProvider>{};
+
+/// What shows while the picture at [url] is on its way: the same one in
+/// another size if it was just on screen (a phone's page and the desktop's
+/// ask for different ones), else [otherwise].
+class PictureMeanwhile extends StatelessWidget {
+  const PictureMeanwhile({
+    super.key,
+    required this.url,
+    required this.image,
+    required this.otherwise,
+    this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+  });
+  final String url;
+
+  /// The one on its way.
+  final ImageProvider image;
+  final Widget otherwise;
+  final BoxFit fit;
+  final Alignment alignment;
+
+  /// [image], of [url], is on screen.
+  static void seen(String url, ImageProvider image) {
+    final id = pictureOf(url);
+    _lately.remove(id);
+    if (_lately.length >= 300) _lately.remove(_lately.keys.first);
+    _lately[id] = image;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final other = _lately[pictureOf(url)];
+    if (other == null || other == image) return otherwise;
+    return Image(
+      image: other,
+      fit: fit,
+      alignment: alignment,
+      excludeFromSemantics: true,
+      frameBuilder: (_, child, frame, _) => frame == null ? otherwise : child,
+      errorBuilder: (_, _, _) => otherwise,
+    );
+  }
+}
+
 /// A picture from the server: its blur at once, the picture fading in
 /// over it when it arrives (and staying the blur if it can't load).
 class HonuImage extends StatelessWidget {
@@ -221,7 +267,11 @@ class HonuImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
     this.fade = const Duration(milliseconds: 200),
+    this.missing,
   });
+
+  /// In its place if it can't load (its blur if null).
+  final Widget? missing;
 
   final String url;
   final Map<String, String> headers;
@@ -239,33 +289,41 @@ class HonuImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final blur = BlurHashBox(blurHash);
+    // Through the picture store (kept on disk, offline too).
+    final image = ResizeImage.resizeIfNeeded(
+      width,
+      null,
+      serverImage(url, headers),
+    );
     return Image(
-      // Through the picture store (kept on disk, offline too).
-      image: ResizeImage.resizeIfNeeded(
-        width,
-        null,
-        ImageStore.used
-            ? StoredImage(url, headers)
-            : NetworkImage(url, headers: headers),
-      ),
+      image: image,
       fit: fit,
       alignment: alignment,
       gaplessPlayback: true,
-      frameBuilder: (context, child, frame, sync) => sync
-          ? child
-          : Stack(
-              fit: StackFit.expand,
-              children: [
-                blur,
-                AnimatedOpacity(
-                  opacity: frame == null ? 0 : 1,
-                  duration: fade,
-                  curve: Curves.easeOut,
-                  child: child,
-                ),
-              ],
-            ),
-      errorBuilder: (_, _, _) => blur,
+      frameBuilder: (context, child, frame, sync) {
+        if (sync || frame != null) PictureMeanwhile.seen(url, image);
+        return sync
+            ? child
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  PictureMeanwhile(
+                    url: url,
+                    image: image,
+                    fit: fit,
+                    alignment: alignment,
+                    otherwise: blur,
+                  ),
+                  AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: fade,
+                    curve: Curves.easeOut,
+                    child: child,
+                  ),
+                ],
+              );
+      },
+      errorBuilder: (_, _, _) => missing ?? blur,
     );
   }
 }

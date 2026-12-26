@@ -15,6 +15,7 @@ import 'package:honu/ui/focusable.dart';
 import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/plastic.dart';
 import 'package:honu/ui/pod.dart';
+import 'package:honu/ui/reload_on_save.dart' show userDataChanged;
 import 'package:honu/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -286,6 +287,8 @@ void main() {
       await t.pump(const Duration(milliseconds: 50));
     }
     expect(find.byType(HonuVideoPod), findsOneWidget);
+    video.position = const Duration(minutes: 59, seconds: 58);
+    await t.pump(const Duration(milliseconds: 600));
     video._events.add(VideoEvent(eventType: VideoEventType.completed));
     await t.pump();
     await t.pump();
@@ -674,6 +677,44 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await settle(t);
     expect(_reports, isEmpty, reason: 'nothing started, nothing stopped');
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('a film that breaks off opens again there; an error keeps the '
+      'place', (t) async {
+    final video = _FakeVideo();
+    final (jf, server) = await openLeft(t, video);
+    await settle(t);
+    int stoppedAt() =>
+        _reports['/Sessions/Playing/Stopped']!['PositionTicks'] as int;
+    int minutes(int n) => n * 60 * 10000000;
+    Future<void> at(int minute) async {
+      video.position = Duration(minutes: minute);
+      await t.pump(const Duration(milliseconds: 600));
+    }
+
+    await at(40);
+    video._events.add(VideoEvent(eventType: VideoEventType.completed));
+    await settle(t);
+    expect(stoppedAt(), minutes(40), reason: 'not the end');
+    expect(find.byType(PlayerPage), findsOneWidget);
+    expect(video.open, {2}, reason: 'opened again');
+    expect(video.position, const Duration(minutes: 40));
+
+    await at(45);
+    final bumps = userDataChanged.value;
+    video._events.addError(PlatformException(code: 'x', message: 'gone'));
+    await settle(t);
+    await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.text('Try again'));
+    await settle(t);
+    expect(stoppedAt(), minutes(45), reason: 'not 0:00');
+    expect(userDataChanged.value, bumps + 1, reason: 'pages underneath');
+    expect(video.open, {3});
+    expect(video.position, const Duration(minutes: 45));
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
     jf.close();
     await t.runAsync(server.close);
   });

@@ -60,6 +60,8 @@ class _PhoneDetailsState extends State<PhoneDetails>
 
   @override
   void reloadSaved() => _load();
+  @override
+  VoidCallback get reloadWatched => _load;
 
   Jellyfin get _jf => widget.jellyfin;
   late MediaItem _item = widget.item;
@@ -189,7 +191,6 @@ class _PhoneDetailsState extends State<PhoneDetails>
           : (id: id, audio: audioTrack, subtitle: subtitleTrack ?? -1),
       version: versionId,
     );
-    _load(); // positions and the next episode changed
   }
 
   /// Its own trailer file, in the player (as the desktop's); else the web
