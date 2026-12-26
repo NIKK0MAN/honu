@@ -61,6 +61,18 @@ void main() {
     expect(parseDiscoveryReply('{"Name":"no address"}'), isNull);
   });
 
+  test('with a VPN on, only home networks are searched', () {
+    expect(
+      homeBroadcasts([
+        '192.168.1.20',
+        '192.168.1.21',
+        '100.64.0.5',
+        '10.0.4.9',
+      ]),
+      {'192.168.1.255', '10.0.4.255'},
+    );
+  });
+
   test('profiles keep the token out of the profile file', () async {
     final dir = await Directory.systemTemp.createTemp('honu');
     addTearDown(() => dir.delete(recursive: true));

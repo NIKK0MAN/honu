@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../jellyfin/discovery.dart';
 import '../jellyfin/jellyfin_client.dart';
 import '../log.dart';
 import '../layout_mode.dart';
@@ -423,13 +424,14 @@ class Jams extends ChangeNotifier {
       _announce = null;
       return;
     }
-    _announce ??= Timer.periodic(const Duration(seconds: 3), (_) {
+    _announce ??= Timer.periodic(const Duration(seconds: 3), (_) async {
       final jam = hosting;
-      if (jam == null) return;
+      final socket = _socket;
+      if (jam == null || socket == null) return;
       try {
-        _socket?.send(
-          utf8.encode(jsonEncode({'honu': 'jam', 'id': jam.id})),
-          InternetAddress('255.255.255.255'),
+        await broadcast(
+          socket,
+          jsonEncode({'honu': 'jam', 'id': jam.id}),
           jamPort,
         );
       } on Object catch (e) {

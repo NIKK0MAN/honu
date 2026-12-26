@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../session/profiles.dart';
+
 /// One reply to the discovery broadcast.
 typedef DiscoveredServer = ({String address, String id, String name});
 
@@ -22,6 +24,45 @@ DiscoveredServer? parseDiscoveryReply(String text) {
   } catch (_) {
     return null;
   }
+}
+
+/// The everyone-on-this-network address for each home one in [addresses].
+/// shortcut: takes the first three numbers as the network, as home routers
+/// do; ask the system for the real size if a bigger network needs it.
+Set<String> homeBroadcasts(Iterable<String> addresses) => {
+  for (final a in addresses)
+    if (isHomeAddress('http://$a')) '${a.substring(0, a.lastIndexOf('.'))}.255',
+};
+
+/// Sends [text] to everyone on the local network. With a VPN on, a Mac
+/// refuses the usual address: then to each home network by its own.
+Future<void> broadcast(RawDatagramSocket socket, String text, int port) async {
+  const everyone = '255.255.255.255';
+  final to = await _allowed(everyone)
+      ? [everyone]
+      : homeBroadcasts([
+          for (final n in await NetworkInterface.list(
+            type: InternetAddressType.IPv4,
+          ))
+            for (final a in n.addresses) a.address,
+        ]);
+  for (final address in to) {
+    if (address == everyone || await _allowed(address)) {
+      socket.send(utf8.encode(text), InternetAddress(address), port);
+    }
+  }
+}
+
+/// Whether the system lets us send to [address]. Asked on a socket of its
+/// own (a byte to the "discard" port): a refused send closes the socket.
+Future<bool> _allowed(String address) async {
+  final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+  socket.broadcastEnabled = true;
+  socket.listen((_) {}, onError: (Object _) {});
+  final sent = socket.send([0], InternetAddress(address), 9);
+  await Future<void>.delayed(Duration.zero); // the refusal comes just after
+  socket.close();
+  return sent > 0;
 }
 
 /// Broadcasts and collects replies for [listenFor], one per server id.
@@ -44,11 +85,7 @@ Stream<DiscoveredServer> discoverServers({
     final s = parseDiscoveryReply(utf8.decode(dg.data, allowMalformed: true));
     if (s != null && seen.add(s.id.isEmpty ? s.address : s.id)) out.add(s);
   });
-  socket.send(
-    utf8.encode('Who is JellyfinServer?'),
-    InternetAddress('255.255.255.255'),
-    7359,
-  );
+  await broadcast(socket, 'Who is JellyfinServer?', 7359);
   Timer(listenFor, () {
     sub.cancel();
     socket.close();
