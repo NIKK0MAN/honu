@@ -287,13 +287,13 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                         FittedTitle(artist.name, color: c.textPrimary),
                         const SizedBox(height: 40),
                         Expanded(
-                          // 16 wider on the left (and padded back), so the top
+                          // 22 wider on the left (and padded back), so the top
                           // songs' highlight isn't clipped at the margin.
                           child: LayoutBuilder(
                             builder: (context, box) => OverflowBox(
                               alignment: Alignment.centerRight,
-                              minWidth: box.maxWidth + 16,
-                              maxWidth: box.maxWidth + 16,
+                              minWidth: box.maxWidth + 22,
+                              maxWidth: box.maxWidth + 22,
                               child: SingleChildScrollView(
                                 controller: _scroll,
                                 // Clipped, so albums scroll under the name, not over

@@ -289,6 +289,27 @@ class _DetailsPageState extends State<DetailsPage>
     askSettingsRights();
   }
 
+  double? _split; // the first screen's height, to notice a resize
+
+  /// The window changed size below the first screen, which grew or shrank
+  /// above: stay with the same sections.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final was = _split, now = _split = splitHeight(context);
+    if (was == null || was == now || !_scroll.hasClients) return;
+    // Long enough to scroll there; measured again once it's laid out.
+    _tail = math.max(0, _tail + now - was);
+    if (_scroll.offset < was - 1) return;
+    final to = _scroll.offset + now - was;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final p = _scroll.position;
+      // A jump: the music's disc follows the page's scrolling.
+      p.jumpTo(to.clamp(0, p.maxScrollExtent));
+    });
+  }
+
   Future<void> _loadReviews() async {
     try {
       // Reviews are for films and shows, not single episodes.

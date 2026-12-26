@@ -149,7 +149,9 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     final target = mode == LaneMode.nested ? _nestedNow : _full;
     if (mode == LaneMode.hidden) {
       _pill = false; // the disc fades where it is
-    } else if (was == LaneMode.hidden || _spot == target) {
+    } else if (was == LaneMode.hidden ||
+        _spot == target ||
+        layoutJustChanged) {
       // Appearing (or already in place): no journey, show it as it is.
       _spot = target;
       _pill = mode == LaneMode.full;
@@ -234,7 +236,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     // The part with focus is going away: give focus back to the page.
     final mode = _mode;
     if (mode != _shown) {
-      _travel = _move;
+      _travel = layoutJustChanged ? Duration.zero : _move;
       _choreograph(mode);
     } else if (mode == LaneMode.nested && _spot != _nestedNow) {
       // The page's pod grew or shrank: in step with it.

@@ -304,6 +304,29 @@ void main() {
     await close(t);
   });
 
+  testWidgets('a film\'s second screen stays as the window is resized', (
+    t,
+  ) async {
+    await open(t);
+    openItem(nav(t).overlay!.context, jf, MediaItem(_film(3)));
+    await settle(t);
+    final page = find.byType(DetailsPage);
+    ScrollPosition at() => t
+        .stateList<ScrollableState>(
+          find.descendant(of: page, matching: find.byType(Scrollable)),
+        )
+        .firstWhere((s) => s.position.axis == Axis.vertical)
+        .position;
+    double split() => splitHeight(t.element(page));
+    at().jumpTo(split());
+    await settle(t);
+    for (final size in [const Size(1106, 900), const Size(1500, 860)]) {
+      await resize(t, size);
+      expect(at().pixels, closeTo(split(), 1), reason: '$size');
+    }
+    await close(t);
+  });
+
   testWidgets('a film plays on', (t) async {
     await open(t);
     nav(t).push(
