@@ -13,11 +13,12 @@ namespace Honu.Social;
 public static class WordFilter
 {
     // Whole words, so names and places that only contain one are fine.
+    // Not "retard": it's French for late.
     // shortcut: English only; add words here when a server needs others.
     private static readonly HashSet<string> _words = new(StringComparer.Ordinal)
     {
         "chink", "coon", "dyke", "fag", "faggot", "gook", "kike", "kys", "nigga", "nigger", "paki", "raghead",
-        "retard", "shemale", "spic", "tranny", "wetback",
+        "retarded", "shemale", "spic", "tranny", "wetback",
     };
 
     private static readonly string[] _phrases = { "kill yourself", "hang yourself" };

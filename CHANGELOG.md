@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 - Home's Recently added rows follow the tabs' order for everyone: Movies, TV, Music, Books. They used each account's order on the server.
 - Finding servers and nearby jams works on a Mac with a VPN on.
+- Mac: the menu bar no longer has entries that did nothing (Preferences, Help, Find, Spelling and others).
 - Mac: Honu plays with only the video files it comes with. If Homebrew's FFmpeg was installed, it loaded that too.
 
 ## [0.7.0] - 2026-12-24

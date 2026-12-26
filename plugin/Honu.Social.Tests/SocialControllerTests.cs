@@ -138,8 +138,8 @@ public class SocialControllerTests
     public void SlursAreRefusedAndOrdinaryWordsAreNot()
     {
         Assert.IsType<UnprocessableEntityResult>(Controller().SaveReview(_film.Id, new() { Stars = 2, Text = "Kill  yourself!" }));
-        Assert.True(WordFilter.Refuses("what a R3tard"));
-        Assert.False(WordFilter.Refuses("This damn film killed me. Pakistan, a tycoon, spicy raccoons."));
+        Assert.True(WordFilter.Refuses("what a R3tarded film"));
+        Assert.False(WordFilter.Refuses("This damn film killed me. Pakistan, a tycoon, spicy raccoons. En retard."));
         Assert.Empty(_store.ReviewsOf(_film.Id, _bo.Id));
     }
 
