@@ -370,6 +370,58 @@ void main() {
     await close(t);
   });
 
+  for (final (name, size) in [
+    ('iPad mini', const Size(1133, 744)),
+    ('iPad', const Size(1180, 820)),
+    ('iPad 13-inch', const Size(1376, 1032)),
+  ]) {
+    testWidgets('$name: Now Playing is the desktop\'s sideways, the wheel '
+        'upright', (t) async {
+      final music = MusicPlayer();
+      final nav = GlobalKey();
+      await open(t, size, () => SizedBox(key: nav), padding: bar);
+      await t.runAsync(
+        () => music.play(jf, [
+          for (var i = 1; i < 9; i++) MediaItem(_item('s$i')),
+        ], here: true),
+      );
+      openPhoneNowPlaying(nav.currentContext!, music);
+      await settle(t);
+      final menu = find.bySemanticsLabel('Menu');
+      expect(menu, findsNothing);
+      // The seek bar over the art, level with the pod beside it.
+      final art = math.min(size.height, size.width - 420);
+      final seek = t.getRect(find.byType(MusicSeekBar));
+      final pod = t.getRect(find.byType(PhonePod));
+      expect(seek.right, lessThan(art));
+      expect(pod.left, greaterThan(art));
+      expect(seek.center.dy, closeTo(pod.center.dy, 1));
+      await t.tapAt(seek.center);
+      await t.pump();
+      await t.tap(find.bySemanticsLabel('Repeat, Off'));
+      await t.pump();
+      expect(music.repeat, isNot(MusicRepeat.off));
+      await t.tap(find.text('Lyrics'));
+      await settle(t);
+      expect(find.text('No lyrics for this song'), findsOneWidget);
+      // Turned with a song playing: the wheel, and back.
+      t.view.physicalSize = size.flipped;
+      await settle(t);
+      expect(menu, findsOneWidget);
+      expect(find.byType(MusicSeekBar), findsNothing);
+      t.view.physicalSize = size;
+      await settle(t);
+      expect(menu, findsNothing);
+      expect(music.current, isNotNull);
+      // Pulled down on the art, it closes.
+      await t.flingFrom(const Offset(200, 200), const Offset(0, 300), 1500);
+      await t.pumpAndSettle();
+      expect(find.byType(PhoneNowPlaying), findsNothing);
+      await t.runAsync(music.stop);
+      await close(t);
+    });
+  }
+
   for (final (scale, across) in [(1.0, 3), (1.35, 3), (2.0, 2)]) {
     testWidgets('phone text $scale times: whole names, $across across', (
       t,

@@ -474,8 +474,9 @@ bool phoneWide(BuildContext context) {
 
 /// The pods', mini player's and tab bar's width: [phoneGap] in from both
 /// sides, and on an iPad short enough to reach across.
-double phonePodWidth(BuildContext context) {
-  final width = MediaQuery.sizeOf(context).width - 2 * phoneGap;
+/// [page]: how wide the page is, if not all of [context]'s.
+double phonePodWidth(BuildContext context, {double? page}) {
+  final width = (page ?? MediaQuery.sizeOf(context).width) - 2 * phoneGap;
   return phoneWide(context) ? math.min(width, 560) : width;
 }
 
@@ -489,8 +490,8 @@ double phonePodBase(double width) =>
 double phonePodSide(BuildContext context) =>
     (MediaQuery.sizeOf(context).width - phonePodWidth(context)) / 2;
 
-double phonePodHeight(BuildContext context) =>
-    phonePodBase(phonePodWidth(context)) * 150 / 660;
+double phonePodHeight(BuildContext context, {double? page}) =>
+    phonePodBase(phonePodWidth(context, page: page)) * 150 / 660;
 
 /// How wide a cover is fetched: an iPad shows it bigger.
 int get phoneArtPixels => isTablet ? 1800 : 1200;

@@ -735,12 +735,13 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                             width: artSide(context) - 2 * backLeft,
                             bottom:
                                 50 +
-                                (podSize.height - _SeekBar.height * podScale) /
+                                (podSize.height -
+                                        MusicSeekBar.height * podScale) /
                                     2,
-                            height: _SeekBar.height * podScale,
+                            height: MusicSeekBar.height * podScale,
                             child: ExcludeFocus(
                               excluding: _menuOpen,
-                              child: _SeekBar(
+                              child: MusicSeekBar(
                                 podArea: _podArea,
                                 scrubbing: _scrubbing,
                                 onScrub: (on) =>
