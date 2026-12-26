@@ -104,7 +104,7 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
   bool get _canCover => _social && (phoneLayout || desktopLayout);
 
   Future<void> _pickCover() async {
-    final file = phoneLayout
+    final file = onPhone
         ? await ImagePicker().pickImage(
             source: ImageSource.gallery,
             maxWidth: 1600,
@@ -143,7 +143,7 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
     onChanged: (crop) => setState(() => _crop = crop),
   );
 
-  String get _cropHint => phoneLayout
+  String get _cropHint => onPhone
       ? 'Drag to move · pinch to zoom'
       : 'Drag to move · scroll to zoom';
 

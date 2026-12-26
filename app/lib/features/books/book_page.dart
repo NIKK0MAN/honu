@@ -5,6 +5,7 @@
 // Read opens EPUBs and PDFs in the skim reader.
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
 import '../playback/play.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -13,7 +14,6 @@ import '../../ui/controls.dart';
 import '../../ui/fitted_title.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
-import '../../ui/tv_canvas.dart';
 import '../../ui/long_text.dart';
 import '../../ui/message.dart';
 import '../../ui/pod.dart';
@@ -26,7 +26,6 @@ import '../library/edit_item.dart';
 import '../onboarding/services.dart';
 import 'book_files.dart';
 import 'book_pages.dart';
-import 'reader_page.dart';
 
 class BookPage extends StatefulWidget {
   const BookPage({super.key, required this.jellyfin, required this.book});
@@ -89,16 +88,8 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
       );
       return;
     }
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        // Its two pages always whole, whatever the window (their text has a
-        // size setting of its own).
-        builder: (_) => TvCanvas(
-          width: designWidth,
-          child: ReaderPage(jellyfin: _jf, book: _book),
-        ),
-      ),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => readerPage(_jf, _book)));
     if (mounted) setState(() {}); // your new place, in the pod
   }
 

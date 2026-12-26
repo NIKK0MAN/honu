@@ -6,6 +6,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
@@ -24,7 +25,6 @@ import '../../ui/user_face.dart';
 import '../onboarding/services.dart';
 import '../music/cover_tint.dart';
 import '../playback/item_menu.dart';
-import '../playback/open_item.dart';
 import 'edit_profile.dart';
 import 'report.dart';
 import 'social.dart';
@@ -35,15 +35,8 @@ import 'social.dart';
 void openProfile(BuildContext context, Jellyfin jf, String id) {
   final social = Social.current;
   if (social == null) return;
-  Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => FriendPage(
-        social: social,
-        friendId: id,
-        onOpen: (item) => openItem(context, jf, item),
-      ),
-    ),
-  );
+  Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => profilePage(social, id)));
 }
 
 class FriendPage extends StatefulWidget {

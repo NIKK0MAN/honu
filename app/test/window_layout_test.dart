@@ -1,0 +1,484 @@
+// A computer's window getting narrow and wide again: the phone's pages and
+// the desktop's, with where you are and what's playing kept.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/app.dart';
+import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/core/playback/music.dart';
+import 'package:honu/core/session/profiles.dart';
+import 'package:honu/core/session/settings.dart';
+import 'package:honu/features/details/details_page.dart';
+import 'package:honu/features/home/home_page.dart';
+import 'package:honu/features/home/signed_in.dart';
+import 'package:honu/features/library/explore_page.dart';
+import 'package:honu/features/library/library_view.dart';
+import 'package:honu/features/onboarding/services.dart';
+import 'package:honu/features/open_page.dart';
+import 'package:honu/features/settings/settings_page.dart';
+import 'package:honu/features/playback/open_item.dart';
+import 'package:honu/features/player/player_page.dart';
+import 'package:honu/features/search/search_view.dart';
+import 'package:honu/features/social/social.dart';
+import 'package:honu/phone/phone_details.dart';
+import 'package:honu/phone/phone_library.dart';
+import 'package:honu/phone/phone_mini_player.dart' show phoneMiniMusic;
+import 'package:honu/phone/phone_search.dart';
+import 'package:honu/phone/phone_shell.dart';
+import 'package:honu/phone/phone_ui.dart';
+import 'package:honu/ui/layout.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+/// Counts the films opened; plays nothing.
+class _Video extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
+  int opened = 0;
+  @override
+  Future<void> init() async {}
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions o) async => ++opened;
+  @override
+  Stream<VideoEvent> videoEventsFor(int id) => Stream.value(
+    VideoEvent(
+      eventType: VideoEventType.initialized,
+      duration: const Duration(hours: 2),
+      size: const Size(1920, 1080),
+    ),
+  );
+  @override
+  Future<void> play(int id) async {}
+  @override
+  Future<void> pause(int id) async {}
+  @override
+  Future<void> seekTo(int id, Duration to) async {}
+  @override
+  Future<Duration> getPosition(int id) async => const Duration(minutes: 9);
+  @override
+  Future<void> setLooping(int id, bool l) async {}
+  @override
+  Future<void> setMixWithOthers(bool mix) async {}
+  @override
+  Future<void> setVolume(int id, double v) async {}
+  @override
+  Future<void> setPlaybackSpeed(int id, double s) async {}
+  @override
+  Future<void> dispose(int id) async {}
+  @override
+  Widget buildViewWithOptions(VideoViewOptions o) => const SizedBox();
+}
+
+Map<String, Object?> _film(int i) => _item('m$i');
+
+/// By its id's letter.
+Map<String, Object?> _item(String id) => {
+  'Id': id,
+  'Type': switch (id[0]) {
+    'a' => 'MusicAlbum',
+    'r' => 'MusicArtist',
+    's' => 'Audio',
+    'b' => 'Book',
+    't' => 'Series',
+    'c' => 'BoxSet',
+    _ => 'Movie',
+  },
+  'Name': id[0] == 'm' ? 'Film ${id.substring(1)}' : 'Number $id',
+  'AlbumArtist': 'Somebody',
+  'AlbumId': 'a1',
+  'Overview': 'A story long enough to need more than one line. ' * 6,
+  'People': [
+    {'Id': 'p1', 'Name': 'Ada Lane', 'Role': 'Surveyor', 'Type': 'Actor'},
+    {'Id': 'p2', 'Name': 'Nora Reed', 'Type': 'Director'},
+  ],
+  'ProductionYear': 2024,
+  'RunTimeTicks': 72000000000,
+  'MediaSources': [
+    {'Id': id, 'SupportsDirectPlay': true, 'MediaStreams': <Object>[]},
+  ],
+};
+
+Future<HttpServer> _serve() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((req) async {
+    final p = req.uri.path;
+    // No Honu Social there.
+    if (p.startsWith('/HonuSocial')) {
+      req.response.statusCode = 404;
+      await req.response.close();
+      return;
+    }
+    final q = req.uri.queryParameters;
+    final type = '${q['includeItemTypes'] ?? q['IncludeItemTypes']}';
+    final kind = q.keys.any((k) => k.toLowerCase() == 'searchterm')
+        ? 'm'
+        : p.startsWith('/Artists')
+        ? 'r'
+        : type.contains('MusicAlbum')
+        ? 'a'
+        : type.contains('Audio') || '${q['parentId']}'.startsWith('a')
+        ? 's'
+        : type.contains('Book')
+        ? 'b'
+        : type.contains('Series')
+        ? 't'
+        : 'm';
+    final Object reply = p == '/UserViews'
+        ? {
+            'Items': [
+              for (final (id, name, type) in [
+                ('lib', 'Movies', 'movies'),
+                ('tv', 'TV', 'tvshows'),
+                ('mu', 'Music', 'music'),
+                ('bk', 'Books', 'books'),
+              ])
+                {'Id': id, 'Name': name, 'CollectionType': type},
+            ],
+          }
+        : p.endsWith('/PlaybackInfo')
+        ? {'PlaySessionId': 'p', 'MediaSources': _film(0)['MediaSources']}
+        : RegExp(r'^/Items/[a-z]\d$').hasMatch(p)
+        ? _item(p.substring(7))
+        : p == '/Sessions' || p == '/Items/Latest'
+        ? <Object>[]
+        : {
+            'TotalRecordCount': 9,
+            'Items': [
+              if ((req.uri.queryParameters['startIndex'] ?? '0') == '0')
+                for (var i = 0; i < 9; i++) _item('$kind$i'),
+            ],
+          };
+    req.response.write(jsonEncode(reply));
+    await req.response.close();
+  });
+  return server;
+}
+
+void main() {
+  const wide = Size(1440, 900), narrow = Size(420, 860);
+  late HttpServer server;
+  late Jellyfin jf;
+  late Directory dir;
+  late _Video video;
+
+  setUpAll(() async {
+    for (final (family, file) in [
+      ('DM Sans', 'DMSans-Variable'),
+      ('DM Mono', 'DMMono-Regular'),
+    ]) {
+      final f = File('assets/fonts/$file.ttf');
+      if (!f.existsSync()) continue;
+      final font = await f.readAsBytes();
+      await (FontLoader(
+        family,
+      )..addFont(Future.value(ByteData.sublistView(font)))).load();
+    }
+  });
+  setUp(() {
+    HttpOverrides.global = null;
+    VideoPlayerPlatform.instance = video = _Video();
+    desktopLayout = layoutFollowsWindow = true;
+    dir = Directory.systemTemp.createTempSync('honu_window');
+  });
+  tearDown(() {
+    phoneMiniMusic.value = null;
+    desktopLayout = layoutFollowsWindow = phoneLayout = phoneWindow = false;
+    dir.deleteSync(recursive: true);
+  });
+
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> resize(WidgetTester t, Size size) async {
+    t.view.physicalSize = size;
+    await settle(t);
+  }
+
+  NavigatorState nav(WidgetTester t) => t.state(find.byType(Navigator).first);
+
+  /// Honu, signed in, in a wide window.
+  Future<void> open(WidgetTester t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = wide;
+    addTearDown(t.view.reset);
+    server = (await t.runAsync(_serve))!;
+    jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    await t.pumpWidget(
+      HonuApp(
+        store: ProfileStore(dir, SecureTokenVault(dir)),
+        settings: HonuSettings(dir),
+        homeBuilder: (jf) => SignedIn(jellyfin: jf),
+      ),
+    );
+    final context = nav(t).context;
+    HonuServices.of(context).goHome(nav(t).overlay!.context, jf);
+    await settle(t);
+  }
+
+  Future<void> close(WidgetTester t) async {
+    nav(t).popUntil((r) => r.isFirst);
+    await settle(t);
+    phoneMiniMusic.value = null; // the app's, about to go
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 1));
+    jf.close();
+    await t.runAsync(server.close);
+  }
+
+  test('the layout changes at one width going down, another going up', () {
+    expect(fitWindow(1010), isFalse, reason: 'still the desktop');
+    expect(fitWindow(990), isTrue);
+    expect(phoneLayout && phoneWindow, isTrue);
+    expect(fitWindow(1010), isFalse, reason: 'no flicking back');
+    expect(fitWindow(1024), isTrue);
+    expect(phoneLayout || phoneWindow, isFalse);
+    desktopLayout = false;
+    expect(fitWindow(400), isFalse, reason: 'the TV layout has its own');
+  });
+
+  testWidgets('Home: the same section, and Social carries on', (t) async {
+    await open(t);
+    expect(find.byType(HomePage), findsOneWidget);
+    final social = Social.current;
+    await t.tap(find.text('Movies'));
+    await settle(t);
+    await resize(t, narrow);
+    expect(find.byType(PhoneShell), findsOneWidget);
+    expect(find.byType(HomePage), findsNothing);
+    expect(find.byType(PhoneLibraryPage), findsOneWidget);
+    expect(Social.current, same(social));
+    await resize(t, wide);
+    expect(find.byType(LibraryView), findsOneWidget);
+    expect(Social.current, same(social));
+    await close(t);
+  });
+
+  testWidgets('a film\'s page stays, with a Back button and Esc', (t) async {
+    await open(t);
+    openItem(nav(t).overlay!.context, jf, MediaItem(_film(3)));
+    await settle(t);
+    expect(find.byType(DetailsPage), findsOneWidget);
+    await resize(t, narrow);
+    expect(t.widget<PhoneDetails>(find.byType(PhoneDetails)).item.id, 'm3');
+    await resize(t, wide);
+    expect(t.widget<DetailsPage>(find.byType(DetailsPage)).item.id, 'm3');
+    await resize(t, narrow);
+    await t.tap(find.byType(PhoneBack));
+    await settle(t);
+    expect(find.byType(PhoneDetails), findsNothing);
+    expect(find.byType(PhoneShell), findsOneWidget);
+    openItem(nav(t).overlay!.context, jf, MediaItem(_film(3)));
+    await settle(t);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(find.byType(PhoneDetails), findsNothing);
+    await resize(t, wide);
+    openItem(nav(t).overlay!.context, jf, MediaItem(_film(3)));
+    await settle(t);
+    await resize(t, narrow);
+    expect(find.byType(PhoneDetails), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(find.byType(PhoneDetails), findsNothing, reason: 'Esc, resized');
+    await close(t);
+  });
+
+  testWidgets('a film plays on', (t) async {
+    await open(t);
+    nav(t).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerPage(jellyfin: jf, item: MediaItem(_film(0))),
+      ),
+    );
+    await settle(t);
+    expect(video.opened, 1);
+    await resize(t, narrow);
+    await resize(t, wide);
+    expect(find.byType(PlayerPage), findsOneWidget);
+    expect(video.opened, 1, reason: 'not opened again');
+    await close(t);
+  });
+
+  testWidgets('a page under another is at its top once back', (t) async {
+    await open(t);
+    await resize(t, const Size(964, 702));
+    openItem(nav(t).overlay!.context, jf, MediaItem(_film(3)));
+    await settle(t);
+    nav(t).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerPage(jellyfin: jf, item: MediaItem(_film(3))),
+      ),
+    );
+    await settle(t);
+    for (final shape in const [
+      Size(422, 642),
+      Size(1512, 949),
+      Size(461, 702),
+      Size(1512, 949),
+    ]) {
+      await resize(t, shape);
+    }
+    nav(t).pop();
+    await settle(t);
+    final page = find.descendant(
+      of: find.byType(DetailsPage),
+      matching: find.byType(Scrollable),
+    );
+    expect(t.state<ScrollableState>(page.first).position.pixels, 0);
+    await close(t);
+  });
+
+  testWidgets('an open menu is kept: the layout waits for it', (t) async {
+    await open(t);
+    await resize(t, narrow);
+    await t.tap(find.bySemanticsLabel('Menu').first);
+    await settle(t);
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Downloads'), findsNothing, reason: 'a phone\'s');
+    await resize(t, wide);
+    expect(find.text('Settings'), findsOneWidget);
+    expect(phoneWindow, isTrue);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(phoneWindow, isFalse);
+    expect(find.byType(HomePage), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('what\'s typed in Search is kept', (t) async {
+    await open(t);
+    await t.enterText(find.byType(EditableText), 'film');
+    await settle(t);
+    expect(find.byType(SearchView), findsOneWidget);
+    await resize(t, narrow);
+    expect(find.byType(PhoneSearch), findsOneWidget);
+    expect(find.text('Film 1'), findsWidgets);
+    await resize(t, wide);
+    expect(find.byType(PhoneSearch), findsNothing);
+    final field = t.widget<EditableText>(find.byType(EditableText));
+    expect(field.controller.text, 'film');
+    await close(t);
+  });
+
+  // Every shape a window can be dragged to, or passes through as it zooms.
+  final shapes = [
+    for (final h in [640.0, 760.0, 949.0, 1300.0])
+      for (final w in [
+        375.0, 480.0, 599.0, 600.0, 660.0, 760.0, 860.0, 960.0, 1010.0, //
+        1023.0, 1024.0, 1100.0, 1001.0, 999.0, 700.0, 407.0, 1016.0,
+        1366.0, 400.0,
+      ])
+        Size(w, h),
+  ];
+  Future<void> sweep(WidgetTester t) async {
+    final problems = <String>[];
+    final report = FlutterError.onError;
+    late Size now;
+    FlutterError.onError = (d) => problems.add('$now ${d.toString()}');
+    for (final shape in shapes) {
+      t.view.physicalSize = now = shape;
+      await t.pump(const Duration(milliseconds: 50));
+      await t.pump(const Duration(milliseconds: 300));
+    }
+    FlutterError.onError = report;
+    expect(problems, isEmpty);
+  }
+
+  for (final (name, page) in <(String, Widget Function(MusicPlayer))>[
+    ('a film', (_) => itemPage(jf, MediaItem(_film(3)))),
+    ('a show', (_) => itemPage(jf, MediaItem(_item('t1')))),
+    ('a collection', (_) => itemPage(jf, MediaItem(_item('c1')))),
+    ('an album', (_) => itemPage(jf, MediaItem(_item('a1')))),
+    ('an artist', (_) => itemPage(jf, MediaItem(_item('r1')))),
+    ('a book', (_) => itemPage(jf, MediaItem(_item('b1')))),
+    (
+      'a person',
+      (_) => personPage(jf, (
+        id: 'p1',
+        name: 'Ada Lane',
+        role: 'Surveyor',
+        imageTag: null,
+      ), job: 'Actor'),
+    ),
+    ('Now Playing', nowPlayingPage),
+    ('Settings', (_) => SettingsPage(jellyfin: jf)),
+  ]) {
+    testWidgets('$name fits a window of any shape', (t) async {
+      await open(t);
+      final music = HonuServices.of(nav(t).context).music!;
+      await t.runAsync(
+        () => music.play(jf, [
+          for (var i = 1; i < 9; i++) MediaItem(_item('s$i')),
+        ], here: true),
+      );
+      // Home narrow behind it, with the mini player.
+      await resize(t, narrow);
+      nav(t).push(MaterialPageRoute<void>(builder: (_) => page(music)));
+      await settle(t);
+      await sweep(t);
+      expect(find.byType(ErrorWidget), findsNothing);
+      await t.runAsync(music.stop);
+      await close(t);
+    });
+  }
+
+  testWidgets('the sections of Home fit a window of any shape', (t) async {
+    await open(t);
+    for (final tab in ['Home', 'Movies', 'TV', 'Music', 'Books']) {
+      await resize(t, wide);
+      await t.tap(find.text(tab).first);
+      await settle(t);
+      await sweep(t);
+    }
+    await close(t);
+  });
+
+  testWidgets('narrow: a right-click opens the menu, "/" the search', (
+    t,
+  ) async {
+    await open(t);
+    await t.tap(find.text('Movies'));
+    await settle(t);
+    await resize(t, narrow);
+    await t.tap(
+      find.bySemanticsLabel(RegExp('Film 1')).first,
+      buttons: kSecondaryButton,
+    );
+    await settle(t);
+    expect(find.text('Mark as watched'), findsOneWidget);
+    expect(find.textContaining('Download'), findsNothing);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    await t.sendKeyEvent(LogicalKeyboardKey.slash);
+    await settle(t);
+    expect(find.byType(PhoneSearch), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Explore opened wide still opens a film narrow', (t) async {
+    await open(t);
+    await t.tap(find.text('Movies'));
+    await settle(t);
+    await t.tap(find.text('Explore'));
+    await settle(t);
+    await resize(t, narrow);
+    final wall = t.widget<ExplorePage>(find.byType(ExplorePage));
+    wall.onOpen(MediaItem(_film(2)));
+    await settle(t);
+    expect(t.widget<PhoneDetails>(find.byType(PhoneDetails)).item.id, 'm2');
+    await close(t);
+  });
+}

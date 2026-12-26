@@ -4,10 +4,13 @@ import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/features/social/social.dart';
 import 'package:honu/phone/phone_friend.dart';
 import 'package:honu/phone/phone_sort_sheet.dart';
+import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  setUp(() => phoneLayout = desktopLayout = true);
+  tearDown(() => phoneLayout = desktopLayout = false);
   Future<void> pump(WidgetTester t, List<String> ids) async {
     final jf = Jellyfin(
       'http://127.0.0.1:1',

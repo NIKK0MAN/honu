@@ -4,6 +4,7 @@
 // artist or album.
 import 'package:material_ui/material_ui.dart';
 
+import '../playback/open_item.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/music.dart';
@@ -12,8 +13,6 @@ import '../../ui/icons.dart';
 import '../../ui/sheet.dart';
 import '../library/edit_item.dart';
 import 'add_to_playlist.dart';
-import 'album_page.dart';
-import 'artist_page.dart';
 
 Future<void> showSongMenu(
   BuildContext context,
@@ -36,8 +35,7 @@ Future<void> showSongMenu(
   VoidCallback? onMoveUp,
   VoidCallback? onMoveDown,
 }) async {
-  void go(Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  void go(MediaItem item) => openItem(context, jf, item);
   // Opened by a right-click: kept for after the wait, so it still opens at
   // the pointer (as an album's does), not as the TV sheet.
   final at = menuAt;
@@ -171,14 +169,11 @@ Future<void> showSongMenu(
                 value: artist.name,
                 onSelect: () => run(
                   () => go(
-                    ArtistPage(
-                      jellyfin: jf,
-                      artist: MediaItem({
-                        'Id': artist.id,
-                        'Type': 'MusicArtist',
-                        'Name': artist.name,
-                      }),
-                    ),
+                    MediaItem({
+                      'Id': artist.id,
+                      'Type': 'MusicArtist',
+                      'Name': artist.name,
+                    }),
                   ),
                 ),
               ),
@@ -189,14 +184,11 @@ Future<void> showSongMenu(
                 value: track.album,
                 onSelect: () => run(
                   () => go(
-                    AlbumPage(
-                      jellyfin: jf,
-                      album: MediaItem({
-                        'Id': albumId,
-                        'Type': 'MusicAlbum',
-                        'Name': track.album ?? '',
-                      }),
-                    ),
+                    MediaItem({
+                      'Id': albumId,
+                      'Type': 'MusicAlbum',
+                      'Name': track.album ?? '',
+                    }),
                   ),
                 ),
               ),

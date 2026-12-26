@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 
+import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
 import '../../ui/nav.dart';
@@ -128,11 +129,7 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
     final song = _top[i];
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => AlbumPage(
-          jellyfin: _jf,
-          album: MediaItem({'Id': song.id, 'Type': 'Audio', 'Name': song.name}),
-          queueOnly: true,
-        ),
+        builder: (_) => nowPlayingPage(music, jellyfin: _jf, song: song),
       ),
     );
   }
@@ -478,11 +475,9 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
               width: 300,
               blurHash: a.blurHash(a.cover),
             ),
-      onSelect: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => AlbumPage(jellyfin: _jf, album: a),
-        ),
-      ),
+      onSelect: () =>
+          Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => itemPage(_jf, a))),
     ),
   );
 }

@@ -55,6 +55,10 @@ class PodLane extends NavigatorObserver with ChangeNotifier {
   final _rises = <Route<dynamic>, double>{};
   bool _pending = false;
 
+  /// A page is in front, not a sheet, menu or dialog.
+  bool get onPage =>
+      _stack.lastOrNull is PageRoute && (_stack.last as PageRoute).opaque;
+
   LaneMode get mode {
     if (_stack.isEmpty) return LaneMode.hidden;
     final top = _stack.last;

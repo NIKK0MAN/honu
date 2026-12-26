@@ -8,6 +8,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../ui/layout.dart' show phoneWindow;
+import '../features/open_page.dart';
 import '../features/playback/play.dart';
 
 import '../ui/plastic.dart';
@@ -38,11 +40,8 @@ import 'phone_sort_sheet.dart';
 import 'phone_ui.dart';
 
 void openPhoneAlbum(BuildContext context, Jellyfin jf, MediaItem album) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PhoneAlbum(jellyfin: jf, album: album),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => itemPage(jf, album)));
 
 class PhoneAlbum extends StatefulWidget {
   const PhoneAlbum({super.key, required this.jellyfin, required this.album});
@@ -538,11 +537,12 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                                 ),
                               ),
                             ),
-                            PhoneDownloadButton(
-                              jellyfin: _jf,
-                              items: tracks,
-                              from: _album,
-                            ),
+                            if (!phoneWindow)
+                              PhoneDownloadButton(
+                                jellyfin: _jf,
+                                items: tracks,
+                                from: _album,
+                              ),
                             if (_settings)
                               PodButton(
                                 icon: HonuIcons.settings,

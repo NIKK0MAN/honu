@@ -227,6 +227,9 @@ class FocusSectionState extends State<FocusSection> {
   void _scroll(FocusNode? target) {
     final c = widget.controller;
     if (!c.hasClients) return;
+    // Hidden under another page: it isn't laid out for the window's new
+    // shape, and the scroll would wait and play once you're back.
+    if (!TickerMode.getValuesNotifier(context).value.enabled) return;
     final box = context.findRenderObject();
     if (box == null) return;
     final viewport = RenderAbstractViewport.of(box);

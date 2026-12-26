@@ -372,7 +372,7 @@ class _PhoneMusicState extends State<PhoneMusic>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         settings: noSwipeBack,
-        builder: (_) => ExplorePage.music(
+        builder: (context) => ExplorePage.music(
           jellyfin: _jf,
           libraryId: widget.library.id,
           query: (
@@ -381,7 +381,7 @@ class _PhoneMusicState extends State<PhoneMusic>
             genre: c.genre,
             decade: c.decade,
           ),
-          onOpen: _open,
+          onOpen: (a) => openPhoneAlbum(context, _jf, a),
         ),
       ),
     );

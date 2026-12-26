@@ -10,6 +10,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
+import '../playback/open_item.dart';
 import '../../ui/placeholders.dart';
 import '../../ui/reload_on_save.dart';
 import '../../ui/layout.dart';
@@ -33,9 +35,7 @@ import '../../ui/tokens.dart';
 import '../onboarding/services.dart';
 import '../library/explore_page.dart';
 import 'album_menu.dart';
-import 'album_page.dart';
 import 'new_playlist.dart';
-import 'artist_page.dart';
 import 'cover_tint.dart';
 import 'playlist_makers.dart';
 import 'song_menu.dart';
@@ -159,11 +159,11 @@ class _MusicViewState extends State<MusicView> with ReloadOnSave {
   /// Albums sort and filters.
   void _explore() => Navigator.of(context).push(
     MaterialPageRoute(
-      builder: (_) => ExplorePage.music(
+      builder: (context) => ExplorePage.music(
         jellyfin: _jf,
         libraryId: widget.library.id,
         query: _query(MusicKind.albums),
-        onOpen: _open,
+        onOpen: (a) => openItem(context, _jf, a),
       ),
     ),
   );
@@ -385,13 +385,9 @@ class _MusicViewState extends State<MusicView> with ReloadOnSave {
     }
   }
 
-  void _open(MediaItem item) => Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => item.isArtist
-          ? ArtistPage(jellyfin: _jf, artist: item)
-          : AlbumPage(jellyfin: _jf, album: item),
-    ),
-  );
+  void _open(MediaItem item) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => itemPage(_jf, item)));
 
   Widget _art(MediaItem item, int width) {
     final c = context.colors;
@@ -759,11 +755,8 @@ class _MusicViewState extends State<MusicView> with ReloadOnSave {
           return; // made; it's in the list when that loads
         }
         if (!mounted) return;
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => AlbumPage(jellyfin: _jf, album: made),
-          ),
-        );
+        Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => itemPage(_jf, made)));
       },
     );
   }

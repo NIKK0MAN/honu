@@ -97,6 +97,8 @@ class PlayerPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = _Player(
+      // Plays on as a computer's window changes layout.
+      key: GlobalObjectKey(ModalRoute.of(context) ?? this),
       jellyfin: jellyfin,
       item: item,
       tracks: tracks,
@@ -113,7 +115,7 @@ class PlayerPage extends StatelessWidget {
               width:
                   // A tablet plays however it's held (in a narrow window,
                   // smaller).
-                  (isTablet
+                  (isTablet || phoneWindow
                       ? math.max(520, MediaQuery.sizeOf(context).width)
                       : MediaQuery.sizeOf(context).longestSide) *
                   PodButton.phoneSize *
@@ -128,6 +130,7 @@ class PlayerPage extends StatelessWidget {
 
 class _Player extends StatefulWidget {
   const _Player({
+    super.key,
     required this.jellyfin,
     required this.item,
     this.tracks,
@@ -306,7 +309,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     super.initState();
     holdSettingsMenu(this, true);
     _players++;
-    if (phoneLayout) {
+    if (onPhone) {
       turnScreen(sideways: true);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
@@ -1278,7 +1281,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     holdSettingsMenu(this, false);
     if (--_players == 0) {
       _music?.underVideo = false;
-      if (phoneLayout) {
+      if (onPhone) {
         turnScreen(sideways: false);
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       }

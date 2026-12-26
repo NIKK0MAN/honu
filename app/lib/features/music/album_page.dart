@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
 import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
@@ -38,7 +39,6 @@ import 'add_to_playlist.dart';
 import 'cover_tint.dart';
 import 'jam_faces.dart';
 import '../../phone/phone_playlist_settings.dart';
-import 'artist_page.dart';
 import 'playing_on.dart';
 import 'playlist_makers.dart';
 import 'song_menu.dart';
@@ -103,11 +103,9 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   /// Now Playing: had music to show, and is closing now it's gone.
   bool _hadMusic = false, _closed = false;
 
-  void _openAlbum(MediaItem album) => Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => AlbumPage(jellyfin: _jf, album: album),
-    ),
-  );
+  void _openAlbum(MediaItem album) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => itemPage(_jf, album)));
 
   /// Opens [item]'s artist (an album's, or a song's), if it has one.
   VoidCallback? _artistOpener(MediaItem item) {
@@ -115,13 +113,9 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
     if (a == null) return null;
     return () => Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => ArtistPage(
-          jellyfin: _jf,
-          artist: MediaItem({
-            'Id': a.id,
-            'Type': 'MusicArtist',
-            'Name': a.name,
-          }),
+        builder: (_) => itemPage(
+          _jf,
+          MediaItem({'Id': a.id, 'Type': 'MusicArtist', 'Name': a.name}),
         ),
       ),
     );

@@ -57,13 +57,14 @@ class PhoneTap extends StatelessWidget {
   final String label;
   final VoidCallback? onTap, onHold;
   final Map<String, VoidCallback> actions;
+  static const _more = 'More options';
   final bool? selected;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final more = {
-      const CustomSemanticsAction(label: 'More options'): ?onHold,
+      const CustomSemanticsAction(label: _more): ?onHold,
       for (final a in actions.entries)
         CustomSemanticsAction(label: a.key): a.value,
     };
@@ -79,6 +80,9 @@ class PhoneTap extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         onLongPress: onHold,
+        // A right-click: what holding does, or (a row that's held to be
+        // dragged) its menu.
+        onSecondaryTap: onHold ?? actions[_more],
         child: child,
       ),
     );
@@ -513,8 +517,10 @@ class PhoneArtPage extends StatelessWidget {
   /// How wide the art is on the left (0: it isn't there).
   static double side(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    return phoneWide(context) && size.width > size.height
-        ? math.min(size.height, size.width - _column)
+    final left = math.min(size.height, size.width - _column);
+    // (A window hardly wider than tall has no room for it to be big.)
+    return phoneWide(context) && size.width > size.height && left >= 300
+        ? left
         : 0;
   }
 
@@ -1148,6 +1154,9 @@ class PhonePod extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A page behind another keeps its old size as the window grows, and can
+    // leave this no room at all.
+    if (width <= 0) return const SizedBox.shrink();
     // A nesting pod is this much taller, empty above the pill (taps go
     // through it), so the perched disc's tap zone fits inside its box:
     // taps outside a widget's box never reach it.

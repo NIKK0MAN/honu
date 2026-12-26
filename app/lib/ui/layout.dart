@@ -1,4 +1,4 @@
-// TV or desktop layout (decided at launch, never mid-browse).
+// TV or desktop layout.
 // Both draw the same screens on the 1920-wide canvas; the desktop layout
 // adds what a mouse and keyboard need (a typed search field in the nav,
 // right-click menus, volume) and keeps art square on split pages.

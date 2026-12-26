@@ -4,12 +4,12 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
-import '../features/books/reader_page.dart';
 import '../features/player/player_page.dart';
 import '../ui/icons.dart';
-import '../ui/layout.dart' show deviceWord;
+import '../ui/layout.dart' show deviceWord, phoneWindow;
 import '../ui/plastic.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -52,11 +52,8 @@ Future<void> openSaved(
     );
   }
   if (first.isBook) {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ReaderPage(jellyfin: jf, book: first),
-      ),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => readerPage(jf, first)));
   } else if (items.length == 1) {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -523,19 +520,22 @@ class PhoneOffline extends StatelessWidget {
           ),
           Text(
             text ??
-                'Nothing from here is on this $deviceWord yet. What you '
-                    'download plays and opens offline.',
+                (phoneWindow
+                    ? 'Honu keeps trying to reach your server.'
+                    : 'Nothing from here is on this $deviceWord yet. What you '
+                          'download plays and opens offline.'),
             textAlign: TextAlign.center,
             style: HonuPhoneText.body.copyWith(color: c.textSecondary),
           ),
           const SizedBox(height: 12),
           if (onRetry case final again?)
             PhoneButton(label: 'Try again', lit: true, onPressed: again),
-          PhoneButton(
-            label: 'Downloads',
-            lit: onRetry == null,
-            onPressed: () => openPhoneDownloads(context, jellyfin),
-          ),
+          if (!phoneWindow)
+            PhoneButton(
+              label: 'Downloads',
+              lit: onRetry == null,
+              onPressed: () => openPhoneDownloads(context, jellyfin),
+            ),
         ],
       ),
     );
@@ -557,7 +557,9 @@ class PhoneOfflineChip extends StatelessWidget {
             control: true,
             label: 'Offline',
             icon: HonuIcons.wifiOff,
-            onPressed: () => openPhoneDownloads(context, jellyfin),
+            onPressed: () {
+              if (!phoneWindow) openPhoneDownloads(context, jellyfin);
+            },
           ),
   );
 }

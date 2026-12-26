@@ -8,6 +8,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../features/playback/play.dart';
 
 import '../ui/reload_on_save.dart';
@@ -33,11 +34,8 @@ import 'phone_song_menu.dart';
 import 'phone_ui.dart';
 
 void openPhoneArtist(BuildContext context, Jellyfin jf, MediaItem artist) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PhoneArtist(jellyfin: jf, artist: artist),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => itemPage(jf, artist)));
 
 /// A song's or album's artist ([MediaItem.artistRef]): their page, once
 /// their item is in.

@@ -16,7 +16,7 @@ import '../features/playback/item_menu.dart' show userDataChanged;
 import '../features/playback/play.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
-import '../ui/layout.dart' show deviceWord, refreshPages;
+import '../ui/layout.dart' show deviceWord, phoneWindow, refreshPages;
 import '../ui/pod.dart' show formatTime;
 import 'phone_artist.dart';
 import 'phone_details.dart';
@@ -204,16 +204,17 @@ Future<void> showPhoneAlbumMenu(
           album.setUserData(favorite: on);
         },
       ),
-      if (kept.any((d) => !d.done) ||
-          (kept.isNotEmpty && kept.length >= (count ?? 1)))
-        phoneDownloadRow(jf, [for (final d in kept) d.item])
-      else
-        PhoneMenuItem(
-          HonuIcons.download,
-          'Download to this $deviceWord',
-          () async => downloads.add(jf, await songs(), from: album),
-          value: count == null ? null : '$count song${count == 1 ? '' : 's'}',
-        ),
+      if (!phoneWindow)
+        if (kept.any((d) => !d.done) ||
+            (kept.isNotEmpty && kept.length >= (count ?? 1)))
+          phoneDownloadRow(jf, [for (final d in kept) d.item])
+        else
+          PhoneMenuItem(
+            HonuIcons.download,
+            'Download to this $deviceWord',
+            () async => downloads.add(jf, await songs(), from: album),
+            value: count == null ? null : '$count song${count == 1 ? '' : 's'}',
+          ),
       null,
       if (album.artistRef case final artist? when !album.isPlaylist)
         PhoneMenuItem(
@@ -325,7 +326,8 @@ Future<void> showPhoneItemMenu(
         item.isFavorite ? 'Remove from favourites' : 'Add to favourites',
         () => flip(favorite: !item.isFavorite),
       ),
-      if (!item.isSeries && !item.isCollection) phoneDownloadRow(jf, [item]),
+      if (!item.isSeries && !item.isCollection && !phoneWindow)
+        phoneDownloadRow(jf, [item]),
       null,
       PhoneMenuItem(
         HonuIcons.info,

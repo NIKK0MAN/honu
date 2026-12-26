@@ -247,7 +247,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if ((s != _Section.storage || ImageStore.used || Platform.isIOS) &&
           // Only the Home artwork on a phone, and an iPad's is always a
           // backdrop (a poster is too tall).
-          (s != _Section.appearance || !phoneLayout || !isTablet))
+          (s != _Section.appearance || !onPhone || !isTablet))
         s,
   ];
 
@@ -705,8 +705,8 @@ class _SettingsPageState extends State<SettingsPage> {
               settings.homeArt,
               (v) => settings.homeArt = v,
             ),
-          )
-        else
+          ),
+        if (!onPhone)
           _row(
             'Layout',
             value: settings.layout == LayoutChoice.auto
@@ -839,7 +839,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // on the left.
         _row('Version', value: honuVersion),
         // A phone updates from its app store.
-        if (!phoneLayout && !storeBuild)
+        if (!onPhone && !storeBuild)
           _row(
             'Updates',
             value: switch (updateStatus.value) {

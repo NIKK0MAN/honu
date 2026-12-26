@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
 import '../../core/playback/jams.dart';
@@ -29,7 +30,6 @@ import '../../ui/pod_menu.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../player/party_pod.dart';
-import 'album_page.dart';
 import 'jam_faces.dart';
 import 'playing_on.dart';
 
@@ -274,35 +274,11 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
 
   void _openNowPlaying() {
     // Another device's music: Now Playing shows (and controls) it.
-    if (_remote case final r?) {
-      final jf = devices.jellyfin, track = r.playing;
-      if (jf == null || track == null) return;
-      _back = null;
-      widget.navigatorKey.currentState?.push(
-        MaterialPageRoute<void>(
-          builder: (_) => AlbumPage(
-            jellyfin: jf,
-            album: MediaItem({
-              'Id': track.id,
-              'Type': 'Audio',
-              'Name': track.name,
-            }),
-            queueOnly: true,
-          ),
-        ),
-      );
-      return;
-    }
-    final jf = _music.jellyfin, track = _music.current;
-    if (jf == null || track == null) return;
-    final album =
-        _music.playingFrom ??
-        MediaItem({'Id': track.id, 'Type': 'Audio', 'Name': track.name});
+    final music = _playingMusic;
+    if (music.current == null) return;
     _back = null;
     widget.navigatorKey.currentState?.push(
-      MaterialPageRoute<void>(
-        builder: (_) => AlbumPage(jellyfin: jf, album: album, queueOnly: true),
-      ),
+      MaterialPageRoute<void>(builder: (_) => nowPlayingPage(music)),
     );
   }
 

@@ -6,6 +6,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/social/edit_profile.dart';
 import '../features/social/report.dart';
@@ -16,7 +17,6 @@ import '../ui/nav.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../ui/user_face.dart';
-import 'phone_album.dart';
 import 'phone_details.dart';
 import 'phone_downloads.dart' show PhoneOffline;
 import 'phone_menu.dart';
@@ -30,11 +30,8 @@ import '../ui/stars.dart';
 void openPhoneProfile(BuildContext context, Jellyfin jf, String id) {
   final social = Social.current;
   if (social == null) return;
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => PhoneFriend(social: social, friendId: id),
-    ),
-  );
+  Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => profilePage(social, id)));
 }
 
 /// Friends who watched [item], under its poster: a tap opens the one's
@@ -173,11 +170,8 @@ class _PhoneFriendState extends State<PhoneFriend> {
   }
 
   void _open(MediaItem item) => item.isAlbum
-      ? Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => PhoneAlbum(jellyfin: _jf, album: item),
-          ),
-        )
+      ? Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => itemPage(_jf, item)))
       : openPhoneItem(context, _jf, item);
 
   @override

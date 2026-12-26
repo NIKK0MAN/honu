@@ -16,8 +16,7 @@ import 'core/playback/volume.dart';
 import 'core/session/profiles.dart';
 import 'core/session/settings.dart';
 import 'core/updates.dart';
-import 'features/home/home_page.dart';
-import 'phone/phone_shell.dart';
+import 'features/home/signed_in.dart';
 import 'ui/focusable.dart';
 import 'ui/layout.dart';
 import 'ui/motion.dart';
@@ -42,6 +41,7 @@ void main() {
   nativeMusic = Platform.isIOS;
   downloads.cellular = settings.downloadOnCellular;
   desktopBridge = true;
+  layoutFollowsWindow = Platform.isMacOS;
   askReduceMotion();
   // The volume as you left it, saved a moment after it stops changing.
   appVolume.value = settings.volume;
@@ -121,8 +121,7 @@ void main() {
     HonuApp(
       store: store,
       settings: settings,
-      homeBuilder: (jf) =>
-          phoneLayout ? PhoneShell(jellyfin: jf) : HomePage(jellyfin: jf),
+      homeBuilder: (jf) => SignedIn(jellyfin: jf),
     ),
   );
 }

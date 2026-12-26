@@ -1,4 +1,5 @@
-// Which of Honu's layouts this is: TV, desktop or phone. Decided at launch.
+// Which of Honu's layouts this is: TV, desktop or phone. Decided at launch;
+// a computer's window also changes it when it gets narrow ([fitWindow]).
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -17,10 +18,36 @@ enum LayoutChoice {
 bool desktopLayout = false;
 
 /// Phones (iOS, Android; Figma "Visual — Mobile"): their own screens, drawn
-/// at the phone's real size instead of on the 1920 canvas. Set at launch.
+/// at the phone's real size instead of on the 1920 canvas. A computer's narrow
+/// window has them too ([phoneWindow]).
 /// Shared widgets see [desktopLayout] on too: touch wants real text fields
 /// and no focus highlights, as the mouse does.
 bool phoneLayout = false;
+
+/// [phoneLayout] in a computer's narrow window: a mouse and keyboard, and
+/// nothing of a phone's own (its photos, downloads, turning sideways).
+bool phoneWindow = false;
+
+/// A real phone or tablet, not a computer's narrow window.
+bool get onPhone => phoneLayout && !phoneWindow;
+
+/// The desktop layout's narrowest window. Below it the phone's screens take
+/// over; a little further down, so the edge of a window being dragged doesn't
+/// flick between the two.
+const _desktopLeast = 1024.0, _phoneMost = 1000.0;
+
+/// Switched on at launch where [fitWindow] applies.
+// shortcut: the Mac only; Windows and Linux once tried on those machines.
+bool layoutFollowsWindow = false;
+
+/// Sets the layout for a computer's window [width] wide; true if it changed.
+bool fitWindow(double width) {
+  if (onPhone || !desktopLayout || width <= 0) return false;
+  final narrow = width < (phoneWindow ? _desktopLeast : _phoneMost);
+  if (narrow == phoneWindow) return false;
+  phoneLayout = phoneWindow = narrow;
+  return true;
+}
 
 /// A phone that's locked, or with another app in front: nobody is looking.
 /// Honu only runs on then while music plays, so what's just for the screen
@@ -35,10 +62,14 @@ bool get phoneAway =>
     };
 
 /// An iPad (or an Android tablet): by its screen, so in a narrow window
-/// beside another app too.
+/// beside another app too. A computer's narrow window: by its own size.
 bool get isTablet {
-  final screen =
-      WidgetsBinding.instance.platformDispatcher.views.firstOrNull?.display;
+  final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
+  if (phoneWindow) {
+    return view != null &&
+        view.physicalSize.shortestSide / view.devicePixelRatio >= 600;
+  }
+  final screen = view?.display;
   return screen != null &&
       screen.size.shortestSide / screen.devicePixelRatio >= 600;
 }

@@ -204,18 +204,20 @@ class _NavTrayState extends State<_NavTray> {
         ),
       ),
       const PhoneMenuDivider(),
-      _inset(
-        PhoneMenuRow(
-          gap: _gap,
-          icon: HonuIcons.download,
-          label: 'Downloads',
-          value: [
-            if (downloads.usedBytes > 0) byteSize(downloads.usedBytes),
-            if (saving > 0) '$saving saving',
-          ].join(' · '),
-          onTap: () => _go(widget.onDownloads),
+      // Downloads are a phone's: a computer has none.
+      if (!phoneWindow)
+        _inset(
+          PhoneMenuRow(
+            gap: _gap,
+            icon: HonuIcons.download,
+            label: 'Downloads',
+            value: [
+              if (downloads.usedBytes > 0) byteSize(downloads.usedBytes),
+              if (saving > 0) '$saving saving',
+            ].join(' · '),
+            onTap: () => _go(widget.onDownloads),
+          ),
         ),
-      ),
       _inset(
         PhoneMenuRow(
           gap: _gap,

@@ -16,6 +16,7 @@ import 'package:flutter/semantics.dart' show SemanticsBinding;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../features/playback/play.dart';
 
 import '../core/downloads.dart';
@@ -34,8 +35,6 @@ import '../ui/theme.dart';
 import '../features/music/album_page.dart' show MusicEqualiser, MusicSeekBar;
 import '../ui/tokens.dart';
 import '../features/onboarding/services.dart';
-import 'phone_album.dart' show PhoneAlbum;
-import 'phone_artist.dart' show PhoneArtist;
 import 'phone_details.dart' show PhoneTabsPill;
 import 'phone_playing_on.dart';
 import 'phone_song_menu.dart';
@@ -50,18 +49,13 @@ void openPhoneNowPlaying(BuildContext context, MusicPlayer music) =>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true, // up from the bottom; swipe down to close
-        builder: (_) => PhoneNowPlaying(music: music),
+        builder: (_) => nowPlayingPage(music),
       ),
     );
 
 /// Opens the page of item [id] (the song's album or artist) over Now
 /// Playing, once it's in, so back comes back here; offline, stays.
-Future<void> _leaveFor(
-  BuildContext context,
-  Jellyfin jf,
-  String? id,
-  Widget Function(Jellyfin, MediaItem) page,
-) async {
+Future<void> _leaveFor(BuildContext context, Jellyfin jf, String? id) async {
   if (id == null) return;
   final nav = Navigator.of(context);
   final MediaItem item;
@@ -71,7 +65,7 @@ Future<void> _leaveFor(
     return;
   }
   if (!nav.mounted) return;
-  nav.push(MaterialPageRoute<void>(builder: (_) => page(jf, item)));
+  nav.push(MaterialPageRoute<void>(builder: (_) => itemPage(jf, item)));
 }
 
 // The pull-down pill over the art.
@@ -331,12 +325,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                 GestureDetector(
                   onTap: film
                       ? null
-                      : () => _leaveFor(
-                          context,
-                          jf,
-                          track.albumId,
-                          (jf, a) => PhoneAlbum(jellyfin: jf, album: a),
-                        ),
+                      : () => _leaveFor(context, jf, track.albumId),
                   child: Text(
                     film ? track.title : track.name,
                     maxLines: lines,
@@ -351,12 +340,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                 GestureDetector(
                   onTap: film
                       ? null
-                      : () => _leaveFor(
-                          context,
-                          jf,
-                          track.artistRef?.id,
-                          (jf, a) => PhoneArtist(jellyfin: jf, artist: a),
-                        ),
+                      : () => _leaveFor(context, jf, track.artistRef?.id),
                   child: Text(
                     HonuText.label(
                       film ? _filmLine(track) : track.artist ?? '',

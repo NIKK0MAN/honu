@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'server_address.dart';
+import '../../app.dart' show startPage;
 import '../../core/session/profiles.dart';
 import '../../ui/controls.dart';
 import '../../ui/focusable.dart';
@@ -14,7 +15,6 @@ import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../../ui/user_face.dart';
 import 'services.dart';
-import 'welcome_page.dart';
 
 class WhosWatchingPage extends StatefulWidget {
   const WhosWatchingPage({super.key});
@@ -114,7 +114,9 @@ class _WhosWatchingPageState extends State<WhosWatchingPage> {
                   autofocus: profiles.isEmpty,
                   focusNode: profiles.isEmpty ? _first : null,
                   onSelect: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(builder: (_) => const WelcomePage()),
+                    MaterialPageRoute(
+                      builder: (_) => startPage(signedOut: true),
+                    ),
                   ),
                 ),
               ],

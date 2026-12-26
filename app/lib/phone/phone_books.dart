@@ -5,13 +5,13 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../core/layout_mode.dart' show isTablet;
+import '../features/open_page.dart';
+import '../core/layout_mode.dart' show isTablet, phoneWindow;
 import '../features/playback/play.dart';
 
 import '../ui/reload_on_save.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/books/book_pages.dart';
-import '../features/books/reader_page.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
 import '../ui/pod.dart';
@@ -63,11 +63,8 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> with ReloadOnSave {
       setState(() => _problem = 'Honu reads EPUB and PDF books.');
       return;
     }
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ReaderPage(jellyfin: _jf, book: _book),
-      ),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => readerPage(_jf, _book)));
     if (mounted) setState(() {}); // your new place, in the pod
   }
 
@@ -225,10 +222,11 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> with ReloadOnSave {
                           child: BookPodText(jellyfin: _jf, book: book),
                         ),
                       ),
-                      PhoneDownloadButton(
-                        jellyfin: widget.jellyfin,
-                        items: [book],
-                      ),
+                      if (!phoneWindow)
+                        PhoneDownloadButton(
+                          jellyfin: widget.jellyfin,
+                          items: [book],
+                        ),
                     ],
                   ),
                 ),

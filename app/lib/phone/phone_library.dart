@@ -248,7 +248,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> with ReloadOnSave {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         settings: noSwipeBack,
-        builder: (_) => switch (c.sort) {
+        builder: (context) => switch (c.sort) {
           final BookSort sort => ExplorePage.books(
             jellyfin: _jf,
             libraryId: widget.library.id,

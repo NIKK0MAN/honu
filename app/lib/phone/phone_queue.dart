@@ -158,6 +158,8 @@ class _QueueList extends StatelessWidget {
               onHold: (i) => menu(next + i),
               builder: (start, end) => ReorderableListView.builder(
                 padding: EdgeInsets.zero,
+                // Held anywhere, on a computer too (it would add handles).
+                buildDefaultDragHandles: false,
                 itemCount: upcoming,
                 onReorderStart: start,
                 onReorderEnd: end,
@@ -167,26 +169,33 @@ class _QueueList extends StatelessWidget {
                     music.reorder(next + from, next + to),
                 // shortcut: keyed by song and place, so the same song twice in
                 // a row can clash after a swipe; key queue entries if it shows.
-                itemBuilder: (_, i) => PhoneRowLine(
+                itemBuilder: (_, i) => ReorderableDelayedDragStartListener(
                   key: ValueKey((q[next + i].id, next + i)),
-                  child: Dismissible(
-                    key: ValueKey((q[next + i].id, next + i)),
-                    direction: DismissDirection.endToStart,
-                    onDismissed: (_) => music.removeAt(next + i),
-                    background: Container(
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 32),
-                      color: c.error.withValues(alpha: 0.18),
-                      child: HonuIcon(HonuIcons.del, size: 20, color: c.error),
-                    ),
-                    child: PhoneQueueRow(
-                      track: q[next + i],
-                      jf: jf,
-                      onTap: () => music.jumpTo(next + i),
-                      onMore: () => menu(next + i),
-                      actions: {
-                        'Remove from queue': () => music.removeAt(next + i),
-                      },
+                  index: i,
+                  child: PhoneRowLine(
+                    child: Dismissible(
+                      key: ValueKey((q[next + i].id, next + i)),
+                      direction: DismissDirection.endToStart,
+                      onDismissed: (_) => music.removeAt(next + i),
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 32),
+                        color: c.error.withValues(alpha: 0.18),
+                        child: HonuIcon(
+                          HonuIcons.del,
+                          size: 20,
+                          color: c.error,
+                        ),
+                      ),
+                      child: PhoneQueueRow(
+                        track: q[next + i],
+                        jf: jf,
+                        onTap: () => music.jumpTo(next + i),
+                        onMore: () => menu(next + i),
+                        actions: {
+                          'Remove from queue': () => music.removeAt(next + i),
+                        },
+                      ),
                     ),
                   ),
                 ),

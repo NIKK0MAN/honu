@@ -4,6 +4,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../phone/phone_sign_in.dart';
+import '../../ui/layout.dart' show phoneLayout;
 import '../../core/jellyfin/discovery.dart';
 import '../../core/jellyfin/find_server.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -92,13 +94,15 @@ class _WelcomePageState extends State<WelcomePage> {
   Future<void> _enterAddress([String initial = '']) async {
     final typed = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) => TextEntryPage(
-          title: 'Add a server',
-          label: 'Address',
-          action: 'Connect',
-          initial: initial,
-          symbols: true,
-        ),
+        builder: (_) => phoneLayout
+            ? PhoneSignInPage(address: initial.isEmpty ? null : initial)
+            : TextEntryPage(
+                title: 'Add a server',
+                label: 'Address',
+                action: 'Connect',
+                initial: initial,
+                symbols: true,
+              ),
       ),
     );
     if (typed != null && mounted) {
@@ -115,10 +119,12 @@ class _WelcomePageState extends State<WelcomePage> {
       if (!mounted) return;
       final choice = await Navigator.of(context).push<ServerProblemChoice>(
         MaterialPageRoute(
-          builder: (_) => ServerProblemPage.unreachable(
-            address: normalizeServerAddress(address).toString(),
-            badCertificate: e.badCertificate,
-          ),
+          builder: (_) => phoneLayout
+              ? PhoneSignInPage(address: address)
+              : ServerProblemPage.unreachable(
+                  address: normalizeServerAddress(address).toString(),
+                  badCertificate: e.badCertificate,
+                ),
         ),
       );
       if (choice == ServerProblemChoice.retry) return _connect(address);
@@ -131,13 +137,19 @@ class _WelcomePageState extends State<WelcomePage> {
     final (:jf, :info) = found;
     if (!info.supported) {
       await Navigator.of(context).push<ServerProblemChoice>(
-        MaterialPageRoute(builder: (_) => ServerProblemPage.tooOld(info: info)),
+        MaterialPageRoute(
+          builder: (_) => phoneLayout
+              ? PhoneSignInPage(address: jf.baseUrl)
+              : ServerProblemPage.tooOld(info: info),
+        ),
       );
       return;
     }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => SignInPage(jellyfin: jf, server: info),
+        builder: (_) => phoneLayout
+            ? PhoneSignInPage(address: jf.baseUrl)
+            : SignInPage(jellyfin: jf, server: info),
       ),
     );
   }

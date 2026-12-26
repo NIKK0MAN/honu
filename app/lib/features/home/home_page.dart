@@ -10,28 +10,22 @@ import 'package:flutter/gestures.dart'
     show Drag, GestureBinding, PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 
+import '../../app.dart' show startPage;
+import '../open_page.dart';
+import 'signed_in.dart';
 import '../../core/desktop_bridge.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
-import '../../core/jellyfin/live.dart';
-import '../../core/playback/devices.dart';
-import '../../core/playback/jams.dart';
 import '../../core/playback/parties.dart';
-import '../../core/playback/remote.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/focus_section.dart';
-import '../details/details_page.dart';
 import '../library/library_view.dart';
-import '../books/book_page.dart';
 import '../books/books_view.dart';
 import '../music/album_menu.dart';
-import '../music/album_page.dart';
-import '../music/artist_page.dart';
 import '../music/music_view.dart';
 import 'update_pod.dart';
 import '../search/search_view.dart';
 import '../playback/play.dart';
 import '../player/party_pod.dart';
-import '../player/player_page.dart';
 import '../../ui/back_to_top.dart';
 import '../../ui/controls.dart';
 import '../../ui/focusable.dart';
@@ -52,7 +46,6 @@ import '../../ui/message.dart';
 import '../onboarding/services.dart';
 import '../onboarding/server_address.dart';
 import '../playback/item_menu.dart';
-import '../onboarding/whos_watching_page.dart';
 import '../settings/settings_page.dart';
 import '../social/friend_page.dart';
 import '../social/presence.dart';
@@ -68,8 +61,12 @@ const _tabNames = {
 };
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.jellyfin});
+  const HomePage({super.key, required this.jellyfin, this.social, this.place});
   final Jellyfin jellyfin;
+
+  /// From [SignedIn] (null in single-screen tests).
+  final Social? social;
+  final HomePlace? place;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -83,8 +80,8 @@ class _HomePageState extends State<HomePage> {
   Drag? _heroDrag;
 
   /// Honu Social: friends' presence and your status (top right).
-  late final _social = Social(widget.jellyfin);
-  late final _live = JellyfinLive(widget.jellyfin);
+  late final _social = widget.social ?? Social(widget.jellyfin);
+  late final _place = widget.place ?? HomePlace();
   final _presence = GlobalKey<PresenceState>();
   final _dots = FocusNode();
 
@@ -120,37 +117,14 @@ class _HomePageState extends State<HomePage> {
     userDataChanged.addListener(_refreshRows);
     refreshPages.addListener(_load); // Cmd+R: everything, the hero too
     setSettingsMenu(this, _openSettings);
-    // Not in single-screen tests (no app around): it polls the server.
-    if (HonuServices.maybeOf(context) != null) {
-      _social
-        ..addListener(_socialArrived)
-        ..start();
-      // Your other devices can hand music to this one, or control it,
-      // and this one sees theirs (Playing on).
-      _live.start();
-      devices.attach(widget.jellyfin);
-      // Songs started here go to the device with the music, if another.
-      HonuServices.maybeOf(context)?.music?.elsewhere = devices.sendSongs;
-      final music = HonuServices.maybeOf(context)?.music;
-      if (music != null) {
-        _live.commands
-            .where((c) => remoteCommands.contains(c.type))
-            .listen((c) => applyRemote(music, widget.jellyfin, c));
-        jams.attach(widget.jellyfin, music); // MU-8
-        // Watch parties (SO-13): joining opens the player in step.
-        parties
-          ..attach(widget.jellyfin, _live.commands)
-          ..openPlayer = (item, at) => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => PlayerPage(
-                jellyfin: widget.jellyfin,
-                item: item,
-                startAt: at,
-              ),
-            ),
-          );
-        parties.addListener(_partyChanged);
-      }
+    _social.addListener(_socialArrived);
+    parties.addListener(_partyChanged);
+    // A window that got wide on another tab than Home shows it at once.
+    if (_place.libraries case final known?
+        when _place.section != 'Home' || _place.search.isNotEmpty) {
+      _libraries = known;
+      _loaded = _more = true;
+      _toPlace();
     }
     _load();
     _startRotating();
@@ -264,13 +238,8 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     setSettingsMenu(this, null);
-    _social.dispose();
-    _live.close();
-    devices.detach();
-    jams.detach();
-    parties
-      ..removeListener(_partyChanged)
-      ..detach();
+    _social.removeListener(_socialArrived);
+    parties.removeListener(_partyChanged);
     FocusManager.instance.removeListener(_toOwnTab);
     refreshPages.removeListener(_load);
     userDataChanged.removeListener(_refreshRows);
@@ -341,6 +310,20 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Once the tabs are known: the one you were on before a computer's window
+  /// got wide.
+  bool _placed = false;
+  void _toPlace() {
+    if (_placed) return;
+    _placed = true;
+    final at = _tabLibraries.indexWhere((t) => t.$1 == _place.section);
+    if (at >= 0) _tab = at + 1;
+    if (_place.search case final typed when typed.isNotEmpty) {
+      _tab = _searchTab;
+      _searchText.text = typed;
+    }
+  }
+
   Future<void> _load() async {
     // What's seen first (the hero, Continue watching, Next up) shows as
     // soon as it's here, so the first row takes focus at once; Recently
@@ -362,7 +345,7 @@ class _HomePageState extends State<HomePage> {
         ('Next up', _notResumed(results[2], results[1]), true),
       ];
       setState(() {
-        _libraries = all;
+        _libraries = _place.libraries = all;
         _hero = results[0];
         _heroIndex = 0;
         _wanted = 0;
@@ -370,6 +353,7 @@ class _HomePageState extends State<HomePage> {
         _more = true;
         _loaded = true;
         _problem = null;
+        _toPlace();
       });
       _loadFriendsWatching();
       _retry?.cancel();
@@ -418,7 +402,7 @@ class _HomePageState extends State<HomePage> {
             HonuButton(
               label: 'Switch profile',
               onPressed: () => Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const WhosWatchingPage()),
+                MaterialPageRoute(builder: (_) => startPage(signedOut: false)),
                 (_) => false,
               ),
             ),
@@ -440,7 +424,7 @@ class _HomePageState extends State<HomePage> {
           HonuButton(
             label: 'Switch profile',
             onPressed: () => Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(builder: (_) => const WhosWatchingPage()),
+              MaterialPageRoute(builder: (_) => startPage(signedOut: false)),
               (_) => false,
             ),
           ),
@@ -480,26 +464,16 @@ class _HomePageState extends State<HomePage> {
   ).push(MaterialPageRoute<void>(builder: (_) => SettingsPage(jellyfin: _jf)));
 
   Future<void> _open(MediaItem item) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => DetailsPage(jellyfin: _jf, item: item),
-      ),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => itemPage(_jf, item)));
     _refreshRows(); // something may have been watched
   }
 
   /// Any item a friend has: a book or album on its own page, else details.
   Future<void> _openAny(MediaItem item) async {
     if (!item.isBook && !item.isAlbum && !item.isArtist) return _open(item);
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => item.isBook
-            ? BookPage(jellyfin: _jf, book: item)
-            : item.isArtist
-            ? ArtistPage(jellyfin: _jf, artist: item)
-            : AlbumPage(jellyfin: _jf, album: item),
-      ),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => itemPage(_jf, item)));
   }
 
   Future<void> _play(MediaItem item) async {
@@ -650,6 +624,11 @@ class _HomePageState extends State<HomePage> {
     final library = _tab == 0 || _tab == _searchTab
         ? null
         : libraries[_tab - 1].$2;
+    if (_placed) {
+      _place
+        ..section = tabs.elementAtOrNull(_tab) ?? 'Home'
+        ..search = _tab == _searchTab ? _searchText.text : '';
+    }
     if (_problem != null) return _problemScreen(c);
     // How much taller than 16:9 the screen is (16:10 windows, the Deck): the
     // hero grows by it, so the first row stays half under the mini player,
@@ -989,11 +968,7 @@ class _HomePageState extends State<HomePage> {
                         onSettings: _openSettings,
                         onProfile: (id) => Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => FriendPage(
-                              social: _social,
-                              friendId: id,
-                              onOpen: _openAny,
-                            ),
+                            builder: (_) => profilePage(_social, id),
                           ),
                         ),
                         onOpen: (id) async {

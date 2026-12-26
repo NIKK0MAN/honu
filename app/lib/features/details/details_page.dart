@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart' show KeyRepeatEvent;
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/updates.dart' show storeBuild;
 import '../../ui/plastic.dart';
@@ -41,8 +42,6 @@ import '../playback/item_menu.dart';
 import '../playback/play.dart';
 import '../player/player_page.dart';
 import '../player/trailer_page.dart';
-import '../playback/open_item.dart';
-import '../social/friend_page.dart';
 import '../social/reviews.dart';
 import '../social/social.dart';
 import '../../ui/sheet.dart';
@@ -503,11 +502,8 @@ class _DetailsPageState extends State<DetailsPage>
 
   // Replaces this page, so Back from a "More like this" chain returns to
   // where details was first opened (Home), not through every title.
-  void _open(MediaItem item) => Navigator.of(context).pushReplacement(
-    MaterialPageRoute(
-      builder: (_) => DetailsPage(jellyfin: _jf, item: item),
-    ),
-  );
+  void _open(MediaItem item) => Navigator.of(context)
+      .pushReplacement(MaterialPageRoute(builder: (_) => itemPage(_jf, item)));
 
   // The page's ground in the art's colour (dark, so text keeps its
   // contrast): the background, the band under the back button, the fades.
@@ -673,22 +669,16 @@ class _DetailsPageState extends State<DetailsPage>
                                           tint: _tint,
                                           onFriend: Social.current == null
                                               ? null
-                                              : (
-                                                  id,
-                                                ) => Navigator.of(context).push(
-                                                  MaterialPageRoute(
-                                                    builder: (_) => FriendPage(
-                                                      social: Social.current!,
-                                                      friendId: id,
-                                                      onOpen: (item) =>
-                                                          openItem(
-                                                            context,
-                                                            _jf,
-                                                            item,
-                                                          ),
+                                              : (id) => Navigator.of(context)
+                                                    .push(
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            profilePage(
+                                                              Social.current!,
+                                                              id,
+                                                            ),
+                                                      ),
                                                     ),
-                                                  ),
-                                                ),
                                         ),
                                       ),
                                     ),
@@ -715,10 +705,8 @@ class _DetailsPageState extends State<DetailsPage>
                                           onOpen: (e) => Navigator.of(context)
                                               .push(
                                                 MaterialPageRoute(
-                                                  builder: (_) => DetailsPage(
-                                                    jellyfin: _jf,
-                                                    item: e,
-                                                  ),
+                                                  builder: (_) =>
+                                                      itemPage(_jf, e),
                                                 ),
                                               ),
                                           nextId: _next?.id,
@@ -761,10 +749,7 @@ class _DetailsPageState extends State<DetailsPage>
                                                       ).push(
                                                         MaterialPageRoute(
                                                           builder: (_) =>
-                                                              DetailsPage(
-                                                                jellyfin: _jf,
-                                                                item: f,
-                                                              ),
+                                                              itemPage(_jf, f),
                                                         ),
                                                       ),
                                                   onChanged: _load,
@@ -786,17 +771,16 @@ class _DetailsPageState extends State<DetailsPage>
                                                     // Pushed (not replacing), so Back returns
                                                     // to the collection.
                                                     onSelect: () =>
-                                                        Navigator.of(
-                                                          context,
-                                                        ).push(
-                                                          MaterialPageRoute(
-                                                            builder: (_) =>
-                                                                DetailsPage(
-                                                                  jellyfin: _jf,
-                                                                  item: f,
-                                                                ),
-                                                          ),
-                                                        ),
+                                                        Navigator.of(context)
+                                                            .push(
+                                                              MaterialPageRoute(
+                                                                builder: (_) =>
+                                                                    itemPage(
+                                                                      _jf,
+                                                                      f,
+                                                                    ),
+                                                              ),
+                                                            ),
                                                   ),
                                                 ),
                                             ],

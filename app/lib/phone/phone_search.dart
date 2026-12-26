@@ -6,6 +6,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
+import '../features/home/signed_in.dart' show HomePlace;
+import '../ui/layout.dart' show phoneLayout;
 import '../ui/reload_on_save.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/onboarding/services.dart';
@@ -22,21 +25,35 @@ import 'phone_ui.dart';
 
 /// Fades in with the search bar open and the keyboard up. [music]: from
 /// the Music page, only artists, albums and songs.
-void openPhoneSearch(BuildContext context, Jellyfin jf, {bool music = false}) =>
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 250),
-        reverseTransitionDuration: const Duration(milliseconds: 200),
-        pageBuilder: (_, _, _) => PhoneSearch(jellyfin: jf, music: music),
-        transitionsBuilder: (_, a, _, child) =>
-            FadeTransition(opacity: a, child: child),
-      ),
-    );
+/// [place]: Home's, so what's typed is still there when a computer's window
+/// gets wide (the search is part of Home there).
+void openPhoneSearch(
+  BuildContext context,
+  Jellyfin jf, {
+  bool music = false,
+  HomePlace? place,
+}) => Navigator.of(context).push(
+  PageRouteBuilder<void>(
+    transitionDuration: const Duration(milliseconds: 250),
+    reverseTransitionDuration: const Duration(milliseconds: 200),
+    pageBuilder: (_, _, _) => phoneLayout
+        ? PhoneSearch(jellyfin: jf, music: music, place: place)
+        : const GonePage(),
+    transitionsBuilder: (_, a, _, child) =>
+        FadeTransition(opacity: a, child: child),
+  ),
+);
 
 class PhoneSearch extends StatefulWidget {
-  const PhoneSearch({super.key, required this.jellyfin, this.music = false});
+  const PhoneSearch({
+    super.key,
+    required this.jellyfin,
+    this.music = false,
+    this.place,
+  });
   final Jellyfin jellyfin;
   final bool music;
+  final HomePlace? place;
 
   @override
   State<PhoneSearch> createState() => _PhoneSearchState();
@@ -67,17 +84,24 @@ class _PhoneSearchState extends State<PhoneSearch> with ReloadOnSave {
     if (store != null && _jf.userId != null) {
       _recent = store.recentSearches(_jf.userId!);
     }
+    if (widget.place?.search case final typed? when typed.isNotEmpty) {
+      _field.text = typed;
+      _search(typed);
+    }
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    // (Not when the window got wide: Home's search has it now.)
+    if (phoneLayout) widget.place?.search = '';
     _field.dispose();
     super.dispose();
   }
 
   void _set(String q) {
     _debounce?.cancel();
+    widget.place?.search = q;
     if (q.trim().isEmpty) {
       _asked++; // an answer on its way is for the old words
       setState(() => _results = null);

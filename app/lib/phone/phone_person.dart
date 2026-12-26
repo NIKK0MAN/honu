@@ -3,6 +3,7 @@
 // and biography, then the films and series they're in, three across.
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../features/details/person_page.dart' show personRoles, personTitles;
 import '../ui/reload_on_save.dart';
 import '../core/jellyfin/jellyfin_client.dart';
@@ -24,9 +25,7 @@ void openPhonePerson(
   CastMember person, {
   String job = 'Actor',
 }) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (_) => PhonePerson(jellyfin: jf, person: person, job: job),
-  ),
+  MaterialPageRoute<void>(builder: (_) => personPage(jf, person, job: job)),
 );
 
 class PhonePerson extends StatefulWidget {

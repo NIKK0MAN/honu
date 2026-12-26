@@ -7,6 +7,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../features/details/details_settings.dart';
 import '../ui/focusable.dart';
 import '../ui/reload_on_save.dart';
@@ -21,7 +22,6 @@ import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_friend.dart';
-import 'phone_books.dart';
 import '../core/downloads.dart';
 import 'phone_downloads.dart';
 import 'phone_menu.dart';
@@ -29,7 +29,7 @@ import 'phone_settings_panel.dart';
 import '../ui/sheet.dart' show PanelHost, SidePanel;
 import '../features/social/reviews.dart';
 import 'phone_person.dart';
-import '../core/layout_mode.dart' show isTablet;
+import '../core/layout_mode.dart' show isTablet, phoneWindow;
 import 'phone_ui.dart';
 import '../ui/media.dart';
 
@@ -37,13 +37,8 @@ part 'phone_tabs.dart';
 
 /// Opens [item]'s page: a book's, or a film's, series' or episode's.
 void openPhoneItem(BuildContext context, Jellyfin jf, MediaItem item) =>
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => item.isBook
-            ? PhoneBookDetails(jellyfin: jf, book: item)
-            : PhoneDetails(jellyfin: jf, item: item),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => itemPage(jf, item)));
 
 class PhoneDetails extends StatefulWidget {
   const PhoneDetails({super.key, required this.jellyfin, required this.item});
@@ -476,12 +471,13 @@ class _PhoneDetailsState extends State<PhoneDetails>
                   ),
                 ),
               ),
-              PhoneDownloadButton(
-                jellyfin: _jf,
-                items: item.isSeries ? const [] : [item],
-                // A series: choose the episodes first.
-                onPressed: item.isSeries ? () => _pick(beside) : null,
-              ),
+              if (!phoneWindow)
+                PhoneDownloadButton(
+                  jellyfin: _jf,
+                  items: item.isSeries ? const [] : [item],
+                  // A series: choose the episodes first.
+                  onPressed: item.isSeries ? () => _pick(beside) : null,
+                ),
               PodButton(
                 icon: HonuIcons.settings,
                 semanticLabel: 'Options',

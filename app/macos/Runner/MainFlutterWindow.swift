@@ -15,7 +15,8 @@ class MainFlutterWindow: NSWindow {
     self.titlebarAppearsTransparent = true
     self.titleVisibility = .hidden
     self.styleMask.insert(.fullSizeContentView)
-    self.minSize = NSSize(width: 1024, height: 640)
+    // Narrower than 1000, Honu shows the phone's pages (layout_mode.dart).
+    self.minSize = NSSize(width: 375, height: 640)
     self.setContentSize(NSSize(width: 1440, height: 900))
     self.center()
 

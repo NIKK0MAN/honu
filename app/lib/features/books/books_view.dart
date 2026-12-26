@@ -8,6 +8,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
+import '../playback/open_item.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/layout.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -27,7 +29,6 @@ import '../../ui/tokens.dart';
 import '../library/explore_page.dart';
 import '../music/cover_tint.dart';
 import '../onboarding/services.dart';
-import 'book_page.dart';
 
 class BooksView extends StatefulWidget {
   const BooksView({
@@ -249,11 +250,9 @@ class _BooksViewState extends State<BooksView> {
     );
   }
 
-  void _open(MediaItem book) => Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => BookPage(jellyfin: _jf, book: book),
-    ),
-  );
+  void _open(MediaItem book) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => itemPage(_jf, book)));
 
   /// The shelves for the chosen view: one for everything, or one per
   /// author / series (books in no series go last, together).
@@ -353,11 +352,11 @@ class _BooksViewState extends State<BooksView> {
                             focusNode: _exploreNode,
                             onPressed: () => Navigator.of(context).push(
                               MaterialPageRoute(
-                                builder: (_) => ExplorePage.books(
+                                builder: (context) => ExplorePage.books(
                                   jellyfin: _jf,
                                   libraryId: widget.library.id,
                                   choice: _choice,
-                                  onOpen: _open,
+                                  onOpen: (b) => openItem(context, _jf, b),
                                 ),
                               ),
                             ),

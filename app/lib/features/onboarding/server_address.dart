@@ -2,12 +2,14 @@
 // picks by itself (home first); Settings' Server row lets you choose.
 import 'package:material_ui/material_ui.dart';
 
+import '../../app.dart' show startPage;
+import '../../phone/phone_sign_in.dart';
+import '../../ui/layout.dart' show phoneLayout;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/session/profiles.dart';
 import '../../ui/sheet.dart';
 import 'services.dart';
 import 'sign_in_page.dart';
-import 'welcome_page.dart';
 
 /// The profile [jf] belongs to (the same user on its server, at any of
 /// its addresses).
@@ -55,17 +57,20 @@ Future<void> signInAgain(BuildContext context, Profile profile) async {
     if (!context.mounted) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => SignInPage(
-          jellyfin: fresh,
-          server: info,
-          username: profile.userName,
-        ),
+        builder: (_) => phoneLayout
+            ? PhoneSignInPage(address: url, username: profile.userName)
+            : SignInPage(
+                jellyfin: fresh,
+                server: info,
+                username: profile.userName,
+              ),
       ),
     );
   } on JellyfinException {
     if (!context.mounted) return;
-    await Navigator.of(context)
-        .push<void>(MaterialPageRoute(builder: (_) => const WelcomePage()));
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => startPage(signedOut: true)));
   }
 }
 

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../playback/open_item.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
 import '../../ui/focusable.dart';
@@ -12,7 +13,6 @@ import '../../ui/icons.dart';
 import '../../ui/layout.dart' show refreshPages;
 import '../../ui/sheet.dart';
 import '../onboarding/services.dart';
-import 'artist_page.dart';
 import 'delete_playlist.dart';
 import 'new_playlist.dart';
 
@@ -150,17 +150,14 @@ Future<void> showAlbumMenu(
                 icon: HonuIcons.artist,
                 value: artist.name,
                 onSelect: () => run(
-                  () async => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => ArtistPage(
-                        jellyfin: jf,
-                        artist: MediaItem({
-                          'Id': artist.id,
-                          'Type': 'MusicArtist',
-                          'Name': artist.name,
-                        }),
-                      ),
-                    ),
+                  () async => openItem(
+                    context,
+                    jf,
+                    MediaItem({
+                      'Id': artist.id,
+                      'Type': 'MusicArtist',
+                      'Name': artist.name,
+                    }),
                   ),
                 ),
               ),

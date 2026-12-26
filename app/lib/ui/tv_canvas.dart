@@ -25,13 +25,17 @@ class TvCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Phones draw at their real size (their own Figma screens).
-    if (phoneLayout && width == null) return child;
+    // (In a computer's window they stay on a canvas, at its real size, so the
+    // page under it isn't built anew as the window gets narrow.)
+    if (onPhone && width == null) return child;
     return LayoutBuilder(
       builder: (context, box) {
         if (!box.hasBoundedWidth || box.maxWidth == 0) return child;
         final across =
             width ??
-            (desktopLayout
+            (phoneLayout
+                ? box.maxWidth
+                : desktopLayout
                 ? designWidth * math.min(1, box.maxWidth / smallestWindow)
                 : designWidth);
         final scale = box.maxWidth / across;

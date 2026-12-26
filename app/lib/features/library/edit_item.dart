@@ -669,7 +669,7 @@ class _ImagesState extends State<_Images> {
       // The photos hand back a PNG as PNG (a logo keeps its see-through
       // parts) and anything else as JPEG, untouched: no size cap, no
       // recompressing (but a turned photo: [uprightPhoto]).
-      file = phoneLayout
+      file = onPhone
           ? await ImagePicker().pickImage(source: ImageSource.gallery)
           : await openFile(
               acceptedTypeGroups: const [

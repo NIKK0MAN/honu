@@ -45,6 +45,12 @@ Future<void> editProfile(
       : showHonuSheet<void>(context, _Sheet(edit), glass: true);
 }
 
+Future<XFile?> _pickFile() => openFile(
+  acceptedTypeGroups: const [
+    XTypeGroup(label: 'Images', extensions: ['jpg', 'jpeg', 'png']),
+  ],
+);
+
 /// What both sheets do: save the name, change or remove the picture.
 class _Edit {
   _Edit(this.jf, this.changed, this.services);
@@ -96,7 +102,7 @@ mixin _Busy<T extends StatefulWidget> on State<T> {
   ui.Image? _photo;
   Rect _crop = Rect.zero;
 
-  String get _cropHint => phoneLayout
+  String get _cropHint => onPhone
       ? 'Drag to move · pinch to zoom'
       : 'Drag to move · scroll to zoom';
 
@@ -244,16 +250,7 @@ class _SheetState extends State<_Sheet> with _Busy {
               headers: jf.headers,
               name: jf.userName ?? '',
             ),
-            onSelect: () => _choose(
-              () => openFile(
-                acceptedTypeGroups: const [
-                  XTypeGroup(
-                    label: 'Images',
-                    extensions: ['jpg', 'jpeg', 'png'],
-                  ),
-                ],
-              ),
-            ),
+            onSelect: () => _choose(_pickFile),
           ),
           HonuSheetRow(
             label: 'Remove picture',
@@ -392,14 +389,16 @@ class _PhoneSheetState extends State<_PhoneSheet> with _Busy {
         const PhoneMenuDivider(),
         PhoneMenuRow(
           icon: HonuIcons.user,
-          label: 'Choose from Photos',
+          label: onPhone ? 'Choose from Photos' : 'Choose a picture',
           onTap: () => _choose(
-            () => ImagePicker().pickImage(
-              source: ImageSource.gallery,
-              // Room to zoom in: the square saved is 640 across.
-              maxWidth: 2048,
-              maxHeight: 2048,
-            ),
+            () => onPhone
+                ? ImagePicker().pickImage(
+                    source: ImageSource.gallery,
+                    // Room to zoom in: the square saved is 640 across.
+                    maxWidth: 2048,
+                    maxHeight: 2048,
+                  )
+                : _pickFile(),
           ),
         ),
         PhoneMenuRow(

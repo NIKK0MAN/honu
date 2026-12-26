@@ -75,7 +75,7 @@ class MusicPlayer extends ChangeNotifier {
   @override
   void notifyListeners() {
     // Only sound from this device keeps it awake.
-    keepAwake(this, !phoneLayout && (_player?.value.isPlaying ?? false));
+    keepAwake(this, !onPhone && (_player?.value.isPlaying ?? false));
     _shareQueue();
     final now = (
       value.copyWith(position: Duration.zero, buffered: const []),
