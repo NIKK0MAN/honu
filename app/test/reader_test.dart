@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/layout_mode.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
@@ -66,6 +67,7 @@ List<int> _epub() {
 
 void main() {
   setUpAll(() => HttpOverrides.global = null);
+  tearDown(() => phoneLayout = phoneWindow = false);
 
   testWidgets('reader: opens, turns into the next chapter, remembers', (
     t,
@@ -171,6 +173,17 @@ void main() {
     );
     await settle();
     expect(find.text('Second.'), findsOneWidget);
+
+    // The window going phone-sized and back keeps your place.
+    for (final narrow in [true, false]) {
+      phoneLayout = phoneWindow = narrow;
+      t.view.physicalSize = narrow
+          ? const Size(420, 860)
+          : const Size(1920, 1080);
+      t.binding.reassembleApplication();
+      await settle();
+      expect(find.text('Second.'), findsOneWidget);
+    }
 
     // Triangle (P) goes into the pod; along it to Aa; the text settings
     // are a short list, each opening its own choices.

@@ -475,9 +475,11 @@ class _ReaderPageState extends State<ReaderPage>
     final chapters = _chapters;
     if (chapters == null || _isPdf) {
       if (_goTo case final go?) {
-        _left = (go.chapter ~/ _step) * _step;
+        _left = go.chapter;
         _goTo = null;
       }
+      // (Also when the window went from one page at a time to two.)
+      _left = (_left ~/ _step) * _step;
       return;
     }
     final key = (
