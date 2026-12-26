@@ -10,6 +10,7 @@ import 'package:flutter/gestures.dart'
     show Drag, GestureBinding, PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/desktop_bridge.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/jellyfin/live.dart';
 import '../../core/playback/devices.dart';
@@ -118,6 +119,7 @@ class _HomePageState extends State<HomePage> {
     // Continue watching and Next up follow.
     userDataChanged.addListener(_refreshRows);
     refreshPages.addListener(_load); // Cmd+R: everything, the hero too
+    setSettingsMenu(this, _openSettings);
     // Not in single-screen tests (no app around): it polls the server.
     if (HonuServices.maybeOf(context) != null) {
       _social
@@ -261,6 +263,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    setSettingsMenu(this, null);
     _social.dispose();
     _live.close();
     devices.detach();
@@ -471,6 +474,10 @@ class _HomePageState extends State<HomePage> {
   String get _serverName =>
       profileOf(context, widget.jellyfin)?.serverName ??
       Uri.parse(_jf.baseUrl).host;
+
+  Future<void> _openSettings() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => SettingsPage(jellyfin: _jf)));
 
   Future<void> _open(MediaItem item) async {
     await Navigator.of(context).push(
@@ -979,11 +986,7 @@ class _HomePageState extends State<HomePage> {
                       child: Presence(
                         key: _presence,
                         social: _social,
-                        onSettings: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => SettingsPage(jellyfin: _jf),
-                          ),
-                        ),
+                        onSettings: _openSettings,
                         onProfile: (id) => Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => FriendPage(

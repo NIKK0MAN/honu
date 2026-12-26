@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/desktop_bridge.dart';
 import 'package:honu/core/updates.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/session/profiles.dart';
@@ -65,6 +66,22 @@ Future<void> _settle(WidgetTester t) async {
 void main() {
   setUpAll(() => HttpOverrides.global = null);
 
+  test("the Mac's Settings menu: signed in, and nothing over it", () {
+    final (home, next, film) = (Object(), Object(), Object());
+    expect(settingsMenu, isNull);
+    setSettingsMenu(home, () {});
+    expect(settingsMenu, isNotNull);
+    holdSettingsMenu(film, true);
+    expect(settingsMenu, isNull);
+    holdSettingsMenu(film, false);
+    // Another profile's Home arrives before this one goes.
+    setSettingsMenu(next, () {});
+    setSettingsMenu(home, null);
+    expect(settingsMenu, isNotNull);
+    setSettingsMenu(next, null);
+    expect(settingsMenu, isNull);
+  });
+
   testWidgets('audio language and sign out', (t) async {
     t.view.physicalSize = const Size(1920, 1080);
     t.view.devicePixelRatio = 1;
@@ -104,6 +121,9 @@ void main() {
       ),
     );
     await _settle(t);
+    setSettingsMenu(jf, () {});
+    addTearDown(() => setSettingsMenu(jf, null));
+    expect(settingsMenu, isNull, reason: 'Settings is open already');
     Focus.of(t.element(find.text('Playback').first)).requestFocus();
     await t.pumpAndSettle();
     expect(find.text('ENGLISH'), findsOneWidget, reason: 'from the account');

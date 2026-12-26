@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/desktop_bridge.dart';
 import '../../core/downloads.dart' show byteSize, downloads;
 import '../../core/image_store.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -96,6 +97,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    holdSettingsMenu(this, false);
     _scroll.dispose();
     _opener.dispose();
     super.dispose();
@@ -107,6 +109,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    holdSettingsMenu(this, true);
     _load();
   }
 

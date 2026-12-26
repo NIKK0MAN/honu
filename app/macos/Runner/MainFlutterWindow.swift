@@ -4,6 +4,7 @@ import MediaPlayer
 
 class MainFlutterWindow: NSWindow {
   private var desktop: FlutterMethodChannel?
+  private var settingsReady = false
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -42,6 +43,16 @@ class MainFlutterWindow: NSWindow {
     super.awakeFromNib()
   }
 
+  /// Honu › Settings… in the menu bar; greyed out when Honu can't open it.
+  @objc func openSettings(_ sender: Any?) {
+    desktop?.invokeMethod("command", arguments: ["name": "settings"])
+  }
+
+  override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    if item.action == #selector(openSettings(_:)) { return settingsReady }
+    return super.validateMenuItem(item)
+  }
+
   /// Honu draws under the see-through title bar, so a double-click there
   /// reaches Honu, not the Mac. Do what the Mac's setting says (System
   /// Settings › Desktop & Dock: fill the screen, minimise, or nothing).
@@ -70,6 +81,9 @@ class MainFlutterWindow: NSWindow {
       result(nil)
     case "reduceMotion":
       result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    case "settingsMenu":
+      settingsReady = call.arguments as? Bool ?? false
+      result(nil)
     case "nowPlaying":
       nowPlaying(call.arguments as? [String: Any])
       result(nil)

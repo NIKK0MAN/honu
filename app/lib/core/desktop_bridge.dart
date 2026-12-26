@@ -46,6 +46,33 @@ Future<void> askReduceMotion() async {
       await _channel.invokeMethod<bool>('reduceMotion') ?? false;
 }
 
+(Object, void Function())? _settings;
+final _settingsOff = <Object>{};
+
+/// What Honu › Settings… in the Mac's menu bar does; null: greyed out.
+void Function()? get settingsMenu =>
+    _settingsOff.isEmpty ? _settings?.$2 : null;
+
+/// [home] is signed in and opens Settings with [open], or (null) is gone.
+void setSettingsMenu(Object home, void Function()? open) {
+  // Switching profile, the new Home arrives before the old one goes.
+  if (open == null && _settings?.$1 != home) return;
+  _settings = open == null ? null : (home, open);
+  _tellSettingsMenu();
+}
+
+/// Settings can't open over [page]: a film, or Settings itself.
+void holdSettingsMenu(Object page, bool hold) {
+  hold ? _settingsOff.add(page) : _settingsOff.remove(page);
+  _tellSettingsMenu();
+}
+
+void _tellSettingsMenu() {
+  if (_here && Platform.isMacOS) {
+    _channel.invokeMethod<void>('settingsMenu', settingsMenu != null);
+  }
+}
+
 /// Shows the music in the Mac's Now Playing and takes the media keys:
 /// this device's, or (nothing playing here) another device's, which the
 /// keys then control.
@@ -186,8 +213,9 @@ class NowPlayingBridge {
     return null;
   }
 
-  /// A media key, or the system's media controls.
+  /// A media key, the system's media controls, or the Mac's menu bar.
   void _apply(String name, Duration? position) {
+    if (name == 'settings') return settingsMenu?.call();
     final music = _music;
     if (music == null) return;
     switch (name) {

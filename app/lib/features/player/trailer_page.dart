@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/desktop_bridge.dart';
 import '../../core/log.dart';
 import '../../core/playback/volume.dart';
 import '../../core/playback/keep_awake.dart';
@@ -94,6 +95,7 @@ class _TrailerPageState extends State<TrailerPage> {
   @override
   void initState() {
     super.initState();
+    holdSettingsMenu(this, true);
     appVolume.addListener(_volumeChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       HonuServices.maybeOf(context)?.music?.pause();
@@ -225,6 +227,7 @@ class _TrailerPageState extends State<TrailerPage> {
 
   @override
   void dispose() {
+    holdSettingsMenu(this, false);
     appVolume.removeListener(_volumeChanged);
     _volumeButton.dispose();
     _unlight?.cancel();

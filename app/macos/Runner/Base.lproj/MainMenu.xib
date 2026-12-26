@@ -33,6 +33,12 @@
                                 </connections>
                             </menuItem>
                             <menuItem isSeparatorItem="YES" id="VOq-y0-SEH"/>
+                            <menuItem title="Settings…" keyEquivalent="," id="sEt-Mn-001">
+                                <connections>
+                                    <action selector="openSettings:" target="QvC-M9-y7g" id="sEt-Mn-002"/>
+                                </connections>
+                            </menuItem>
+                            <menuItem isSeparatorItem="YES" id="sEt-Mn-003"/>
                             <menuItem title="Services" id="NMo-om-nkz">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <menu key="submenu" title="Services" systemMenu="services" id="hz9-B4-Xy5"/>
@@ -147,6 +153,25 @@
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="arrangeInFront:" target="-1" id="DRN-fu-gQh"/>
+                                </connections>
+                            </menuItem>
+                        </items>
+                    </menu>
+                </menuItem>
+                <menuItem title="Help" id="hLp-Mn-001">
+                    <modifierMask key="keyEquivalentModifierMask"/>
+                    <menu key="submenu" title="Help" systemMenu="help" id="hLp-Mn-002">
+                        <items>
+                            <menuItem title="Honu Help" id="hLp-Mn-003">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <connections>
+                                    <action selector="openHelp:" target="Voe-Tx-rLC" id="hLp-Mn-004"/>
+                                </connections>
+                            </menuItem>
+                            <menuItem title="Privacy Policy" id="hLp-Mn-005">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <connections>
+                                    <action selector="openPrivacy:" target="Voe-Tx-rLC" id="hLp-Mn-006"/>
                                 </connections>
                             </menuItem>
                         </items>

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/desktop_bridge.dart';
 import '../../core/playback/volume.dart';
 
 import 'package:fvp/fvp.dart';
@@ -282,6 +283,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    holdSettingsMenu(this, true);
     _players++;
     if (phoneLayout) {
       SystemChrome.setPreferredOrientations([
@@ -1257,6 +1259,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    holdSettingsMenu(this, false);
     if (--_players == 0) {
       _music?.underVideo = false;
       if (phoneLayout) {
