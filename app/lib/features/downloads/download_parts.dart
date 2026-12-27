@@ -429,7 +429,7 @@ class DownloadMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: _MarkPainter(progress, color, context.colors.ground, arrow),
+    painter: _MarkPainter(progress, color, onColour(color), arrow),
   );
 }
 

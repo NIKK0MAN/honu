@@ -30,6 +30,11 @@ double artSide(BuildContext context) => desktopLayout
 double besideArt(BuildContext context) =>
     artSide(context) + (desktopLayout ? podRight(context) : 96);
 
+/// A desktop window with less room along its top than the nav and a full row
+/// of friends take (under about 1000 points): both draw in.
+bool narrowDesktop(BuildContext context) =>
+    desktopLayout && !phoneLayout && MediaQuery.sizeOf(context).width < 1500;
+
 /// The back button's distance from the left on split and detail pages: the
 /// page margin, so it lines up with the sections under it.
 const backLeft = 96.0;

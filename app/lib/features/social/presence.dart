@@ -224,7 +224,15 @@ class PresenceState extends State<Presence> {
 
   /// At most this many friends in the row; a "+N" bead past them shows
   /// the next ones (and, after the last, the first again).
-  int get _max => phoneLayout ? 3 : 5;
+  int get _max {
+    if (phoneLayout) return 3;
+    if (!narrowDesktop(context)) return 5;
+    // What's left right of the nav, open to type in and with Downloads (866
+    // in all), but for your bead and the "+N".
+    final room = MediaQuery.sizeOf(context).width - 96 - _meBead - 866;
+    return (room ~/ _beadStep - 1).clamp(1, 5);
+  }
+
   int _page = 0;
   final _more = FocusNode();
 
@@ -676,8 +684,11 @@ class PresenceState extends State<Presence> {
                   child: Center(
                     child: Text(
                       '+${_present.length - _visible.length}',
-                      style: (phoneLayout ? HonuPhoneText.body : HonuText.title)
-                          .copyWith(color: context.colors.textPrimary),
+                      style:
+                          (phoneLayout
+                                  ? HonuPhoneText.body
+                                  : HonuText.tileTitle)
+                              .copyWith(color: context.colors.textPrimary),
                     ),
                   ),
                 ),

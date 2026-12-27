@@ -21,7 +21,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Honu asks before deleting a review, your profile picture or a picture on the server.
 - Faster pages: a show's seasons and similar titles load together, long albums draw only what's on screen, and Honu asks the server less while music plays.
 - Every menu marks the chosen one the same way, on every screen and size: a ring at the end of the row, filled for the one you're on, or a tick where you can pick several. Names no longer shift to make room for a tick, and rows line up with the heading above them.
-- A window's pages change arrangement once as they widen, not at each shape. Now Playing keeps the phone's proportions until it splits.
+- Mac: the desktop's pages now go down to a window 800 wide, and only below that does the phone's layout take over (it was 1000). Pages change once as a window narrows. The top bar draws in and shows fewer friends to fit.
+- iPad: an album or playlist sideways is laid out as the desktop's, with Album and Queue tabs.
+- Albums, artists and Now Playing have the same background colour on phones as on desktop.
+- Mac: in a narrow window, what's under the mouse lights up.
 - Episodes to download are picked on the show's own page at every size, as on the phone.
 - Desktop: the download button is at the right end of the pod, before Settings, and an album's songs each show their own download.
 - Edit profile is at the top right, opposite Back.
@@ -31,6 +34,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
+- A saved song's mark was a plain dot while its row was highlighted; its arrow shows now.
+- Desktop and TV: on album and artist pages, song rows end level with the pod, with the same gap on both sides.
+- The count of more friends online ("+3") was too big for its circle.
 - Mac: many films, 1080p ones included, had a thin streaky strip along the bottom and thin black bars at the sides.
 - A pod no longer keeps a stale picture of itself after the window grows.
 - Mac: resizing the window keeps the episodes, audio and subtitles you chose, a review you're writing, and your exact place in a book. It waits while you're signing in.

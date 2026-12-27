@@ -9,6 +9,9 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/features/onboarding/services.dart';
+import 'package:honu/core/session/settings.dart';
+import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/playback/music.dart';
 import 'package:honu/features/details/details_page.dart';
 import 'package:honu/features/home/home_page.dart';
@@ -464,6 +467,37 @@ void main() {
   }
 
   const ipad = Size(820, 1180);
+  testWidgets('an album sideways: the desktop\'s lines and tabs', (t) async {
+    final dir = Directory.systemTemp.createTempSync('honu_album');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final music = MusicPlayer();
+    await open(
+      t,
+      const Size(1180, 820),
+      () => HonuServices(
+        store: ProfileStore(dir, SecureTokenVault(dir)),
+        settings: HonuSettings(dir),
+        music: music,
+        homeBuilder: (_) => const SizedBox(),
+        child: PhoneAlbum(jellyfin: jf, album: MediaItem(_item('a1'))),
+      ),
+    );
+    final about = find.textContaining(RegExp(r'^ALBUM · '));
+    expect(about, findsOneWidget);
+    await t.tap(find.text('Queue'));
+    await t.pumpAndSettle();
+    expect(find.text('Nothing playing'), findsOneWidget);
+    await t.tap(find.text('Album'));
+    await t.pumpAndSettle();
+    expect(find.text('Nothing playing'), findsNothing);
+    // Upright: the phone's arrangement, one line under the name.
+    t.view.physicalSize = const Size(820, 1180) * t.view.devicePixelRatio;
+    await t.pumpAndSettle();
+    expect(find.text('Queue'), findsNothing);
+    expect(about, findsNothing);
+    await close(t);
+  });
+
   testWidgets('a film sideways: one swipe from the art to the rest and back', (
     t,
   ) async {

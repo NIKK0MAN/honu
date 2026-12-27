@@ -178,7 +178,7 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
     final c = context.colors;
     final artist = _artist;
     final tint = blurHashColour(artist.artBlurHash);
-    final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
+    final base = artGround(context, tint);
     String count(int n, String what) => '$n $what${n == 1 ? '' : 's'}';
     final screen = MediaQuery.sizeOf(context).height;
     // Settings rises to the picture's bottom edge (as to an album's cover).

@@ -61,7 +61,7 @@ class _Tray extends StatelessWidget {
                   const SizedBox(height: 12),
                   Expanded(
                     child: tab == _Tab.queue
-                        ? _QueueList(music: music, accent: accent)
+                        ? PhoneQueueList(music: music, accent: accent)
                         : _Lyrics(lines: lyrics, position: position),
                   ),
                 ],
@@ -102,8 +102,8 @@ class _TrayButton extends StatelessWidget {
 /// art's colour, then Up next. Hold a song to lift it; drag it up or down
 /// and let go to drop it there, or let go where it is for its menu. Swipe a
 /// song left to take it out.
-class _QueueList extends StatelessWidget {
-  const _QueueList({required this.music, required this.accent});
+class PhoneQueueList extends StatelessWidget {
+  const PhoneQueueList({super.key, required this.music, required this.accent});
   final MusicPlayer music;
   final Color accent;
 

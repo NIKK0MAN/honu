@@ -150,7 +150,7 @@ extension on _PhoneNowPlayingState {
                         const SizedBox(height: 12),
                         Expanded(
                           child: _tab == _Tab.queue
-                              ? _QueueList(music: _music, accent: accent)
+                              ? PhoneQueueList(music: _music, accent: accent)
                               : _Lyrics(lines: _lyrics, position: at),
                         ),
                       ],

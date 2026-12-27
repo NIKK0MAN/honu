@@ -20,6 +20,7 @@ import 'package:honu/features/home/home_page.dart';
 import 'package:honu/features/home/signed_in.dart';
 import 'package:honu/features/library/explore_page.dart';
 import 'package:honu/features/library/library_view.dart';
+import 'package:honu/features/music/album_page.dart';
 import 'package:honu/features/music/mini_player.dart';
 import 'package:honu/features/onboarding/services.dart';
 import 'package:honu/features/open_page.dart';
@@ -39,6 +40,7 @@ import 'package:honu/phone/phone_ui.dart';
 import 'package:honu/phone/phone_whos_watching.dart';
 import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/blurhash.dart';
+import 'package:honu/ui/nav.dart';
 import 'package:honu/ui/pod.dart';
 import 'package:honu/ui/sheet.dart';
 import 'package:honu/ui/theme.dart';
@@ -271,11 +273,11 @@ void main() {
   }
 
   test('the layout changes at one width going down, another going up', () {
-    expect(fitWindow(1010), isFalse, reason: 'still the desktop');
-    expect(fitWindow(990), isTrue);
+    expect(fitWindow(810), isFalse, reason: 'still the desktop');
+    expect(fitWindow(790), isTrue);
     expect(phoneLayout && phoneWindow, isTrue);
-    expect(fitWindow(1010), isFalse, reason: 'no flicking back');
-    expect(fitWindow(1024), isTrue);
+    expect(fitWindow(810), isFalse, reason: 'no flicking back');
+    expect(fitWindow(824), isTrue);
     expect(phoneLayout || phoneWindow, isFalse);
     desktopLayout = false;
     expect(fitWindow(400), isFalse, reason: 'the TV layout has its own');
@@ -588,7 +590,16 @@ void main() {
   final shapes = [
     for (final h in [640.0, 760.0, 949.0, 1300.0])
       for (final w in [
-        375.0, 480.0, 599.0, 600.0, 660.0, 760.0, 860.0, 960.0, 1010.0, //
+        375.0,
+        480.0,
+        599.0,
+        600.0,
+        660.0,
+        760.0,
+        825.0,
+        860.0,
+        960.0,
+        1010.0, //
         1023.0, 1024.0, 1100.0, 1001.0, 999.0, 700.0, 407.0, 1016.0,
         1366.0, 400.0,
       ])
@@ -654,6 +665,108 @@ void main() {
       await settle(t);
       await sweep(t);
     }
+    await close(t);
+  });
+
+  testWidgets('an album\'s songs run from the pod\'s left end to its right', (
+    t,
+  ) async {
+    await open(t);
+    openItem(nav(t).overlay!.context, jf, MediaItem(_item('a1')));
+    for (final size in const [
+      Size(1512, 949),
+      Size(1000, 760),
+      Size(830, 700),
+    ]) {
+      await resize(t, size);
+      final pod = t.getRect(
+        find.descendant(
+          of: find.byType(AlbumPage),
+          matching: find.byType(HonuPod),
+        ),
+      );
+      final row = find.byType(TrackRow).first;
+      final words = find.descendant(of: row, matching: find.byType(Text));
+      expect(
+        t.getRect(words.first).left,
+        closeTo(pod.left, 1),
+        reason: '$size',
+      );
+      expect(
+        t.getRect(words.last).right,
+        closeTo(pod.right, 1),
+        reason: '$size',
+      );
+      final page = t.getRect(find.byType(AlbumPage));
+      final art = artSide(t.element(find.byType(AlbumPage)));
+      final canvas = MediaQuery.sizeOf(t.element(find.byType(AlbumPage)));
+      final left = page.left + art * page.width / canvas.width;
+      expect(pod.left - left, closeTo(page.right - pod.right, 1));
+    }
+    await close(t);
+  });
+
+  testWidgets('friends stay clear of the nav in any desktop window', (t) async {
+    await open(t);
+    for (final width in [830.0, 900.0, 990.0, 1100.0]) {
+      await resize(t, Size(width, 700));
+      final social = Social.current!
+        ..available = true
+        ..friends = [
+          for (var i = 0; i < 8; i++)
+            Friend({'Id': 'f$i', 'Name': 'Friend $i', 'Status': 'online'}),
+        ];
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      social.notifyListeners();
+      await settle(t);
+      final more = find.bySemanticsLabel(RegExp(r'more friends online$'));
+      expect(more, findsOneWidget, reason: '$width');
+      expect(
+        t.getRect(more).left,
+        greaterThan(t.getRect(find.byType(HonuNavBar)).right),
+        reason: '$width',
+      );
+    }
+    await close(t);
+  });
+
+  testWidgets('narrow: a song lights up under the mouse', (t) async {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(
+      () => FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic,
+    );
+    await open(t);
+    await resize(t, narrow);
+    openItem(nav(t).overlay!.context, jf, MediaItem(_item('a1')));
+    await settle(t);
+    final song = find.text('Number s1').first;
+    Color? lit() =>
+        (t
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: find
+                                .ancestor(
+                                  of: song,
+                                  matching: find.byType(PhoneKeys),
+                                )
+                                .first,
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration)
+            .color;
+    expect(lit(), isNull);
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(t.getCenter(song));
+    await settle(t);
+    expect(lit(), isNotNull);
+    await mouse.removePointer();
     await close(t);
   });
 

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'field.dart';
 import 'focusable.dart';
 import 'icons.dart';
+import 'layout.dart';
 import 'plastic.dart';
 import 'pod.dart';
 import 'theme.dart';
@@ -16,6 +17,9 @@ import 'tokens.dart';
 
 part 'avatars.dart';
 part 'keyboard.dart';
+
+/// Room each side of a tab's name.
+double _side(BuildContext context) => narrowDesktop(context) ? 14 : 22;
 
 /// Nav bar: a plastic pill with tabs and a search button. This is the screen's
 /// one live blur when no sheet is open.
@@ -69,8 +73,8 @@ class HonuNavBar extends StatelessWidget {
                 builder: (context, focused) {
                   final on = i == selected;
                   final tab = Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: _side(context),
                       vertical: 14,
                     ),
                     child: Text(
@@ -159,7 +163,7 @@ class HonuSearchField extends StatelessWidget {
           final hint = focused ? c.focusOn : c.textOnPlastic;
           final field = Padding(
             // As the tabs' own.
-            padding: const EdgeInsets.symmetric(horizontal: 22),
+            padding: EdgeInsets.symmetric(horizontal: _side(context)),
             child: Row(
               spacing: 12,
               children: [
@@ -206,7 +210,9 @@ class HonuSearchField extends StatelessWidget {
                 curve: Curves.easeOutCubic,
                 alignment: Alignment.centerLeft,
                 child: SizedBox(
-                  width: focused || controller.text.isNotEmpty ? 236 : null,
+                  width: focused || controller.text.isNotEmpty
+                      ? (narrowDesktop(context) ? 180 : 236)
+                      : null,
                   // As tall as the tabs beside it.
                   height: 58,
                   // Plain on the bar; focused, a cream face like the tabs.

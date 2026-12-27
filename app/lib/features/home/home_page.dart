@@ -87,6 +87,11 @@ class _HomePageState extends State<HomePage> {
   /// Honu Social: friends' presence and your status (top right).
   late final _social = widget.social ?? Social(widget.jellyfin);
   late final _place = widget.place ?? HomePlace();
+
+  /// Someone's pod is open.
+  bool _podOpen = false;
+  bool get _navAway => _podOpen && narrowDesktop(context);
+
   final _presence = GlobalKey<PresenceState>();
   final _dots = FocusNode();
 
@@ -952,26 +957,34 @@ class _HomePageState extends State<HomePage> {
                                       ?.focusInDirection(i.direction),
                           ),
                     },
-                    child: HonuNavBar(
-                      tabs: tabs,
-                      selected: _tab,
-                      onSelect: _selectTab,
-                      tabNodes: _tabNodes,
-                      onSearch: () => _selectTab(_searchTab),
-                      extra: canDownload
-                          ? _DownloadsButton(
-                              jellyfin: _jf,
-                              node: _downloadsNode,
-                            )
-                          : null,
-                      // Its focus node is the search tab's: "/" and the
-                      // bumpers reach it like the TV's search button.
-                      searchField: desktopLayout
-                          ? HonuSearchField(
-                              controller: _searchText,
-                              focusNode: _tabNodes[tabs.length],
-                            )
-                          : null,
+                    // A narrow window: a friend's pod opens over the nav.
+                    child: IgnorePointer(
+                      ignoring: _navAway,
+                      child: AnimatedOpacity(
+                        opacity: _navAway ? 0 : 1,
+                        duration: const Duration(milliseconds: 150),
+                        child: HonuNavBar(
+                          tabs: tabs,
+                          selected: _tab,
+                          onSelect: _selectTab,
+                          tabNodes: _tabNodes,
+                          onSearch: () => _selectTab(_searchTab),
+                          extra: canDownload
+                              ? _DownloadsButton(
+                                  jellyfin: _jf,
+                                  node: _downloadsNode,
+                                )
+                              : null,
+                          // Its focus node is the search tab's: "/" and the
+                          // bumpers reach it like the TV's search button.
+                          searchField: desktopLayout
+                              ? HonuSearchField(
+                                  controller: _searchText,
+                                  focusNode: _tabNodes[tabs.length],
+                                )
+                              : null,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1005,6 +1018,7 @@ class _HomePageState extends State<HomePage> {
                         key: _presence,
                         social: _social,
                         onSettings: _openSettings,
+                        onPodChanged: (open) => setState(() => _podOpen = open),
                         onProfile: (id) => Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => profilePage(_social, id),

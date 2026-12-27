@@ -44,7 +44,7 @@ class PhoneHalf extends StatelessWidget {
 }
 
 /// A computer's narrow window: Tab and the arrows reach [child], Return does
-/// [onTap], and a ring shows where you are.
+/// [onTap], and a ring shows where you are; under the mouse it lights up.
 class PhoneKeys extends StatefulWidget {
   const PhoneKeys({super.key, required this.onTap, required this.child});
   final VoidCallback? onTap;
@@ -55,7 +55,7 @@ class PhoneKeys extends StatefulWidget {
 }
 
 class _PhoneKeysState extends State<PhoneKeys> {
-  bool _on = false;
+  bool _on = false, _over = false;
 
   @override
   Widget build(BuildContext context) => !phoneWindow || widget.onTap == null
@@ -63,6 +63,7 @@ class _PhoneKeysState extends State<PhoneKeys> {
       : FocusableActionDetector(
           includeFocusSemantics: false,
           onShowFocusHighlight: (on) => setState(() => _on = on),
+          onShowHoverHighlight: (over) => setState(() => _over = over),
           onFocusChange: (on) {
             if (on) {
               Scrollable.ensureVisible(
@@ -81,6 +82,9 @@ class _PhoneKeysState extends State<PhoneKeys> {
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
+              color: _over
+                  ? context.colors.focusFill.withValues(alpha: 0.1)
+                  : null,
               border: _on
                   ? Border.all(color: context.colors.focusFill, width: 2)
                   : null,
@@ -571,23 +575,11 @@ class PhoneArtPage extends StatelessWidget {
   /// what it's about and the pod).
   static const _column = 420.0;
 
-  /// A computer's window this wide has the art on the left whatever its
-  /// height, as the desktop's pages have: narrowing it, a page changes its
-  /// arrangement once, not again at each shape.
-  static const windowSplit = 760.0;
-
-  /// How wide the art is on the left (0: it isn't there).
+  /// How wide the art is on the left (0: it isn't there). Never in a
+  /// computer's narrow window: any wider has the desktop's pages.
   static double side(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    if (phoneWindow) {
-      // The desktop's share: just over half.
-      return size.width < windowSplit
-          ? 0
-          : math.min(
-              size.height,
-              size.width - math.max(400, size.width * 0.48),
-            );
-    }
+    if (phoneWindow) return 0;
     final left = math.min(size.height, size.width - _column);
     // (A window hardly wider than tall has no room for it to be big.)
     return phoneWide(context) && size.width > size.height && left >= 300

@@ -31,10 +31,11 @@ bool phoneWindow = false;
 /// A real phone or tablet, not a computer's narrow window.
 bool get onPhone => phoneLayout && !phoneWindow;
 
-/// The desktop layout's narrowest window. Below it the phone's screens take
+/// The desktop layout's narrowest window: about where the art stops fitting
+/// beside a page, so a page changes its arrangement only here. Below it the phone's screens take
 /// over; a little further down, so the edge of a window being dragged doesn't
 /// flick between the two.
-const _desktopLeast = 1024.0, _phoneMost = 1000.0;
+const _desktopLeast = 824.0, _phoneMost = 800.0;
 
 /// Switched on at launch where [fitWindow] applies.
 // shortcut: the Mac only; Windows and Linux once tried on those machines.

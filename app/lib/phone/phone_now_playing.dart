@@ -429,7 +429,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
       final cover = film ? track.backdrop ?? track.cover : track.cover;
       final coverHash = film ? track.blurHash(cover) : track.artBlurHash;
       final tint = blurHashColour(coverHash);
-      final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
+      final base = artGround(context, tint);
       final picture = cover == null
           ? ColoredBox(color: tint ?? c.surfaceGlass)
           : HonuImage(
@@ -516,7 +516,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         // below them all.
                         final artTop =
                             under +
-                            (phoneWindow && !beside
+                            (phoneWindow
                                 ? math.max(0, (room - art * 1.83 - 24) / 2)
                                 : 0);
                         // The page's width as the tray has it: as wide as art

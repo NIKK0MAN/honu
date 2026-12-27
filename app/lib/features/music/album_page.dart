@@ -75,6 +75,10 @@ enum _Tab { album, queue, lyrics }
 
 const _rowHeight = 64.0, _tallRow = 76.0; // tall: with a second line
 
+/// How far the songs' list reaches past the text on both sides: the rows'
+/// highlight, and on the right the scrollbar's own lane.
+const _aside = EdgeInsets.only(left: 16, right: 28);
+
 class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   Jellyfin get _jf => widget.jellyfin;
   late MediaItem _album = widget.album;
@@ -619,7 +623,11 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
       length: track.runtime,
       playing: inQueue ? i == 0 : current?.id == track.id,
       paused: !(music?.playing ?? false),
-      accent: artAccent(context, blurHashColour(current?.artBlurHash)),
+      // The queue's: the playing song's art; else the page's.
+      accent: artAccent(
+        context,
+        inQueue ? blurHashColour(current?.artBlurHash) : _tint,
+      ),
       // Queue and playlist songs come from anywhere: art and artist
       // instead of a number (Figma M22e).
       showArt: inQueue || _album.isPlaylist,
@@ -810,8 +818,10 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                           ),
                         Positioned(
                           key: const ValueKey('songs'),
-                          left: besideArt(context),
-                          right: podRight(context),
+                          // Wider than the text by [_aside], in reach of
+                          // the mouse.
+                          left: besideArt(context) - _aside.left,
+                          right: podRight(context) - _aside.right,
                           top: HonuSpace.besideBack,
                           // Lyrics carry on behind the glass pod and fade out under
                           // it (the lists stop a little above it).
@@ -825,291 +835,305 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Desktop: the album (Now Playing) or the
-                                // artist (an album) opens with a click.
-                                // A playlist: who made it, in the
-                                // artist's place (a click lists everyone
-                                // who may edit it; on TV, Settings does).
-                                if (album.isPlaylist && !queueOnly)
-                                  PlaylistMakersBuilder(
-                                    jellyfin: _jf,
-                                    item: album,
-                                    builder: (context, makers) => _Line(
-                                      [
-                                        if (makers != null)
-                                          (
-                                            makers.line,
-                                            () => showPlaylistMakers(
-                                              context,
-                                              album,
-                                              makers,
-                                            ),
+                                Padding(
+                                  padding: _aside,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      // Desktop: the album (Now Playing) or the
+                                      // artist (an album) opens with a click.
+                                      // A playlist: who made it, in the
+                                      // artist's place (a click lists everyone
+                                      // who may edit it; on TV, Settings does).
+                                      if (album.isPlaylist && !queueOnly)
+                                        PlaylistMakersBuilder(
+                                          jellyfin: _jf,
+                                          item: album,
+                                          builder: (context, makers) => _Line(
+                                            [
+                                              if (makers != null)
+                                                (
+                                                  makers.line,
+                                                  () => showPlaylistMakers(
+                                                    context,
+                                                    album,
+                                                    makers,
+                                                  ),
+                                                ),
+                                            ],
+                                            separator: '',
+                                            colour: c.textSecondary,
                                           ),
+                                        )
+                                      else
+                                        _Line(
+                                          queueOnly
+                                              ? [
+                                                  ('Now playing', null),
+                                                  if (music?.playingFrom
+                                                      case final from?)
+                                                    (
+                                                      from.name,
+                                                      () => _openAlbum(from),
+                                                    ),
+                                                ]
+                                              : [
+                                                  if (album.artist
+                                                      case final a?)
+                                                    (a, _artistOpener(album)),
+                                                  if (album.year != null)
+                                                    ('${album.year}', null),
+                                                ],
+                                          separator: '   /   ',
+                                          colour: c.textSecondary,
+                                        ),
+                                      const SizedBox(height: 20),
+                                      FittedTitle(
+                                        queueOnly
+                                            ? current?.name ?? ''
+                                            : album.name,
+                                        color: c.textPrimary,
+                                      ),
+                                      const SizedBox(height: 20),
+                                      _Line(
+                                        queueOnly
+                                            ? [
+                                                if (current?.artist
+                                                    case final a?)
+                                                  (a, _artistOpener(current!)),
+                                              ]
+                                            : [
+                                                (
+                                                  album.isPlaylist
+                                                      ? 'Playlist'
+                                                      : 'Album',
+                                                  null,
+                                                ),
+                                                if (_tracks.isNotEmpty)
+                                                  (count, null),
+                                                if (total > Duration.zero)
+                                                  (shortLength(total), null),
+                                                if (!album.isPlaylist)
+                                                  if (songFormats(_tracks)
+                                                      case final f?)
+                                                    (f, null),
+                                              ],
+                                        separator: ' · ',
+                                        colour: c.textTertiary,
+                                      ),
+                                      const SizedBox(height: 32),
+                                      // Always there (not only once playing), so starting a song
+                                      // never shifts the list under you.
+                                      if (tabs.length > 1) ...[
+                                        Actions(
+                                          actions: {
+                                            DirectionalFocusIntent:
+                                                CallbackAction<
+                                                  DirectionalFocusIntent
+                                                >(
+                                                  onInvoke: (i) => _fromTabs(
+                                                    i.direction,
+                                                    tabs.keys.toList(),
+                                                    rows.length,
+                                                  ),
+                                                ),
+                                          },
+                                          child: HonuSegmented<_Tab>(
+                                            options: tabs,
+                                            selected: tab,
+                                            onChanged: _setTab,
+                                            tint: podTint,
+                                            focusNodes: [
+                                              for (final t in tabs.keys)
+                                                _tabNodes[t]!,
+                                            ],
+                                          ),
+                                        ),
+                                        // Lyrics fade in right under the tabs.
+                                        SizedBox(
+                                          height: tab == _Tab.lyrics ? 4 : 24,
+                                        ),
                                       ],
-                                      separator: '',
-                                      colour: c.textSecondary,
-                                    ),
-                                  )
-                                else
-                                  _Line(
-                                    queueOnly
-                                        ? [
-                                            ('Now playing', null),
-                                            if (music?.playingFrom
-                                                case final from?)
-                                              (
-                                                from.name,
-                                                () => _openAlbum(from),
-                                              ),
-                                          ]
-                                        : [
-                                            if (album.artist case final a?)
-                                              (a, _artistOpener(album)),
-                                            if (album.year != null)
-                                              ('${album.year}', null),
-                                          ],
-                                    separator: '   /   ',
-                                    colour: c.textSecondary,
+                                    ],
                                   ),
-                                const SizedBox(height: 20),
-                                FittedTitle(
-                                  queueOnly ? current?.name ?? '' : album.name,
-                                  color: c.textPrimary,
                                 ),
-                                const SizedBox(height: 20),
-                                _Line(
-                                  queueOnly
-                                      ? [
-                                          if (current?.artist case final a?)
-                                            (a, _artistOpener(current!)),
-                                        ]
-                                      : [
-                                          (
-                                            album.isPlaylist
-                                                ? 'Playlist'
-                                                : 'Album',
-                                            null,
-                                          ),
-                                          if (_tracks.isNotEmpty) (count, null),
-                                          if (total > Duration.zero)
-                                            (shortLength(total), null),
-                                          if (!album.isPlaylist)
-                                            if (songFormats(_tracks)
-                                                case final f?)
-                                              (f, null),
-                                        ],
-                                  separator: ' · ',
-                                  colour: c.textTertiary,
-                                ),
-                                const SizedBox(height: 32),
-                                // Always there (not only once playing), so starting a song
-                                // never shifts the list under you.
-                                if (tabs.length > 1) ...[
-                                  Actions(
-                                    actions: {
-                                      DirectionalFocusIntent:
-                                          CallbackAction<
-                                            DirectionalFocusIntent
-                                          >(
-                                            onInvoke: (i) => _fromTabs(
-                                              i.direction,
-                                              tabs.keys.toList(),
-                                              rows.length,
-                                            ),
-                                          ),
-                                    },
-                                    child: HonuSegmented<_Tab>(
-                                      options: tabs,
-                                      selected: tab,
-                                      onChanged: _setTab,
-                                      tint: podTint,
-                                      focusNodes: [
-                                        for (final t in tabs.keys)
-                                          _tabNodes[t]!,
-                                      ],
-                                    ),
-                                  ),
-                                  // Lyrics fade in right under the tabs.
-                                  SizedBox(height: tab == _Tab.lyrics ? 4 : 24),
-                                ],
                                 Expanded(
                                   child: tab == _Tab.lyrics
-                                      ? ListenableBuilder(
-                                          listenable: music!, // the clock too
-                                          builder: (context, _) => _LyricsView(
-                                            // Left: the tab before Lyrics.
-                                            onSide: (d) => _fromTabs(
-                                              d,
-                                              tabs.keys.toList(),
-                                              0,
+                                      ? Padding(
+                                          padding: _aside,
+                                          child: ListenableBuilder(
+                                            listenable: music!, // the clock too
+                                            builder: (context, _) => _LyricsView(
+                                              // Left: the tab before Lyrics.
+                                              onSide: (d) => _fromTabs(
+                                                d,
+                                                tabs.keys.toList(),
+                                                0,
+                                              ),
+                                              tabNode: _tabNodes[_Tab.lyrics]!,
+                                              focusNode: _lyricsNode,
+                                              lines: _lyrics,
+                                              position: music.value.position,
                                             ),
-                                            tabNode: _tabNodes[_Tab.lyrics]!,
-                                            focusNode: _lyricsNode,
-                                            lines: _lyrics,
-                                            position: music.value.position,
                                           ),
                                         )
                                       : inQueue && rows.isEmpty
-                                      ? HonuMessage(
-                                          icon: HonuIcons.song,
-                                          compact: true,
-                                          title: 'Nothing playing',
-                                          body: desktopLayout
-                                              ? 'Play a song, or right-click one to add it.'
-                                              : 'Play a song, or press X on one to add it.',
+                                      ? Padding(
+                                          padding: _aside,
+                                          child: HonuMessage(
+                                            icon: HonuIcons.song,
+                                            compact: true,
+                                            title: 'Nothing playing',
+                                            body: desktopLayout
+                                                ? 'Play a song, or right-click one to add it.'
+                                                : 'Play a song, or press X on one to add it.',
+                                          ),
                                         )
                                       : !inQueue && rows.isEmpty && _failed
-                                      ? HonuLoadFailed(onRetry: _load)
+                                      ? Padding(
+                                          padding: _aside,
+                                          child: HonuLoadFailed(onRetry: _load),
+                                        )
                                       : !inQueue &&
                                             rows.isEmpty &&
                                             _loaded &&
                                             _edits != null
-                                      ? Align(
-                                          alignment: Alignment.topLeft,
-                                          child: AddSongsPrompt(
-                                            accent: artAccent(context, _tint),
+                                      ? Padding(
+                                          padding: _aside,
+                                          child: Align(
+                                            alignment: Alignment.topLeft,
+                                            child: AddSongsPrompt(
+                                              accent: artAccent(context, _tint),
+                                            ),
                                           ),
                                         )
                                       // The rows' highlight reaches 16 past
-                                      // the margin (as an artist's top songs),
-                                      // so their numbers stay under the title.
-                                      : LayoutBuilder(
-                                          builder: (context, box) => OverflowBox(
-                                            alignment: Alignment.centerRight,
-                                            minWidth: box.maxWidth + 16,
-                                            maxWidth: box.maxWidth + 16,
-                                            child: SingleChildScrollView(
-                                              controller: _list,
-                                              // The scrollbar gets its own lane on the right.
-                                              padding: const EdgeInsets.only(
-                                                right: 12,
-                                              ),
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  for (final (i, track)
-                                                      in rows.indexed.take(
-                                                        drag
-                                                            ? skip
-                                                            : rows.length,
-                                                      )) ...[
-                                                    if (inQueue && i == 1)
-                                                      upNext,
-                                                    row(i, track),
-                                                  ],
-                                                  // Desktop: click and drag an
-                                                  // up-next song to move it.
-                                                  if (drag &&
-                                                      rows.length > skip) ...[
-                                                    if (inQueue) upNext,
-                                                    Listener(
-                                                      onPointerDown: (e) =>
-                                                          _dragAt.value =
-                                                              e.position,
-                                                      onPointerMove: (e) =>
-                                                          _dragAt.value =
-                                                              e.position,
-                                                      child: ReorderableListView.builder(
-                                                        // shortcut: no auto-scroll
-                                                        // past the visible rows (the
-                                                        // page scrolls, not this
-                                                        // list); scroll the wheel
-                                                        // while dragging. Make the
-                                                        // page a CustomScrollView if
-                                                        // long queues need it.
-                                                        shrinkWrap: true,
-                                                        physics:
-                                                            const NeverScrollableScrollPhysics(),
-                                                        buildDefaultDragHandles:
-                                                            false,
-                                                        itemCount:
-                                                            rows.length - skip,
-                                                        proxyDecorator:
-                                                            (
-                                                              child,
-                                                              _,
-                                                              _,
-                                                            ) => _UnderPointer(
-                                                              pointer: _dragAt,
-                                                              child: PlasticPill.soft(
-                                                                base: c
-                                                                    .surfaceFloat,
-                                                                radius: 0,
-                                                                child: child,
-                                                              ),
-                                                            ),
-                                                        onReorderItem:
-                                                            (
-                                                              from,
-                                                              to,
-                                                            ) => inQueue
-                                                            ? music.reorder(
-                                                                music.index +
-                                                                    1 +
-                                                                    from,
-                                                                music.index +
-                                                                    1 +
-                                                                    to,
-                                                              )
-                                                            : setState(
-                                                                () => _tracks =
-                                                                    _edits!.move(
-                                                                      _tracks,
-                                                                      from,
-                                                                      to,
-                                                                    ),
-                                                              ),
-                                                        itemBuilder: (_, i) =>
-                                                            ReorderableDragStartListener(
-                                                              key: ValueKey((
-                                                                rows[i + skip]
-                                                                    .id,
-                                                                i,
-                                                              )),
-                                                              index: i,
-                                                              child: row(
-                                                                i + skip,
-                                                                rows[i + skip],
-                                                              ),
-                                                            ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                  // The end of the queue: stop, and
-                                                  // back to where you came from.
-                                                  if (inQueue)
-                                                    Padding(
-                                                      padding:
-                                                          const EdgeInsets.fromLTRB(
-                                                            16,
-                                                            28,
-                                                            0,
-                                                            8,
+                                      // both margins (as an artist's top songs),
+                                      // so their numbers and times stay on
+                                      // them, level with the pod's ends.
+                                      : SingleChildScrollView(
+                                          controller: _list,
+                                          // The scrollbar gets its own lane on the right.
+                                          padding: const EdgeInsets.only(
+                                            right: 12,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              for (final (i, track)
+                                                  in rows.indexed.take(
+                                                    drag ? skip : rows.length,
+                                                  )) ...[
+                                                if (inQueue && i == 1) upNext,
+                                                row(i, track),
+                                              ],
+                                              // Desktop: click and drag an
+                                              // up-next song to move it.
+                                              if (drag &&
+                                                  rows.length > skip) ...[
+                                                if (inQueue) upNext,
+                                                Listener(
+                                                  onPointerDown: (e) =>
+                                                      _dragAt.value =
+                                                          e.position,
+                                                  onPointerMove: (e) =>
+                                                      _dragAt.value =
+                                                          e.position,
+                                                  child: ReorderableListView.builder(
+                                                    // shortcut: no auto-scroll
+                                                    // past the visible rows (the
+                                                    // page scrolls, not this
+                                                    // list); scroll the wheel
+                                                    // while dragging. Make the
+                                                    // page a CustomScrollView if
+                                                    // long queues need it.
+                                                    shrinkWrap: true,
+                                                    physics:
+                                                        const NeverScrollableScrollPhysics(),
+                                                    buildDefaultDragHandles:
+                                                        false,
+                                                    itemCount:
+                                                        rows.length - skip,
+                                                    proxyDecorator:
+                                                        (
+                                                          child,
+                                                          _,
+                                                          _,
+                                                        ) => _UnderPointer(
+                                                          pointer: _dragAt,
+                                                          child: PlasticPill.soft(
+                                                            base:
+                                                                c.surfaceFloat,
+                                                            radius: 0,
+                                                            child: child,
                                                           ),
-                                                      child: HonuButton(
-                                                        label: 'Stop and clear queue',
-                                                        icon: HonuIcons.stop,
-                                                        size: HonuButtonSize
-                                                            .small,
-                                                        // Back to the tab you were
-                                                        // browsing (Music): not to
-                                                        // an album page under Now
-                                                        // Playing, now with nothing
-                                                        // playing.
-                                                        onPressed: () {
-                                                          Navigator.of(context)
-                                                              .popUntil(
-                                                                (r) =>
-                                                                    r.isFirst,
-                                                              );
-                                                          music.stop();
-                                                        },
+                                                        ),
+                                                    onReorderItem: (from, to) =>
+                                                        inQueue
+                                                        ? music.reorder(
+                                                            music.index +
+                                                                1 +
+                                                                from,
+                                                            music.index +
+                                                                1 +
+                                                                to,
+                                                          )
+                                                        : setState(
+                                                            () => _tracks =
+                                                                _edits!.move(
+                                                                  _tracks,
+                                                                  from,
+                                                                  to,
+                                                                ),
+                                                          ),
+                                                    itemBuilder: (_, i) =>
+                                                        ReorderableDragStartListener(
+                                                          key: ValueKey((
+                                                            rows[i + skip].id,
+                                                            i,
+                                                          )),
+                                                          index: i,
+                                                          child: row(
+                                                            i + skip,
+                                                            rows[i + skip],
+                                                          ),
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                              // The end of the queue: stop, and
+                                              // back to where you came from.
+                                              if (inQueue)
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.fromLTRB(
+                                                        16,
+                                                        28,
+                                                        0,
+                                                        8,
                                                       ),
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
+                                                  child: HonuButton(
+                                                    label:
+                                                        'Stop and clear queue',
+                                                    icon: HonuIcons.stop,
+                                                    size: HonuButtonSize.small,
+                                                    // Back to the tab you were
+                                                    // browsing (Music): not to
+                                                    // an album page under Now
+                                                    // Playing, now with nothing
+                                                    // playing.
+                                                    onPressed: () {
+                                                      Navigator.of(context)
+                                                          .popUntil(
+                                                            (r) => r.isFirst,
+                                                          );
+                                                      music.stop();
+                                                    },
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         ),
                                 ),
