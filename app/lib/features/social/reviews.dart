@@ -18,6 +18,7 @@ import '../../ui/field.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
+import '../../ui/motion.dart';
 import '../../ui/nav.dart';
 import '../../ui/plastic.dart';
 import '../../ui/pod.dart';
@@ -404,11 +405,15 @@ class _Grow extends StatelessWidget {
     this.inside,
     this.lit = false,
     this.at,
+    this.onGrown,
   });
 
   /// Where it is, from pill (0) to card (1), when something else drives
   /// it; otherwise it animates to [open] itself.
   final double? at;
+
+  /// It has finished opening.
+  final VoidCallback? onGrown;
 
   final bool open;
   final double tab;
@@ -425,6 +430,7 @@ class _Grow extends StatelessWidget {
       tween: Tween(end: open ? 1.0 : 0.0),
       duration: HonuPod.growTime,
       curve: HonuPod.growCurve,
+      onEnd: open ? onGrown : null,
       builder: (context, t, _) => _at(t),
     ),
   };
@@ -516,6 +522,20 @@ class _FriendReviewState extends State<_FriendReview> {
     if (widget.open && !old.open) _node.requestFocus();
   }
 
+  /// Focusing it brought the pill into view; the card is wider, and Report
+  /// or block is at its far end.
+  void _showAll() {
+    if (!mounted) return;
+    Scrollable.maybeOf(context)?.position.ensureVisible(
+      context.findRenderObject()!,
+      alignment: 0.5,
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -572,6 +592,7 @@ class _FriendReviewState extends State<_FriendReview> {
               : (widget.onProfile ?? () {}),
           builder: (context, lit) => _Grow(
             open: widget.open,
+            onGrown: _showAll,
             tab: has ? _withButton : _bare,
             height: _openHeight(),
             tint: widget.tint,

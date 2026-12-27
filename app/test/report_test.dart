@@ -102,10 +102,18 @@ void main() {
 
   testWidgets('a review is reported with a reason', (t) async {
     await start(t);
+    // As narrow as a phone: opening it scrolls the whole card into view.
+    t.view.physicalSize = const Size(680, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
     var changed = 0;
     await t.pumpWidget(cards(() => changed++));
     await t.tap(find.text('Sam'));
     await settle(t);
+    expect(
+      t.getRect(find.bySemanticsLabel('Report or block')).right,
+      lessThan(680),
+    );
     expect(
       t.getSemantics(find.bySemanticsLabel('Report or block')),
       isSemantics(label: 'Report or block', isButton: true),
