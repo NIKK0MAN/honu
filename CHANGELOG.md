@@ -9,7 +9,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Honu Social refuses reviews with slurs or calls to self-harm, and whoever runs the server can delete any review.
 - Settings, under About: the privacy policy, and help and contact.
 - iPad: the phone app, laid out for the window it's in, held either way or beside other apps. Upright, big square art over the page; sideways, art on the left and the page beside it. Films and shows sideways are the desktop's two screens: art, description and pod, then one swipe to the rest; Now Playing sideways is the desktop's too, and the click wheel upright. Episodes show what they're about.
-- Mac: a narrow window shows the phone app's layout, down to phone size, and the desktop's again as it widens. Your page, search and what's playing stay as they are. Right-click, the mouse wheel and the keyboard work in it.
+- Mac: a narrow window shows the phone app's layout, down to phone size, and the desktop's again as it widens. Your page, search and what's playing stay as they are. Right-click, the mouse wheel and the keyboard work in it. What you typed to sign in stays, too.
 - App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
 
 ### Changed
@@ -24,6 +24,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPhone: past an hour, a film's time stays on one line, and the Dynamic Island no longer covers the end of the seek bar.
 - Subtitles made from TV captions show without the ">>" before a new speaker.
 - iPhone: a film whose server goes away waits and carries on when it's back, instead of ending there.
+- VoiceOver: a video's controls stay up, sign-in errors and "Not downloaded" are said, filled fields keep their names, and an open Options panel hides the page behind it. Settings rows wrap with large text.
+- Artist pages line up with their title, and a book's caption sits under the book you point at.
+- iPhone SE: a film's story no longer runs under its buttons.
+- Music pages scroll smoothly while a song plays, and downloading an album fetches its cover once.
 - Mac: Honu plays with only the video files it comes with. If Homebrew's FFmpeg was installed, it loaded that too.
 
 ## [0.7.0] - 2026-12-24
