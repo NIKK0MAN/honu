@@ -1527,16 +1527,19 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 14,
-                                              vertical: 12,
                                             ),
-                                            child: Opacity(
-                                              opacity: shown,
-                                              child: Transform.rotate(
-                                                angle: 0.785398,
-                                                child: HonuIcon(
-                                                  HonuIcons.plus,
-                                                  size: 20,
-                                                  color: c.textSecondary,
+                                            // As tall as the bar, for a finger.
+                                            child: Center(
+                                              widthFactor: 1,
+                                              child: Opacity(
+                                                opacity: shown,
+                                                child: Transform.rotate(
+                                                  angle: 0.785398,
+                                                  child: HonuIcon(
+                                                    HonuIcons.plus,
+                                                    size: 20,
+                                                    color: c.textSecondary,
+                                                  ),
                                                 ),
                                               ),
                                             ),
