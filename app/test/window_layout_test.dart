@@ -30,7 +30,9 @@ import 'package:honu/phone/phone_mini_player.dart' show phoneMiniMusic;
 import 'package:honu/phone/phone_search.dart';
 import 'package:honu/phone/phone_shell.dart';
 import 'package:honu/phone/phone_ui.dart';
+import 'package:honu/phone/phone_whos_watching.dart';
 import 'package:honu/ui/layout.dart';
+import 'package:honu/ui/blurhash.dart';
 import 'package:honu/ui/pod.dart';
 import 'package:honu/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -89,6 +91,8 @@ Map<String, Object?> _item(String id) => {
     _ => 'Movie',
   },
   'Name': id[0] == 'm' ? 'Film ${id.substring(1)}' : 'Number $id',
+  if (id[0] == 'm' || id[0] == 't')
+    'BackdropImageTags': ['b$id'], // Home's hero
   'AlbumArtist': 'Somebody',
   'AlbumId': 'a1',
   'Overview': 'A story long enough to need more than one line. ' * 6,
@@ -103,6 +107,11 @@ Map<String, Object?> _item(String id) => {
   ],
 };
 
+/// Every picture: one pixel.
+final _dot = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+);
+
 /// What the server was asked, in order.
 final _asked = <String>[];
 
@@ -112,6 +121,11 @@ Future<HttpServer> _serve() async {
     final p = req.uri.path;
     if (!RegExp('^/(Sessions|HonuSocial|System|socket)|/Images/').hasMatch(p)) {
       _asked.add('${req.method} ${req.uri}');
+    }
+    if (p.contains('/Images/')) {
+      req.response.add(_dot);
+      await req.response.close();
+      return;
     }
     // No Honu Social there.
     if (p.startsWith('/HonuSocial')) {
@@ -616,19 +630,37 @@ void main() {
     await open(t);
     await resize(t, narrow);
     final opened = nav(t);
+    var reached = false;
     expect(find.byType(PhoneDetails), findsNothing);
-    // Tab from the top until a film's tile has focus, then Return.
-    for (var i = 0; i < 12; i++) {
+    // From the hero's slide.
+    Focus.of(
+      t.element(
+        find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (w) => w is PhoneTap && w.label.contains('suggested, 1 of'),
+              ),
+              matching: find.byType(HonuImage),
+            )
+            .first,
+      ),
+    ).requestFocus();
+    await t.pump();
+    // Tab past the hero until a film's tile has focus, then
+    // Return.
+    for (var i = 0; i < 20; i++) {
       await t.sendKeyEvent(LogicalKeyboardKey.tab);
       await t.pump(const Duration(milliseconds: 200));
       final at = FocusManager.instance.primaryFocus?.context;
-      if (at?.findAncestorWidgetOfExactType<PhoneTap>()?.label.startsWith(
-            'Film',
-          ) ??
-          false) {
+      final label = at?.findAncestorWidgetOfExactType<PhoneTap>()?.label ?? '';
+      // Never one of the slides off the screen: they go round for ever.
+      expect(label, isNot(contains('suggested')));
+      if (label.startsWith('Film')) {
+        reached = true;
         break;
       }
     }
+    expect(reached, isTrue);
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(t);
     expect(find.byType(PhoneDetails), findsOneWidget);
@@ -652,5 +684,34 @@ void main() {
       t.getSemantics(find.byType(EditableText)),
       isSemantics(isTextField: true, label: 'Username', value: 'ada'),
     );
+  });
+
+  testWidgets("a sign-in left unfinished isn't in the next person's", (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = narrow;
+    addTearDown(t.view.reset);
+    addTearDown(() => signInTyped = (server: '', user: ''));
+    final store = ProfileStore(dir, SecureTokenVault(dir));
+    await t.pumpWidget(
+      HonuServices(
+        store: store,
+        settings: HonuSettings(dir),
+        homeBuilder: (_) => const SizedBox(),
+        child: MaterialApp(
+          theme: honuTheme(),
+          home: const PhoneWhosWatchingPage(),
+        ),
+      ),
+    );
+    signInTyped = (server: 'other.example', user: 'ada');
+    await t.tap(find.text('Add profile'));
+    await settle(t);
+    expect(find.byType(PhoneField), findsWidgets);
+    expect(find.text('ada'), findsNothing);
+    expect(find.text('other.example'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 1));
   });
 }

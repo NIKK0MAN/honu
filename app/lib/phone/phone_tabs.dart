@@ -79,37 +79,40 @@ class PhoneTabsPill extends StatelessWidget {
       selected: id == chosen,
       onTap: () => onChoose(id),
       // The pill's whole height takes the tap, the face inset in it.
-      child: PhonePress(
-        onTap: () => onChoose(id),
-        builder: (context, down) => Container(
-          height: phoneControl,
-          padding: const EdgeInsets.symmetric(vertical: _tabInset),
-          child: () {
-            final label = Container(
-              alignment: Alignment.center,
-              padding: EdgeInsets.symmetric(horizontal: room),
-              child: Text(
-                maxLines: 1,
-                softWrap: false,
-                name,
-                style:
-                    (id == chosen
-                            ? HonuPhoneText.bodyMedium
-                            : HonuPhoneText.body)
-                        .copyWith(
-                          fontSize: 13,
-                          color: down
-                              ? c.focusOn
-                              : id == chosen
-                              ? c.textPrimary
-                              : quiet ?? c.textOnPlastic,
-                        ),
-              ),
-            );
-            return down || id == chosen
-                ? PhoneFace(lit: down, chosen: !down, child: label)
-                : label;
-          }(),
+      // (One stop for the Tab key, not two.)
+      child: ExcludeFocus(
+        child: PhonePress(
+          onTap: () => onChoose(id),
+          builder: (context, down) => Container(
+            height: phoneControl,
+            padding: const EdgeInsets.symmetric(vertical: _tabInset),
+            child: () {
+              final label = Container(
+                alignment: Alignment.center,
+                padding: EdgeInsets.symmetric(horizontal: room),
+                child: Text(
+                  maxLines: 1,
+                  softWrap: false,
+                  name,
+                  style:
+                      (id == chosen
+                              ? HonuPhoneText.bodyMedium
+                              : HonuPhoneText.body)
+                          .copyWith(
+                            fontSize: 13,
+                            color: down
+                                ? c.focusOn
+                                : id == chosen
+                                ? c.textPrimary
+                                : quiet ?? c.textOnPlastic,
+                          ),
+                ),
+              );
+              return down || id == chosen
+                  ? PhoneFace(lit: down, chosen: !down, child: label)
+                  : label;
+            }(),
+          ),
         ),
       ),
     );

@@ -729,7 +729,8 @@ class _CaptionPlace extends SingleChildLayoutDelegate {
   final double? middle;
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints box) => box.loosen();
+  BoxConstraints getConstraintsForChild(BoxConstraints box) =>
+      box.loosen().deflate(const EdgeInsets.symmetric(horizontal: 96));
 
   @override
   Offset getPositionForChild(Size size, Size child) => Offset(

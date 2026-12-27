@@ -116,6 +116,7 @@ class _WelcomePageState extends State<WelcomePage> {
   }
 
   Future<void> _connect(String address) async {
+    signInTyped = (server: '', user: ''); // for this server from here
     final services = HonuServices.of(context);
     final ({Jellyfin jf, ServerInfo info}) found;
     try {

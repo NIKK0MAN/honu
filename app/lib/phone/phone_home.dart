@@ -489,25 +489,29 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
                 width: _heroWidth,
                 blurHash: slide.blurHash(_heroArt(slide)),
               );
-              return OfflineDim(
-                jellyfin: _jf,
-                item: slide,
-                child: PhoneTap(
-                  label: '${slide.title}, suggested, ${i % n + 1} of $n',
-                  onTap: () => openPhoneItem(context, _jf, slide),
-                  onHold: () => showPhoneHoldMenu(context, _jf, slide),
-                  child: _posterHero
-                      ? Align(
-                          alignment: Alignment.topCenter,
-                          child: AspectRatio(
-                            aspectRatio: _posterRatio(slide),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [art, fade],
+              // Only the slide that shows: Tab would go round them for ever.
+              return ExcludeFocus(
+                excluding: i % n != _heroIndex % n,
+                child: OfflineDim(
+                  jellyfin: _jf,
+                  item: slide,
+                  child: PhoneTap(
+                    label: '${slide.title}, suggested, ${i % n + 1} of $n',
+                    onTap: () => openPhoneItem(context, _jf, slide),
+                    onHold: () => showPhoneHoldMenu(context, _jf, slide),
+                    child: _posterHero
+                        ? Align(
+                            alignment: Alignment.topCenter,
+                            child: AspectRatio(
+                              aspectRatio: _posterRatio(slide),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [art, fade],
+                              ),
                             ),
-                          ),
-                        )
-                      : art,
+                          )
+                        : art,
+                  ),
                 ),
               );
             },

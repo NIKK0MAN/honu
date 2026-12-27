@@ -90,11 +90,14 @@ class _PhoneWhosWatchingPageState extends State<PhoneWhosWatchingPage> {
     BuildContext context, {
     String? address,
     String username = '',
-  }) => Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (_) => PhoneSignInPage(address: address, username: username),
-    ),
-  );
+  }) {
+    signInTyped = (server: '', user: ''); // someone else's, left unfinished
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PhoneSignInPage(address: address, username: username),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

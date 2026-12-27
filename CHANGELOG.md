@@ -24,7 +24,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPhone: past an hour, a film's time stays on one line, and the Dynamic Island no longer covers the end of the seek bar.
 - Subtitles made from TV captions show without the ">>" before a new speaker.
 - iPhone: a film whose server goes away waits and carries on when it's back, instead of ending there.
-- VoiceOver: a video's controls stay up, sign-in errors and "Not downloaded" are said, filled fields keep their names, and an open Options panel hides the page behind it. Settings rows wrap with large text.
+- VoiceOver: a video's controls stay up on iPhone and iPad (a Mac has a "Show controls" button), sign-in errors and "Not downloaded" are said, filled fields keep their names, and an open Options panel hides the page behind it. Settings rows wrap with large text.
 - Artist pages line up with their title, and a book's caption sits under the book you point at.
 - iPhone SE: a film's story no longer runs under its buttons.
 - Music pages scroll smoothly while a song plays, and downloading an album fetches its cover once.

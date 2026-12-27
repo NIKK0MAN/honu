@@ -310,6 +310,12 @@ class MusicPlayer extends ChangeNotifier {
   /// Where a song broke off (the connection went) and is opened again.
   Duration? _cutAt;
 
+  /// Waiting to try the song that didn't open again.
+  Timer? _retry;
+
+  /// Where the song now opening starts, for the next try.
+  Duration? _openAt;
+
   /// Opens song [i] and plays it ([paused]: ready, but not started), from
   /// [at], trying [tries] times more while the server doesn't answer.
   Future<void> _load(
@@ -324,6 +330,8 @@ class MusicPlayer extends ChangeNotifier {
     _held = false;
     final old = _player;
     old?.removeListener(_changed);
+    _retry?.cancel();
+    _openAt = at;
     _index = i;
     _opening = true;
     _starting = !paused;
@@ -351,11 +359,15 @@ class MusicPlayer extends ChangeNotifier {
       if (_starting) await player.play();
     } on Object catch (e) {
       log('[music] ${track.name}: $e');
-      if (_player == player) _opening = _starting = false;
+      if (_player != player) return;
+      // Paused while it opened: no more tries.
+      final wanted = _starting;
+      _opening = _starting = false;
       notifyListeners();
-      if (tries > 0) {
-        Timer(const Duration(seconds: 5), () {
-          if (_player == player) _load(i, at: at, tries: tries - 1);
+      if (tries > 0 && wanted) {
+        _retry = Timer(const Duration(seconds: 5), () {
+          // The queue may have moved round it meanwhile.
+          if (_player == player) _load(_index, at: at, tries: tries - 1);
         });
       }
       return;
@@ -461,6 +473,7 @@ class MusicPlayer extends ChangeNotifier {
   /// Pauses (a film or episode is starting).
   void pause() {
     _starting = false;
+    _retry?.cancel(); // or it would start by itself, over the film
     _player?.pause();
   }
 
@@ -469,14 +482,17 @@ class MusicPlayer extends ChangeNotifier {
       _starting = !_starting;
       notifyListeners();
     } else if (_player?.value.isInitialized == false) {
-      _load(_index); // it didn't open: try again
+      // It didn't open: try again, from the same place.
+      _load(_index, at: _openAt, tries: _retry?.isActive ?? false ? 12 : 0);
     } else {
       playing ? _player?.pause() : _player?.play();
     }
   }
 
   /// Carries on (remote control).
-  void resume() => _player?.play();
+  void resume() => !_starting && _player?.value.isInitialized == false
+      ? toggle()
+      : _player?.play();
 
   /// Jumps within the song (remote control).
   void seekTo(Duration at) {

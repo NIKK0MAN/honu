@@ -156,9 +156,9 @@ class Jellyfin {
   }
 
   /// Sent all the time; what a page shows doesn't come from it, or the page
-  /// asks again by itself (the player closing).
+  /// asks again by itself. Not Stopped: Continue watching has moved on.
   static final _chatter = RegExp(
-    '/Sessions|/SyncPlay/|/HonuSocial/(Queue|Jam|Party|Status|Bye)',
+    '/Sessions(?!/Playing/Stopped)|/SyncPlay/|/HonuSocial/(Queue|Jam|Party|Status|Bye)',
   );
 
   /// JSON reply: a map, or a list for a few endpoints (Latest).

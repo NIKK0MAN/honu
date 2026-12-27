@@ -55,6 +55,7 @@ Future<void> signInAgain(BuildContext context, Profile profile) async {
   try {
     final info = await fresh.publicInfo();
     if (!context.mounted) return;
+    signInTyped = (server: '', user: ''); // someone else's, left unfinished
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => phoneLayout

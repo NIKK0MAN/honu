@@ -70,7 +70,8 @@ bool get phoneAway =>
       _ => false,
     };
 
-/// VoiceOver is on: what fades away by itself stays, as it would go from
+/// VoiceOver or Switch Control is on (only iOS says so; the Mac has the
+/// "Show controls" button): what fades away by itself stays, as it would go from
 /// under the listener.
 bool get screenReaderOn => WidgetsBinding
     .instance
