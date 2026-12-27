@@ -4,9 +4,7 @@
 // page. About (Figma "Settings · About"): version, updates, what's new.
 import 'dart:io';
 
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/desktop_bridge.dart';
 import '../../core/downloads.dart' show byteSize, downloads;
@@ -136,11 +134,8 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  static const _statuses = {
-    HonuStatus.online: 'Online',
-    HonuStatus.away: 'Away',
-    HonuStatus.doNotDisturb: 'Do not disturb',
-    HonuStatus.invisible: 'Invisible',
+  static final _statuses = {
+    for (final s in HonuStatus.values) s: statusName(s),
   };
 
   /// Ends this profile's sign-in on this device (and on the server). With
@@ -226,28 +221,6 @@ class _SettingsPageState extends State<SettingsPage> {
         body: 'The server didn’t answer. Try again in a moment.',
       );
     }
-  }
-
-  /// A page of Honu's own, in the browser.
-  Future<void> _web(String page) async {
-    final url = 'https://github.com/NIKK0MAN/honu/$page';
-    try {
-      if (await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.externalApplication,
-      )) {
-        return;
-      }
-    } on PlatformException {
-      // No browser: say where it is instead.
-    }
-    if (!mounted) return;
-    await showNote(
-      context,
-      eyebrow: 'About',
-      title: 'Couldn’t open the browser',
-      body: 'The page is at $url',
-    );
   }
 
   String _language(String key) {
@@ -883,12 +856,12 @@ class _SettingsPageState extends State<SettingsPage> {
           _row(
             'Privacy policy',
             opens: true,
-            onSelect: () => _web('blob/main/docs/privacy.md'),
+            onSelect: () => openHonuPage(context, privacyPage),
           ),
           _row(
             'Help and contact',
             opens: true,
-            onSelect: () => _web('blob/main/docs/help.md'),
+            onSelect: () => openHonuPage(context, helpPage),
           ),
         ],
         _row(
@@ -946,7 +919,7 @@ class _SectionRow extends StatelessWidget {
       skipTraversal: true,
       onFocusChange: (v) => v ? onFocus() : null,
       child: RowBleed(
-        by: 24,
+        onPage: true,
         child: HonuFocusable(
           autofocus: autofocus,
           onSelect: onFocus,

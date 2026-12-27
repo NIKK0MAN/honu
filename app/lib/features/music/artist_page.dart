@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
+import '../playback/play.dart' show toggleFavourite;
 import '../../ui/nav.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/back_to_top.dart';
@@ -433,17 +434,9 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                                   ? 'Remove from favourites'
                                   : 'Add to favourites',
                               selected: artist.isFavorite,
-                              onPressed: () async {
-                                try {
-                                  await _jf.setFavorite(
-                                    artist.id,
-                                    !artist.isFavorite,
-                                  );
-                                } on Object {
-                                  return;
-                                }
-                                _load();
-                              },
+                              onPressed: () => toggleFavourite(_jf, artist, () {
+                                if (mounted) setState(() {});
+                              }),
                             ),
                             Expanded(
                               child: Center(

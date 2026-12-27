@@ -1,6 +1,8 @@
 // Menus and sheets: the chosen one's mark never moves its name, and names
 // line up with the heading above them.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/ui/controls.dart';
+import 'package:honu/ui/focusable.dart';
 import 'package:honu/ui/pod_menu.dart';
 import 'package:honu/ui/sheet.dart';
 import 'package:honu/ui/sort_sheet.dart';
@@ -49,6 +51,32 @@ void main() {
       expect(find.byType(SheetRadio), findsNWidgets(2));
     });
   }
+
+  testWidgets('a lit row and a full-width button share an edge', (t) async {
+    await show(
+      t,
+      SheetSurface.glass,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HonuSheetRow(label: 'Low', onSelect: () {}, autofocus: true),
+          RowBleed(
+            child: HonuButton(label: 'Start', onPressed: () {}),
+          ),
+        ],
+      ),
+    );
+    Rect fill(Type of) => t.getRect(
+      find.descendant(
+        of: find.byType(of),
+        matching: find.byType(HonuFocusable),
+      ),
+    );
+    final row = fill(HonuSheetRow), button = fill(HonuButton);
+    expect(row.width, greaterThan(100));
+    expect(button.left, row.left);
+    expect(button.right, row.right);
+  });
 
   testWidgets('a row that is no choice has no mark', (t) async {
     await show(t, SheetSurface.panel, row('Details'));

@@ -13,6 +13,7 @@ import 'package:honu/core/playback/music.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
 import 'package:honu/features/details/details_page.dart';
+import 'package:honu/features/details/details_settings.dart';
 import 'package:honu/features/downloads/download_parts.dart';
 import 'package:honu/features/downloads/downloads_page.dart';
 import 'package:honu/features/home/home_page.dart';
@@ -865,5 +866,46 @@ void main() {
     expect(find.text('other.example'), findsNothing);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('what\'s chosen on a page is kept as the window changes', (
+    t,
+  ) async {
+    await open(t);
+    openItem(nav(t).overlay!.context, jf, MediaItem(_item('t1')));
+    await settle(t);
+    DetailsSettings page() =>
+        t.state(find.byType(phoneLayout ? PhoneDetails : DetailsPage))
+            as DetailsSettings;
+    page()
+      ..picks = {'m1': MediaItem(_item('m1'))}
+      ..audioTrack = 2;
+    await resize(t, narrow);
+    expect(page().picks!.keys, ['m1']);
+    expect(page().audioTrack, 2);
+    await resize(t, wide);
+    expect(page().picks!.keys, ['m1']);
+    // Opened again later, it starts afresh.
+    nav(t).popUntil((r) => r.isFirst);
+    await settle(t);
+    openItem(nav(t).overlay!.context, jf, MediaItem(_item('t1')));
+    await settle(t);
+    expect(page().picks, isNull);
+    await close(t);
+  });
+
+  testWidgets('the layout waits while someone signs in', (t) async {
+    await open(t);
+    final page = Object();
+    layoutHeldBy.value = page;
+    await resize(t, narrow);
+    expect(phoneLayout, isFalse);
+    releaseLayout(Object()); // not its to let go
+    await settle(t);
+    expect(phoneLayout, isFalse);
+    releaseLayout(page);
+    await settle(t);
+    expect(phoneLayout, isTrue);
+    await close(t);
   });
 }

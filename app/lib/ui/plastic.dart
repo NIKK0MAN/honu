@@ -448,8 +448,6 @@ class PlasticSlab extends StatelessWidget {
     super.key,
     required this.base,
     required this.child,
-    this.bleed = 24,
-    this.radius = 40,
     this.tab,
     this.tabShape,
     this.tabOverlap = 6,
@@ -457,8 +455,7 @@ class PlasticSlab extends StatelessWidget {
 
   final Color base;
   final Widget child;
-  final double bleed;
-  final double radius;
+  static const _bleed = 24.0;
 
   /// A pill this size grown out of the middle of the top edge (the
   /// keyboard's typing pill). It's the top of [child]; the slab itself
@@ -474,12 +471,12 @@ class PlasticSlab extends StatelessWidget {
     clipBehavior: Clip.none,
     children: [
       Positioned(
-        left: -bleed,
-        top: tab == null ? -bleed : 0,
-        right: -bleed,
-        bottom: -bleed,
+        left: -_bleed,
+        top: tab == null ? -_bleed : 0,
+        right: -_bleed,
+        bottom: -_bleed,
         child: PlasticShape(
-          outline: _SlabShape(radius, bleed, tab, tabShape, tabOverlap),
+          outline: _SlabShape(40, _bleed, tab, tabShape, tabOverlap),
           base: base,
         ),
       ),

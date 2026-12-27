@@ -19,6 +19,7 @@ import '../../core/playback/devices.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/music.dart';
 import '../../core/playback/remote_music.dart';
+import '../playback/play.dart' show toggleFavourite;
 import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
 import '../../ui/fitted_title.dart';
@@ -1220,17 +1221,10 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                                 ? 'Remove from favourites'
                                                 : 'Add to favourites',
                                             selected: album.isFavorite,
-                                            onPressed: () async {
-                                              try {
-                                                await _jf.setFavorite(
-                                                  album.id,
-                                                  !album.isFavorite,
-                                                );
-                                              } on JellyfinException {
-                                                return; // unchanged
-                                              }
-                                              _load();
-                                            },
+                                            onPressed: () =>
+                                                toggleFavourite(_jf, album, () {
+                                                  if (mounted) setState(() {});
+                                                }),
                                           ),
                                           Expanded(
                                             child: Center(

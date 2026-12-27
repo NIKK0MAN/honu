@@ -113,9 +113,10 @@ class Downloads extends ChangeNotifier {
   /// This profile leaves the device: its downloads go with it.
   void forget() {
     _load();
-    for (final d in _all.values.toList()) {
-      if (d.of.containsKey(user)) remove(d.item.id);
-    }
+    removeAll([
+      for (final d in _all.values)
+        if (d.of.containsKey(user)) d.item.id,
+    ]);
   }
 
   bool _loaded = false;
@@ -233,7 +234,7 @@ class Downloads extends ChangeNotifier {
   static const _twice = 'Honu is open twice';
 
   void _save() {
-    if (!alone) return;
+    if (!alone || _several) return;
     try {
       writeWhole(
         _index,
@@ -618,6 +619,25 @@ class Downloads extends ChangeNotifier {
         _save();
     }
     notifyListeners();
+  }
+
+  /// Deletes each of [ids], saving the list and telling the pages once.
+  void removeAll(List<String> ids) {
+    _several = true;
+    try {
+      ids.forEach(remove);
+    } finally {
+      _several = false;
+    }
+    _save();
+    notifyListeners();
+  }
+
+  bool _several = false;
+
+  @override
+  void notifyListeners() {
+    if (!_several) super.notifyListeners();
   }
 
   /// Deletes a download, or stops one on its way.

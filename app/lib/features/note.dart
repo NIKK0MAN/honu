@@ -1,6 +1,8 @@
 // A short message, or a question before something can't be undone, in the
 // sheet each layout uses.
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../phone/phone_sort_sheet.dart';
 import '../ui/icons.dart';
@@ -94,6 +96,7 @@ Future<bool> askFirst(
                 HonuSheetRow(
                   label: yes,
                   icon: HonuIcons.del,
+                  danger: true,
                   onSelect: () => Navigator.of(sheet).pop(true),
                 ),
                 // A remote's first stop is the safe one.
@@ -108,4 +111,25 @@ Future<bool> askFirst(
           ),
         );
   return sure == true;
+}
+
+const privacyPage = 'privacy.md', helpPage = 'help.md';
+
+/// A page of Honu's own ([privacyPage], [helpPage]), in the browser.
+Future<void> openHonuPage(BuildContext context, String page) async {
+  final url = 'https://github.com/NIKK0MAN/honu/blob/main/docs/$page';
+  try {
+    if (await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) {
+      return;
+    }
+  } on PlatformException {
+    // No browser: say where it is instead.
+  }
+  if (!context.mounted) return;
+  await showNote(
+    context,
+    eyebrow: 'About',
+    title: 'Couldn’t open the browser',
+    body: 'The page is at $url',
+  );
 }

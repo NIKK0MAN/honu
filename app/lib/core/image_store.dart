@@ -95,6 +95,19 @@ class ImageStore {
     return null;
   }
 
+  /// As [_any], without holding up the page: a cache is thousands of files.
+  static Future<File?> _other(Directory d, String url) async {
+    final g = '${_group(Uri.parse(url))}-';
+    try {
+      await for (final f in d.list()) {
+        if (f is File && f.uri.pathSegments.last.startsWith(g)) return f;
+      }
+    } on FileSystemException {
+      // No folder yet.
+    }
+    return null;
+  }
+
   /// The sizes of each picture seen since Honu opened: a bigger one does for
   /// a smaller (the window got narrow: the same pictures, smaller).
   final _sizes = <String, Map<int, String>>{};
@@ -130,14 +143,16 @@ class ImageStore {
       unawaited(_touch(f));
       return f.readAsBytes();
     }
-    if (_any(keptDir, url) case final kept?) return kept.readAsBytes();
+    if (await _other(keptDir, url) case final kept?) return kept.readAsBytes();
     try {
       final data = await _fetch(url, headers);
       if (width != null) (_sizes[pictureOf(url)] ??= {})[width] = url;
       unawaited(_put(hit, data));
       return data;
+    } on NoSuchPicture {
+      rethrow; // the server says so: no size of it to look for
     } on Object {
-      if (_any(cacheDir, url) case final other?) return other.readAsBytes();
+      if (await _other(cacheDir, url) case final f?) return f.readAsBytes();
       rethrow;
     }
   }

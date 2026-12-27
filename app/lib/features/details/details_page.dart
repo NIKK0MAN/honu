@@ -270,21 +270,18 @@ class _DetailsPageState extends State<DetailsPage>
   /// (one may have the focus) but don't play.
   String? _episodesOf;
 
-  /// Episodes chosen to download, as on the phone; null: not choosing.
-  Picks? _picks;
-
   /// Starts choosing: down to the episodes.
   Future<void> _pick() async {
     if (_seasons.isEmpty) await _load();
     if (!mounted) return;
     if (_seasons.isEmpty) return couldNotDownload(context);
-    setState(() => _picks = {});
+    setState(() => picks ??= {});
     _toEpisodes();
   }
 
   /// Done choosing, or not after all.
   void _picked() {
-    setState(() => _picks = null);
+    setState(() => picks = null);
     _toEpisodes();
   }
 
@@ -574,7 +571,7 @@ class _DetailsPageState extends State<DetailsPage>
         top: _playNode,
         // B with the pod's menu open goes back a level, then closes it.
         first: () {
-          if (menuLevel == null && _picks != null) {
+          if (menuLevel == null && picks != null) {
             _picked();
             return true;
           }
@@ -768,9 +765,9 @@ class _DetailsPageState extends State<DetailsPage>
                                           nextNode: _nextTile,
                                           firstNode: _firstTile,
                                           onChanged: _load,
-                                          picks: _picks,
+                                          picks: picks,
                                           onPicks: (change) =>
-                                              setState(() => change(_picks!)),
+                                              setState(() => change(picks!)),
                                           onCancel: _picked,
                                         ),
                                       ),
@@ -905,30 +902,28 @@ class _DetailsPageState extends State<DetailsPage>
                       ),
                     ),
                   ),
-                  // On the left: the music's pod is on the right.
-                  if (_picks case final picks?)
+                  // In the middle, as on the phone.
+                  if (picks case final picked?) ...[
+                    const PickFade(height: 280),
                     Positioned(
-                      left: 96,
+                      left: 0,
+                      right: 0,
                       bottom: 50,
-                      // Off, it's see-through: the page's colour behind it.
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: c.ground,
-                          shape: const StadiumBorder(),
-                        ),
+                      child: Center(
                         child: HonuButton(
                           lit: true,
-                          label: picks.label,
+                          label: picked.label,
                           icon: HonuIcons.download,
-                          onPressed: picks.isEmpty
+                          onPressed: picked.isEmpty
                               ? null
                               : () {
-                                  picks.download(_jf);
+                                  picked.download(_jf);
                                   _picked();
                                 },
                         ),
                       ),
                     ),
+                  ],
                   PagePanel(
                     onDismiss: () => openMenu(null),
                     child: menuLevel == null

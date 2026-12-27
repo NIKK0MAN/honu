@@ -197,13 +197,8 @@ class _PhoneFriendState extends State<PhoneFriend> {
           final name = me ? (_jf.userName ?? '') : friend?.name ?? '';
           final status = me ? widget.social.mine : friend?.status;
           final line = [
-            switch (status) {
-              HonuStatus.online => 'Online',
-              HonuStatus.away => 'Away',
-              HonuStatus.doNotDisturb => 'Do not disturb',
-              HonuStatus.invisible when me => 'Invisible',
-              _ => 'Offline',
-            },
+            // Invisible is only ever your own to see.
+            statusName(status == HonuStatus.invisible && !me ? null : status),
             if (friend?.watching case final w?) '${friend!.doing} $w',
           ].join(' · ');
           UserFace face() => UserFace(

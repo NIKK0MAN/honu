@@ -173,6 +173,7 @@ class _PhoneShellState extends State<PhoneShell>
     // Notices the network going (or coming back) without a tap: a quiet
     // check when nothing's asked the server for 15 s, every 5 s offline.
     _checkIn = Timer.periodic(const Duration(seconds: 5), (_) => _check());
+    _wasWatching = parties.watching;
     parties.addListener(_partyChanged);
     setSettingsMenu(
       this,
@@ -186,7 +187,9 @@ class _PhoneShellState extends State<PhoneShell>
     _tab = max(0, tabs.indexOf(_place.section));
     if (_place.search.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) openPhoneSearch(context, widget.jellyfin, place: _place);
+        // Not over a film or page open on top of Home.
+        if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+        openPhoneSearch(context, widget.jellyfin, place: _place);
       });
     }
   }
@@ -244,10 +247,10 @@ class _PhoneShellState extends State<PhoneShell>
 
   bool _checking = false;
 
-  Future<void> _check({bool now = false}) async {
-    if (phoneAway && !now) return; // unlocking asks again
+  Future<void> _check() async {
+    if (phoneAway) return; // unlocking asks again
     final quiet = DateTime.now().difference(widget.jellyfin.lastAnswer);
-    if (!now && !_offline && quiet < const Duration(seconds: 15)) return;
+    if (!_offline && quiet < const Duration(seconds: 15)) return;
     if (_checking) return; // the last check still trying addresses
     _checking = true;
     try {
@@ -637,7 +640,10 @@ class _PhoneShellState extends State<PhoneShell>
             bottom: lerpDouble(floor + h + 8, floor + (h - pod) / 2, t)!,
             // Which music shows changes as it plays, pauses or moves.
             child: ListenableBuilder(
-              listenable: Listenable.merge([music, devices, parties]),
+              listenable: Listenable.merge([
+                music.changes, // not its clock
+                devices, parties,
+              ]),
               builder: (_, _) {
                 // In a watch party with the player closed: the party
                 // holds this place (Figma M20b), Rejoin on it.

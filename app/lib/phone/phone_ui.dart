@@ -447,12 +447,10 @@ class PhoneButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.lit = false,
-    this.width = double.infinity,
   });
   final String label;
   final VoidCallback? onPressed;
   final bool lit;
-  final double width;
 
   @override
   Widget build(BuildContext context) {
@@ -472,10 +470,7 @@ class PhoneButton extends StatelessWidget {
                 style: (lit ? HonuPhoneText.button : HonuPhoneText.body)
                     .copyWith(color: cream ? c.focusOn : c.textPrimary),
               );
-              final size = Size(
-                width.isFinite ? width : box.maxWidth,
-                phoneControl,
-              );
+              final size = Size(box.maxWidth, phoneControl);
               return cream
                   ? Stack(
                       alignment: Alignment.center,
@@ -793,7 +788,6 @@ class PhoneIconButton extends StatelessWidget {
     required this.semanticLabel,
     required this.onPressed,
     this.size = phoneControl,
-    this.tint,
   });
   final HonuIcons icon;
   final String semanticLabel;
@@ -801,7 +795,6 @@ class PhoneIconButton extends StatelessWidget {
   final double size;
 
   /// The art's colour, as the page's pod takes it; Glass A if null.
-  final Color? tint;
 
   @override
   Widget build(BuildContext context) => HonuFocusable(
@@ -829,11 +822,7 @@ class PhoneIconButton extends StatelessWidget {
         color: const Color(0x00000000),
         child: context.getInheritedWidgetOfExactType<_InGroup>() != null
             ? SizedBox.square(dimension: size, child: glyph)
-            : PhonePlastic(
-                size: Size.square(size),
-                base: tint == null ? null : plasticBase(context, tint),
-                child: glyph,
-              ),
+            : PhonePlastic(size: Size.square(size), child: glyph),
       );
     },
   );
@@ -891,7 +880,6 @@ class PhoneField extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.autofocus = false,
-    this.leading,
     this.trailing,
   });
 
@@ -906,7 +894,6 @@ class PhoneField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
   final bool autofocus;
-  final Widget? leading;
   final Widget? trailing;
 
   @override
@@ -931,7 +918,6 @@ class PhoneField extends StatelessWidget {
                 child: Row(
                   spacing: 10,
                   children: [
-                    ?leading,
                     Expanded(
                       // Its name once the hint is gone, too.
                       child: ListenableBuilder(
@@ -1339,7 +1325,7 @@ class PhonePod extends StatelessWidget {
 
 /// Search: a soft plastic bar with the search icon and "Search". Closed,
 /// it's the round search button, or a pill shared with [tools] (Sort,
-/// Explore) to its left; [open] grows it into the bar from [growFrom], over
+/// Explore) to its left; [open] grows it into the bar from its right end, over
 /// [behind] (a page's title), both fading away.
 class PhoneSearchBar extends StatefulWidget {
   const PhoneSearchBar({
@@ -1351,7 +1337,6 @@ class PhoneSearchBar extends StatefulWidget {
     this.onChanged,
     this.onSubmitted,
     this.behind,
-    this.growFrom = Alignment.centerRight,
     this.closable = true,
     this.autofocus = true,
     this.leading = 14,
@@ -1376,7 +1361,6 @@ class PhoneSearchBar extends StatefulWidget {
   final bool open;
 
   /// The end the button sits at, closed (the bar grows from there).
-  final Alignment growFrom;
   final VoidCallback onOpen;
   final VoidCallback onClose;
   final ValueChanged<String>? onChanged;
@@ -1602,7 +1586,7 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
               width: box.maxWidth,
               height: PhoneSearchBar.height,
               child: Stack(
-                alignment: widget.growFrom,
+                alignment: Alignment.centerRight,
                 children: [
                   if (widget.behind case final behind? when t < 1)
                     Positioned.fill(

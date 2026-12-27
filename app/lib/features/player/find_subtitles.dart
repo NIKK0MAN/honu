@@ -223,7 +223,7 @@ class _FindSubtitlesState extends State<_FindSubtitles> {
           ),
           if (_problem case final p?) note(p, c.error),
           if (found == null)
-            note('Searching…', c.textTertiary)
+            note('Searching…', c.textOnPlastic)
           else if (found.isEmpty && _problem == null)
             note('None found in $_languageName.', c.textSecondary)
           else
@@ -254,7 +254,7 @@ class _FindSubtitlesState extends State<_FindSubtitles> {
         if (found == null)
           Text(
             HonuText.label('Searching…'),
-            style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+            style: HonuText.labelStyle.copyWith(color: c.textOnPlastic),
           )
         else if (found.isEmpty && _problem == null)
           Text(

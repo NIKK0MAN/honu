@@ -16,8 +16,13 @@ import '../../ui/tokens.dart';
 import '../../ui/user_face.dart';
 import '../social/social.dart';
 import '../../phone/phone_sort_sheet.dart'
-    show PhoneMenuRow, PhoneSheet, PhoneSheetRow, showPhoneSheet;
-import '../../phone/phone_ui.dart' show PhoneChip;
+    show
+        PhoneMenuRow,
+        PhoneMenuSection,
+        PhoneSheet,
+        PhoneSheetRow,
+        showPhoneSheet;
+import '../../phone/phone_ui.dart' show PhoneButton;
 
 /// The party sheet: up from the bottom in the phone's plastic on a phone,
 /// else the TV's and desktop's sheet.
@@ -72,18 +77,15 @@ class _PartySheetState extends State<PartySheet> {
         padding: const EdgeInsets.only(top: 16, bottom: 4),
         child: Text(
           HonuText.label(text),
-          style: HonuText.labelStyle.copyWith(color: c.textSecondary),
+          style: HonuText.labelStyle.copyWith(color: c.textOnPlastic),
         ),
       );
-      String status(Friend f) => switch (f.status) {
-        HonuStatus.away => 'Away',
-        HonuStatus.doNotDisturb => 'Do not disturb',
-        _ => 'Online',
-      };
-      Widget none(String text) =>
-          Text(text, style: HonuText.bodySmall.copyWith(color: c.textTertiary));
+      Widget none(String text) => Text(
+        text,
+        style: HonuText.bodySmall.copyWith(color: c.textOnPlastic),
+      );
 
-      if (phoneLayout) return _phone(c, party, friends, status);
+      if (phoneLayout) return _phone(c, party, friends);
 
       if (party == null) {
         // Starting (Figma 16c): who to invite.
@@ -102,12 +104,14 @@ class _PartySheetState extends State<PartySheet> {
               style: HonuText.bodySmall.copyWith(color: c.textSecondary),
             ),
             label('Invite'),
-            if (friends.isEmpty) none('No one else is online right now.'),
+            if (friends.isEmpty) none('No one else is online.'),
             for (final (i, f) in friends.indexed)
               HonuSheetRow(
                 label: f.name,
                 picture: friendFace(f.id, f.name),
-                value: _picked.contains(f.id) ? 'Will invite' : status(f),
+                value: _picked.contains(f.id)
+                    ? 'Will invite'
+                    : presentStatus(f.status),
                 chosen: _picked.contains(f.id),
                 trailing: PickMark(_picked.contains(f.id)),
                 autofocus: i == 0,
@@ -122,6 +126,7 @@ class _PartySheetState extends State<PartySheet> {
             const SizedBox(height: 16),
             HonuButton(
               label: _starting ? 'Starting…' : 'Start',
+              stretch: true,
               autofocus: friends.isEmpty,
               onPressed: _start,
             ),
@@ -164,13 +169,15 @@ class _PartySheetState extends State<PartySheet> {
           if (hosting) ...[
             label('Invite'),
             if (friends.every((f) => inParty.contains(f.id)))
-              none('No one else is online right now.'),
+              none('No one else is online.'),
             for (final (i, f) in friends.indexed)
               if (!inParty.contains(f.id))
                 HonuSheetRow(
                   label: f.name,
                   picture: friendFace(f.id, f.name),
-                  value: invited.contains(f.id) ? 'Invited' : status(f),
+                  value: invited.contains(f.id)
+                      ? 'Invited'
+                      : presentStatus(f.status),
                   chosen: invited.contains(f.id),
                   trailing: PickMark(invited.contains(f.id)),
                   autofocus: i == 0,
@@ -182,6 +189,7 @@ class _PartySheetState extends State<PartySheet> {
           const SizedBox(height: 16),
           HonuButton(
             label: hosting ? 'End watch party' : 'Leave watch party',
+            stretch: true,
             onPressed: () {
               hosting ? parties.end() : parties.leave();
               Navigator.of(context).pop();
@@ -193,27 +201,12 @@ class _PartySheetState extends State<PartySheet> {
   );
 
   /// The same sheet in the phone's rows, as its jam sheet.
-  Widget _phone(
-    HonuColors c,
-    Party? party,
-    List<Friend> friends,
-    String Function(Friend) status,
-  ) {
-    Widget label(String text) => Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 6),
-      child: Text(
-        HonuText.label(text),
-        style: HonuPhoneText.label.copyWith(color: c.textSecondary),
-      ),
-    );
+  Widget _phone(HonuColors c, Party? party, List<Friend> friends) {
     Widget note(String text) =>
-        Text(text, style: HonuPhoneText.body.copyWith(color: c.textTertiary));
+        Text(text, style: HonuPhoneText.body.copyWith(color: c.textOnPlastic));
     Widget button(String text, VoidCallback onPressed) => Padding(
       padding: const EdgeInsets.only(top: 20),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: PhoneChip(label: text, control: true, onPressed: onPressed),
-      ),
+      child: PhoneButton(label: text, onPressed: onPressed),
     );
 
     if (party == null) {
@@ -226,15 +219,17 @@ class _PartySheetState extends State<PartySheet> {
             'or skip for everyone.',
             style: HonuPhoneText.body.copyWith(color: c.textSecondary),
           ),
-          label('Invite'),
-          if (friends.isEmpty) note('No one else is online right now.'),
+          PhoneMenuSection('Invite'),
+          if (friends.isEmpty) note('No one else is online.'),
           for (final f in friends)
             PhoneSheetRow(
               label: f.name,
               leading: friendFace(f.id, f.name, size: 28),
               chosen: _picked.contains(f.id),
               many: true,
-              value: _picked.contains(f.id) ? 'Will invite' : status(f),
+              value: _picked.contains(f.id)
+                  ? 'Will invite'
+                  : presentStatus(f.status),
               onTap: () => setState(
                 () => _picked.contains(f.id)
                     ? _picked.remove(f.id)
@@ -264,13 +259,13 @@ class _PartySheetState extends State<PartySheet> {
           'Watch party · ${party.people} '
           '${party.people == 1 ? 'person' : 'people'}',
       children: [
-        label('Watching'),
+        PhoneMenuSection('Watching'),
         if (!hosting)
           PhoneMenuRow(
             label: party.hostName,
             leading: friendFace(party.hostId, party.hostName, size: 28),
             value: 'Host',
-            onTap: () {},
+            onTap: null,
           ),
         if (hosting && party.members.isEmpty) note('No one yet.'),
         for (final m in party.members)
@@ -279,12 +274,12 @@ class _PartySheetState extends State<PartySheet> {
               label: m.name,
               leading: friendFace(m.id, m.name, size: 28),
               value: hosting ? 'Remove' : null,
-              onTap: hosting ? () => parties.remove(m.id) : () {},
+              onTap: hosting ? () => parties.remove(m.id) : null,
             ),
         if (hosting) ...[
-          label('Invite'),
+          PhoneMenuSection('Invite'),
           if (friends.every((f) => inParty.contains(f.id)))
-            note('No one else is online right now.'),
+            note('No one else is online.'),
           for (final f in friends)
             if (!inParty.contains(f.id))
               PhoneSheetRow(
@@ -292,7 +287,9 @@ class _PartySheetState extends State<PartySheet> {
                 leading: friendFace(f.id, f.name, size: 28),
                 chosen: invited.contains(f.id),
                 many: true,
-                value: invited.contains(f.id) ? 'Invited' : status(f),
+                value: invited.contains(f.id)
+                    ? 'Invited'
+                    : presentStatus(f.status),
                 onTap: () => invited.contains(f.id)
                     ? parties.remove(f.id) // take the invite back
                     : parties.invite(f.id),

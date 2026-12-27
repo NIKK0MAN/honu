@@ -378,4 +378,23 @@ void main() {
     jf.addresses = [live];
     expect(await jf.moveToAnswering(), isFalse);
   });
+
+  test('deleting several tells the pages once', () async {
+    final dir = await Directory.systemTemp.createTemp('honu-downloads');
+    addTearDown(() => dir.delete(recursive: true));
+    // Nobody answers there: they stay on their way.
+    final jf = Jellyfin('http://127.0.0.1:1', deviceId: 'd', token: 't');
+    final store = Downloads(dir.path)
+      ..add(jf, [
+        for (var i = 0; i < 5; i++)
+          MediaItem({'Id': 's$i', 'Type': 'Audio', 'Name': '$i'}),
+      ]);
+    var told = 0;
+    store.addListener(() => told++);
+    store.removeAll(['s0', 's1', 's2', 's3']);
+    expect(told, 1);
+    expect(store.all.single.item.id, 's4');
+    expect(Downloads(dir.path).all.single.item.id, 's4');
+    store.remove('s4');
+  });
 }

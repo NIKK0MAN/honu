@@ -8,10 +8,12 @@ import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/jellyfin/live.dart';
 import '../../core/playback/devices.dart';
 import '../../core/playback/jams.dart';
+import '../../core/playback/music.dart';
 import '../../core/playback/parties.dart';
 import '../../core/playback/remote.dart';
 import '../../core/playback/remote_film.dart';
 import '../../core/playback/remote_music.dart';
+import '../../core/updates.dart' show storeBuild;
 import '../../phone/phone_shell.dart';
 import '../../ui/layout.dart' show canDownload, onPhone, phoneLayout;
 import '../onboarding/services.dart';
@@ -76,6 +78,19 @@ class _SignedInState extends State<SignedIn> {
     _live.commands
         .where((c) => remoteCommands.contains(c.type))
         .listen((c) => applyRemote(music, jf, c));
+    // The App Store's: only with a Honu Social that can block and report.
+    if (!storeBuild) return _together(music);
+    void once() {
+      if (!_social.available) return;
+      _social.removeListener(once);
+      _together(music);
+    }
+
+    _social.addListener(once);
+  }
+
+  void _together(MusicPlayer music) {
+    final jf = widget.jellyfin;
     jams.attach(jf, music);
     // Watch parties: joining opens the player in step.
     parties

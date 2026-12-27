@@ -52,7 +52,6 @@ enum HonuIcons {
   volume,
 
   /// Remove (a picture in the library tools).
-  trash,
 
   /// Write (your review).
   pencil,
@@ -148,12 +147,6 @@ const _paths = <HonuIcons, List<String>>{
   HonuIcons.check: ['M3.85 12L9.4 17.6L20.15 6.85'],
   HonuIcons.plus: ['M12 2V22', 'M2 12H22'],
   HonuIcons.minus: ['M2 12H22'],
-  HonuIcons.trash: [
-    'M2 6H22',
-    'f:M8 2H16V5.4H8Z',
-    'M4.8 6L5.6 20.8H18.4L19.2 6',
-    'M12 9.8V17.2',
-  ],
   HonuIcons.grid: [
     'M3.7 3.2H9.100000000000001A0.5 0.5 0 0 1 9.600000000000001 3.7V9.100000000000001A0.5 0.5 0 0 1 9.100000000000001 9.600000000000001H3.7A0.5 0.5 0 0 1 3.2 9.100000000000001V3.7A0.5 0.5 0 0 1 3.7 3.2Z',
     'M14.9 3.2H20.3A0.5 0.5 0 0 1 20.8 3.7V9.100000000000001A0.5 0.5 0 0 1 20.3 9.600000000000001H14.9A0.5 0.5 0 0 1 14.4 9.100000000000001V3.7A0.5 0.5 0 0 1 14.9 3.2Z',

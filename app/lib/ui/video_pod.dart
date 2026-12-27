@@ -12,7 +12,6 @@ class HonuVideoPod extends StatelessWidget {
     required this.onRewind,
     required this.onForward,
     this.onSettings,
-    this.autofocus = true,
     this.playFocusNode,
     this.settingsFocusNode,
     this.menu,
@@ -64,7 +63,6 @@ class HonuVideoPod extends StatelessWidget {
 
   /// Null: no settings button (a trailer has nothing to set).
   final VoidCallback? onSettings;
-  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +76,7 @@ class HonuVideoPod extends StatelessWidget {
         icon: playing ? HonuIcons.pause : HonuIcons.play,
         semanticLabel: playing ? 'Pause' : 'Play',
         onPressed: onPlayPause,
-        autofocus: autofocus,
+        autofocus: true,
         focusNode: playFocusNode,
       ),
       content: Row(

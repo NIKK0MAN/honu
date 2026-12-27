@@ -36,15 +36,15 @@ extension JellyfinSocial on Jellyfin {
 
   /// These items, in this order (ones you can't see are left out).
   Future<List<MediaItem>> itemsById(List<String> ids) async {
+    final hundreds = Jellyfin._hundreds(ids).toList();
     final found = {
-      for (final some in Jellyfin._hundreds(ids))
-        for (final i in parseItems(
-          await _send(
-            'GET',
-            '/Items?userId=$userId&ids=$some&${Jellyfin._fields}',
-          ),
-        ))
-          i.id: i,
+      // Four hundreds at a time: a long queue is many of them.
+      for (var at = 0; at < hundreds.length; at += 4)
+        for (final answer in await Future.wait([
+          for (final some in hundreds.skip(at).take(4))
+            _send('GET', '/Items?userId=$userId&ids=$some&${Jellyfin._fields}'),
+        ]))
+          for (final i in parseItems(answer)) i.id: i,
     };
     return [for (final id in ids) ?found[id]];
   }

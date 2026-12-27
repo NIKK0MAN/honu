@@ -376,7 +376,6 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                             listenable: Listenable.merge([
                               ?music?.changes, // not its clock
                               devices,
-                              downloads,
                             ]),
                             builder: (context, _) {
                               final here = music != null && music.active;
@@ -393,23 +392,26 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                                 track: tracks[i],
                                 color: artAccent(context, tint),
                                 line: i != tracks.length - 1,
-                                child: _Song(
-                                  track: tracks[i],
-                                  index: i,
-                                  playing: playingId == tracks[i].id,
-                                  paused: paused,
-                                  // The art's hue at sage's brightness: it shows
-                                  // on the album's ground as sage does.
-                                  accent: artAccent(context, tint),
-                                  saved: downloads.of(tracks[i].id),
-                                  onTap: () => _play(i),
-                                  onMore: () => _songMenu(i),
-                                  queueWith: _jf,
-                                  playlist: _album.isPlaylist,
-                                  // Editable: the drag's hold opens it.
-                                  onHold: edits == null
-                                      ? () => _songMenu(i)
-                                      : null,
+                                child: ListenableBuilder(
+                                  listenable: downloads,
+                                  builder: (_, _) => _Song(
+                                    track: tracks[i],
+                                    index: i,
+                                    playing: playingId == tracks[i].id,
+                                    paused: paused,
+                                    // The art's hue at sage's brightness: it shows
+                                    // on the album's ground as sage does.
+                                    accent: artAccent(context, tint),
+                                    saved: downloads.of(tracks[i].id),
+                                    onTap: () => _play(i),
+                                    onMore: () => _songMenu(i),
+                                    queueWith: _jf,
+                                    playlist: _album.isPlaylist,
+                                    // Editable: the drag's hold opens it.
+                                    onHold: edits == null
+                                        ? () => _songMenu(i)
+                                        : null,
+                                  ),
                                 ),
                               );
                               if (tracks.isEmpty && edits != null) {
@@ -434,13 +436,9 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                                 );
                               }
                               if (edits == null) {
-                                return SliverToBoxAdapter(
-                                  child: Column(
-                                    children: [
-                                      for (var i = 0; i < tracks.length; i++)
-                                        song(i),
-                                    ],
-                                  ),
+                                return SliverList.builder(
+                                  itemCount: tracks.length,
+                                  itemBuilder: (_, i) => song(i),
                                 );
                               }
                               return SliverReorderableList(

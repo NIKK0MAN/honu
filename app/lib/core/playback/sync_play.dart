@@ -41,14 +41,10 @@ class SyncPlay {
 
   final _queues = StreamController<SyncQueue>.broadcast();
   final _commands = StreamController<SyncCommand>.broadcast();
-  final _left = StreamController<void>.broadcast();
 
   /// A new queue or playing item (also on joining).
   Stream<SyncQueue> get queues => _queues.stream;
   Stream<SyncCommand> get commands => _commands.stream;
-
-  /// Out of the group (left, or it ended).
-  Stream<void> get left => _left.stream;
 
   Completer<String>? _joining;
   Timer? _ping;
@@ -141,7 +137,6 @@ class SyncPlay {
     groupId = null;
     queue = null;
     _ping?.cancel();
-    _left.add(null);
   }
 
   static int _ticks(Duration d) => d.inMicroseconds * 10;

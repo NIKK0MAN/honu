@@ -28,9 +28,11 @@ import '../../ui/pod_lane.dart';
 import '../../ui/layout.dart';
 import '../../ui/pod_menu.dart';
 import '../../ui/tokens.dart';
+import '../../ui/tv_canvas.dart';
 import '../note.dart';
+import '../../core/files.dart' show atMost;
 import '../onboarding/services.dart';
-import 'player_page.dart' show closePlayer;
+import 'player_page.dart' show closePlayer, playerWidth;
 import 'video_parts.dart';
 
 /// The trailer's page in the YouTube app or the browser, where Honu can't
@@ -217,7 +219,7 @@ class _TrailerPageState extends State<TrailerPage> {
     try {
       final client = HttpClient();
       final res = await (await client.getUrl(Uri.parse(subtitle.url))).close();
-      final text = await res.transform(utf8.decoder).join();
+      final text = await atMost(res, 5 << 20).transform(utf8.decoder).join();
       client.close();
       if (mounted && _subtitle == subtitle) {
         setState(() => _cues = parseCues(text));
@@ -267,248 +269,252 @@ class _TrailerPageState extends State<TrailerPage> {
     final video = _video;
     final v = video?.value;
     final subtitles = _stream?.subtitles ?? const [];
-    return PodPage(
-      lane: HonuServices.maybeOf(context)?.lane,
-      mode: LaneMode.hidden,
-      child: PopScope(
-        // B closes the subtitles menu first, then fades the controls,
-        // then leaves.
-        // (Still finding it, or it failed: Back just leaves.)
-        canPop: _failed || _video == null || (!_menu && !_controls),
-        onPopInvokedWithResult: (popped, _) {
-          if (popped) return;
-          if (_menu) return _setMenu(false);
-          _hide?.cancel();
-          setState(() => _controls = false);
-          _wake.requestFocus();
-        },
-        child: CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.escape): () =>
-                Navigator.of(context).maybePop(),
-            const SingleActivator(LogicalKeyboardKey.space): _playPause,
-            // Desktop: the arrow keys skip 10 s (menus keep them).
-            if (desktopLayout && !_menu) ...{
-              const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-                  _arrowSkip(-1),
-              const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-                  _arrowSkip(1),
-            },
+    final page = PopScope(
+      // B closes the subtitles menu first, then fades the controls,
+      // then leaves.
+      // (Still finding it, or it failed: Back just leaves.)
+      canPop: _failed || _video == null || (!_menu && !_controls),
+      onPopInvokedWithResult: (popped, _) {
+        if (popped) return;
+        if (_menu) return _setMenu(false);
+        _hide?.cancel();
+        setState(() => _controls = false);
+        _wake.requestFocus();
+      },
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(context).maybePop(),
+          const SingleActivator(LogicalKeyboardKey.space): _playPause,
+          // Desktop: the arrow keys skip 10 s (menus keep them).
+          if (desktopLayout && !_menu) ...{
+            const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                _arrowSkip(-1),
+            const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                _arrowSkip(1),
           },
-          child: Scaffold(
-            backgroundColor: const Color(0xFF000000),
-            body: _failed
-                ? HonuMessage(
-                    icon: HonuIcons.trailer,
-                    title: 'Couldn’t play the trailer',
-                    body:
-                        'It may have been taken down, or the connection is '
-                        'having a moment.',
-                    actions: [
-                      HonuButton(
-                        label: 'Back',
-                        autofocus: true,
-                        onPressed: () => Navigator.of(context).maybePop(),
-                      ),
-                    ],
-                  )
-                : MouseRegion(
-                    // The pointer moving brings the controls back (desktop); it
-                    // hides with them.
-                    onHover: (_) => _showControls(),
-                    cursor: _controls
-                        ? MouseCursor.defer
-                        : SystemMouseCursors.none,
-                    child: GestureDetector(
-                      onTap: _showControls,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Center(
-                            child: v != null && v.isInitialized
-                                ? AspectRatio(
-                                    aspectRatio: v.aspectRatio,
-                                    child: VideoPlayer(video!),
-                                  )
-                                : Text(
-                                    HonuText.label('Finding the trailer…'),
-                                    style: HonuText.labelStyle.copyWith(
-                                      color: c.textOnPlastic,
-                                    ),
+        },
+        child: Scaffold(
+          backgroundColor: const Color(0xFF000000),
+          body: _failed
+              ? HonuMessage(
+                  icon: HonuIcons.trailer,
+                  title: 'Couldn’t play the trailer',
+                  body:
+                      'It may have been taken down, or the connection is '
+                      'having a moment.',
+                  actions: [
+                    HonuButton(
+                      label: 'Back',
+                      autofocus: true,
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                  ],
+                )
+              : MouseRegion(
+                  // The pointer moving brings the controls back (desktop); it
+                  // hides with them.
+                  onHover: (_) => _showControls(),
+                  cursor: _controls
+                      ? MouseCursor.defer
+                      : SystemMouseCursors.none,
+                  child: GestureDetector(
+                    onTap: _showControls,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Center(
+                          child: v != null && v.isInitialized
+                              ? AspectRatio(
+                                  aspectRatio: v.aspectRatio,
+                                  child: VideoPlayer(video!),
+                                )
+                              : Text(
+                                  HonuText.label('Finding the trailer…'),
+                                  style: HonuText.labelStyle.copyWith(
+                                    color: c.textOnPlastic,
                                   ),
+                                ),
+                        ),
+                        if (v != null && _subtitle != null)
+                          VideoSubtitles(
+                            cues: cuesAt(_cues, v.position),
+                            style:
+                                HonuServices.maybeOf(context)
+                                    ?.settings
+                                    .subtitleStyle ??
+                                defaultSubtitleStyle,
+                            lift: _controls ? 300 : 0,
                           ),
-                          if (v != null && _subtitle != null)
-                            VideoSubtitles(
-                              cues: cuesAt(_cues, v.position),
-                              style:
-                                  HonuServices.maybeOf(context)
-                                      ?.settings
-                                      .subtitleStyle ??
-                                  defaultSubtitleStyle,
-                              lift: _controls ? 300 : 0,
+                        // While the controls are away, this holds focus:
+                        // any press brings them back.
+                        Actions(
+                          actions: {
+                            DirectionalFocusIntent:
+                                CallbackAction<DirectionalFocusIntent>(
+                                  onInvoke: (_) => _showControls(),
+                                ),
+                            ActivateIntent: CallbackAction<ActivateIntent>(
+                              onInvoke: (_) => _showControls(),
                             ),
-                          // While the controls are away, this holds focus:
-                          // any press brings them back.
-                          Actions(
-                            actions: {
-                              DirectionalFocusIntent:
-                                  CallbackAction<DirectionalFocusIntent>(
-                                    onInvoke: (_) => _showControls(),
-                                  ),
-                              ActivateIntent: CallbackAction<ActivateIntent>(
-                                onInvoke: (_) => _showControls(),
-                              ),
-                            },
-                            child: Focus(
-                              focusNode: _wake,
-                              autofocus: true,
-                              child: ShowControls(
-                                hidden: !_controls,
-                                _showControls,
-                              ),
+                          },
+                          child: Focus(
+                            focusNode: _wake,
+                            autofocus: true,
+                            child: ShowControls(
+                              hidden: !_controls,
+                              _showControls,
                             ),
                           ),
-                          if (v != null && v.isInitialized)
-                            IgnorePointer(
-                              ignoring: !_controls,
-                              child: AnimatedOpacity(
-                                opacity: _controls ? 1 : 0,
-                                duration: const Duration(milliseconds: 250),
-                                child: ExcludeFocus(
-                                  excluding: !_controls,
-                                  child: Stack(
-                                    children: [
-                                      // Desktop: a back button, where every page has one.
-                                      if (desktopLayout)
-                                        Positioned(
-                                          left: backLeft,
-                                          top: 60,
-                                          child: ExcludeFocus(
-                                            child: HonuIconButton(
-                                              icon: HonuIcons.back,
-                                              // Takes the art's colour, as the pod does.
-                                              tint: widget.tint,
-                                              semanticLabel: 'Back',
-                                              onPressed: () =>
-                                                  Navigator.of(context).pop(),
-                                            ),
-                                          ),
-                                        ),
+                        ),
+                        if (v != null && v.isInitialized)
+                          IgnorePointer(
+                            ignoring: !_controls,
+                            child: AnimatedOpacity(
+                              opacity: _controls ? 1 : 0,
+                              duration: const Duration(milliseconds: 250),
+                              child: ExcludeFocus(
+                                excluding: !_controls,
+                                child: Stack(
+                                  children: [
+                                    // Desktop: a back button, where every page has one.
+                                    if (desktopLayout)
                                       Positioned(
-                                        left: desktopLayout
-                                            ? backLeft + 64 + 24
-                                            : 96,
+                                        left: backLeft,
                                         top: 60,
-                                        child: Text(
-                                          '${widget.title} · Trailer',
-                                          style: HonuText.button.copyWith(
-                                            color: c.textPrimary,
-                                            shadows: legibleShadows,
+                                        child: ExcludeFocus(
+                                          child: HonuIconButton(
+                                            icon: HonuIcons.back,
+                                            // Takes the art's colour, as the pod does.
+                                            tint: widget.tint,
+                                            semanticLabel: 'Back',
+                                            onPressed: () =>
+                                                Navigator.of(context).pop(),
                                           ),
                                         ),
                                       ),
-                                      Positioned(
-                                        left: 96,
-                                        right: 96,
-                                        // 268 above the bottom: on a 1080 screen, 812.
-                                        top:
-                                            MediaQuery.sizeOf(context).height -
-                                            268,
-                                        child: ExcludeFocus(
-                                          excluding: _menu,
-                                          child: ScrubBar(
+                                    Positioned(
+                                      left: desktopLayout
+                                          ? backLeft + 64 + 24
+                                          : 96,
+                                      top: 60,
+                                      child: Text(
+                                        '${widget.title} · Trailer',
+                                        style: HonuText.button.copyWith(
+                                          color: c.textPrimary,
+                                          shadows: legibleShadows,
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: 96,
+                                      right: 96,
+                                      // 268 above the bottom: on a 1080 screen, 812.
+                                      top:
+                                          MediaQuery.sizeOf(context).height -
+                                          268,
+                                      child: ExcludeFocus(
+                                        excluding: _menu,
+                                        child: ScrubBar(
+                                          position: v.position,
+                                          duration: v.duration,
+                                          onSeek: _seekBy,
+                                          onSeekTo: (to) =>
+                                              _seekBy(to - v.position),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 50,
+                                      child: Center(
+                                        // Any move on the pod keeps the
+                                        // controls up.
+                                        child: Actions(
+                                          actions: {
+                                            DirectionalFocusIntent:
+                                                CallbackAction<
+                                                  DirectionalFocusIntent
+                                                >(
+                                                  onInvoke: (i) {
+                                                    _showControls();
+                                                    FocusManager
+                                                        .instance
+                                                        .primaryFocus
+                                                        ?.focusInDirection(
+                                                          i.direction,
+                                                        );
+                                                    return null;
+                                                  },
+                                                ),
+                                          },
+                                          child: HonuVideoPod(
+                                            tint: widget.tint,
+                                            playFocusNode: _play,
+                                            settingsFocusNode: _settings,
+                                            playing: v.isPlaying,
                                             position: v.position,
                                             duration: v.duration,
-                                            onSeek: _seekBy,
-                                            onSeekTo: (to) =>
-                                                _seekBy(to - v.position),
-                                          ),
-                                        ),
-                                      ),
-                                      Positioned(
-                                        left: 0,
-                                        right: 0,
-                                        bottom: 50,
-                                        child: Center(
-                                          // Any move on the pod keeps the
-                                          // controls up.
-                                          child: Actions(
-                                            actions: {
-                                              DirectionalFocusIntent:
-                                                  CallbackAction<
-                                                    DirectionalFocusIntent
-                                                  >(
-                                                    onInvoke: (i) {
-                                                      _showControls();
-                                                      FocusManager
-                                                          .instance
-                                                          .primaryFocus
-                                                          ?.focusInDirection(
-                                                            i.direction,
-                                                          );
-                                                      return null;
-                                                    },
+                                            onPlayPause: _playPause,
+                                            onRewind: () => _seekBy(-_skip),
+                                            onForward: () => _seekBy(_skip),
+                                            // Settings only when the video
+                                            // has subtitles to choose.
+                                            onSettings: subtitles.isEmpty
+                                                ? null
+                                                : () => _setMenu(
+                                                    !_menu || _volumeOpen,
                                                   ),
-                                            },
-                                            child: HonuVideoPod(
-                                              tint: widget.tint,
-                                              playFocusNode: _play,
-                                              settingsFocusNode: _settings,
-                                              playing: v.isPlaying,
-                                              position: v.position,
-                                              duration: v.duration,
-                                              onPlayPause: _playPause,
-                                              onRewind: () => _seekBy(-_skip),
-                                              onForward: () => _seekBy(_skip),
-                                              // Settings only when the video
-                                              // has subtitles to choose.
-                                              onSettings: subtitles.isEmpty
-                                                  ? null
-                                                  : () => _setMenu(
-                                                      !_menu || _volumeOpen,
-                                                    ),
-                                              onVolume: () => _setMenu(
-                                                !_volumeOpen,
-                                                volume: true,
-                                              ),
-                                              volumeFocusNode: _volumeButton,
-                                              volumeOpen: _volumeOpen,
-                                              onDismiss: () => _setMenu(false),
-                                              lit: _lit,
-                                              menu: _volumeOpen
-                                                  ? PodVolumePanel(
-                                                      onDown: _volumeButton
-                                                          .requestFocus,
-                                                    )
-                                                  : _menu
-                                                  ? PodMenuPanel(
-                                                      title: 'Subtitles',
-                                                      rows: _rows(),
-                                                      onDownFromLast: _settings
-                                                          .requestFocus,
-                                                    )
-                                                  : null,
-                                              menuHeight: _volumeOpen
-                                                  ? PodVolumePanel.height
-                                                  : PodMenuPanel.heightFor(
-                                                      _rows().length,
-                                                    ),
+                                            onVolume: () => _setMenu(
+                                              !_volumeOpen,
+                                              volume: true,
                                             ),
+                                            volumeFocusNode: _volumeButton,
+                                            volumeOpen: _volumeOpen,
+                                            onDismiss: () => _setMenu(false),
+                                            lit: _lit,
+                                            menu: _volumeOpen
+                                                ? PodVolumePanel(
+                                                    onDown: _volumeButton
+                                                        .requestFocus,
+                                                  )
+                                                : _menu
+                                                ? PodMenuPanel(
+                                                    title: 'Subtitles',
+                                                    rows: _rows(),
+                                                    onDownFromLast:
+                                                        _settings.requestFocus,
+                                                  )
+                                                : null,
+                                            menuHeight: _volumeOpen
+                                                ? PodVolumePanel.height
+                                                : PodMenuPanel.heightFor(
+                                                    _rows().length,
+                                                  ),
                                           ),
                                         ),
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
                   ),
-          ),
+                ),
         ),
       ),
+    );
+    return PodPage(
+      lane: HonuServices.maybeOf(context)?.lane,
+      mode: LaneMode.hidden,
+      // A narrow window: as the film player there.
+      child: phoneLayout
+          ? TvCanvas(width: playerWidth(context), child: page)
+          : page,
     );
   }
 }

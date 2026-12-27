@@ -5,7 +5,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../phone/phone_sign_in.dart';
-import '../../ui/layout.dart' show layoutFollowsWindow, phoneLayout;
+import '../../ui/layout.dart'
+    show desktopLayout, layoutFollowsWindow, phoneLayout;
 import '../../core/jellyfin/discovery.dart';
 import '../../core/jellyfin/find_server.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -14,6 +15,7 @@ import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
+import '../note.dart';
 import 'server_problem_page.dart';
 import 'services.dart';
 import 'sign_in_page.dart';
@@ -37,6 +39,7 @@ class _WelcomePageState extends State<WelcomePage> {
   @override
   void initState() {
     super.initState();
+    _now = this;
     _look();
   }
 
@@ -86,8 +89,11 @@ class _WelcomePageState extends State<WelcomePage> {
     );
   }
 
+  static _WelcomePageState? _now;
+
   @override
   void dispose() {
+    if (_now == this) _now = null;
     _sub?.cancel();
     super.dispose();
   }
@@ -111,9 +117,9 @@ class _WelcomePageState extends State<WelcomePage> {
               ),
       ),
     );
-    if (typed != null && mounted) {
-      await _connect(typed);
-    }
+    // The window got narrow and wide again meanwhile: another page is here.
+    final here = mounted ? this : _now;
+    if (typed != null && here != null) await here._connect(typed);
   }
 
   /// What was typed, as the address Honu tried (or as it is).
@@ -210,7 +216,7 @@ class _WelcomePageState extends State<WelcomePage> {
                     autofocus: _found.isEmpty,
                     onPressed: _enterAddress,
                   ),
-                  if (!_looking && _found.isEmpty) ...[
+                  if (_found.isEmpty) ...[
                     const SizedBox(height: 28),
                     SizedBox(
                       width: 760,
@@ -250,6 +256,24 @@ class _WelcomePageState extends State<WelcomePage> {
                       ),
                     ],
                   ),
+                  if (desktopLayout) ...[
+                    const SizedBox(height: 28),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 12,
+                      children: [
+                        for (final (name, page) in const [
+                          ('Help', helpPage),
+                          ('Privacy', privacyPage),
+                        ])
+                          HonuButton(
+                            label: name,
+                            size: HonuButtonSize.small,
+                            onPressed: () => openHonuPage(context, page),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

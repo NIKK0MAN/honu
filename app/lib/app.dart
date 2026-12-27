@@ -54,6 +54,7 @@ class _HonuAppState extends State<HonuApp> with WidgetsBindingObserver {
     NowPlayingBridge(_music);
     WidgetsBinding.instance.addObserver(this);
     _lane.addListener(_fitWindow);
+    layoutHeldBy.addListener(_fitSoon);
     // A 4K picture takes 33 MB: the usual 100 MB holds hardly three.
     if (!onPhone) {
       PaintingBinding.instance.imageCache.maximumSizeBytes = 300 << 20;
@@ -63,15 +64,23 @@ class _HonuAppState extends State<HonuApp> with WidgetsBindingObserver {
   @override
   void didChangeMetrics() => _fitWindow();
 
+  // A page may let go as it's thrown away, in the middle of a frame.
+  void _fitSoon() => WidgetsBinding.instance
+    ..addPostFrameCallback((_) {
+      if (mounted) _fitWindow();
+    })
+    ..ensureVisualUpdate();
+
   /// The window got narrow or wide: the phone's or the desktop's screens,
   /// with the page you're on staying put. Under an open menu or sheet it
-  /// waits, not to close it.
+  /// waits, not to close it; and while signing in.
   void _fitWindow() {
     if (!layoutFollowsWindow || !_lane.onPage) return;
+    if (layoutHeldBy.value != null) return;
     final view = View.of(context);
     if (!fitWindow(view.physicalSize.width / view.devicePixelRatio)) return;
     log('[layout] ${phoneWindow ? 'phone' : 'desktop'} (window)');
-    WidgetsBinding.instance.reassembleApplication();
+    swapLayout();
   }
 
   /// F11: TV and desktop layout switch on the fly, the
@@ -88,6 +97,7 @@ class _HonuAppState extends State<HonuApp> with WidgetsBindingObserver {
     if (!desktopLayout) return;
     // Pictures are cached by address: changed art shows once reloaded.
     PaintingBinding.instance.imageCache.clear();
+    forgetLayoutChange();
     refreshPages.value++;
   }
 
@@ -100,6 +110,7 @@ class _HonuAppState extends State<HonuApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_keyPressed);
+    layoutHeldBy.removeListener(_fitSoon);
     WidgetsBinding.instance.removeObserver(this);
     _music.dispose();
     _lane.dispose();

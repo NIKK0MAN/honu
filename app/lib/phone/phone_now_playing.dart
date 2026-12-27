@@ -325,34 +325,42 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
               children: [
                 // A song's name: its album; its artist:
                 // theirs.
-                PhoneTap(
-                  label: film ? track.title : track.name,
-                  onTap: film
-                      ? null
-                      : () => _leaveFor(context, jf, track.albumId),
-                  child: Text(
-                    film ? track.title : track.name,
-                    maxLines: lines,
-                    overflow: TextOverflow.ellipsis,
-                    style: HonuPhoneText.title.copyWith(
-                      fontSize: nameSize,
-                      height: nameLine / nameSize,
-                      color: c.textPrimary,
+                TouchArea(
+                  reach: const EdgeInsets.only(top: 12),
+                  child: PhoneTap(
+                    label: film ? track.title : track.name,
+                    onTap: film
+                        ? null
+                        : () => _leaveFor(context, jf, track.albumId),
+                    child: Text(
+                      film ? track.title : track.name,
+                      maxLines: lines,
+                      overflow: TextOverflow.ellipsis,
+                      style: HonuPhoneText.title.copyWith(
+                        fontSize: nameSize,
+                        height: nameLine / nameSize,
+                        color: c.textPrimary,
+                      ),
                     ),
                   ),
                 ),
-                PhoneTap(
-                  label: film ? _filmLine(track) : track.artist ?? '',
-                  onTap: film
-                      ? null
-                      : () => _leaveFor(context, jf, track.artistRef?.id),
-                  child: Text(
-                    HonuText.label(
-                      film ? _filmLine(track) : track.artist ?? '',
+                TouchArea(
+                  reach: const EdgeInsets.only(bottom: 24, top: 4),
+                  child: PhoneTap(
+                    label: film ? _filmLine(track) : track.artist ?? '',
+                    onTap: film
+                        ? null
+                        : () => _leaveFor(context, jf, track.artistRef?.id),
+                    child: Text(
+                      HonuText.label(
+                        film ? _filmLine(track) : track.artist ?? '',
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: HonuPhoneText.label.copyWith(
+                        color: c.textSecondary,
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: HonuPhoneText.label.copyWith(color: c.textSecondary),
                   ),
                 ),
               ],

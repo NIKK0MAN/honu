@@ -153,6 +153,20 @@ void main() {
     await settle();
     expect(find.text('1'), findsOneWidget);
 
+    // Resizing over and over doesn't creep back through the chapter.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle();
+    expect(find.text('3'), findsOneWidget);
+    for (final width in [420.0, 1920.0, 500.0, 1920.0]) {
+      phoneLayout = phoneWindow = width < 1000;
+      t.view.physicalSize = Size(width, width < 1000 ? 700 + width / 10 : 1080);
+      t.binding.reassembleApplication();
+      await settle();
+    }
+    expect(find.text('3'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await settle();
+
     // The bumpers go to the next chapter's first page, and back.
     Actions.invoke(
       FocusManager.instance.primaryFocus!.context!,

@@ -45,11 +45,17 @@ Future<File> bookFile(Jellyfin jf, MediaItem book) async =>
 /// it); null when you say nowhere.
 Future<File?> saveBookCopy(Jellyfin jf, MediaItem book) async {
   final name = book.name.replaceAll(RegExp(r'[/\\:*?"<>|]'), '').trim();
-  final file = '${name.isEmpty ? fileName(book.id) : name}.${_ext(book)}';
+  final stem = name.isEmpty ? fileName(book.id) : name, ext = _ext(book);
+  final file = '$stem.$ext';
   if (storeBuild && Platform.isMacOS) {
     final to = await getSaveLocation(suggestedName: file);
     // Fetched first: only the file you named may be written there.
     return to == null ? null : (await bookFile(jf, book)).copy(to.path);
   }
-  return jf.downloadTo(book.id, File('$_home/Books/$file'));
+  // Never over a file that's there already.
+  var to = File('$_home/Books/$file');
+  for (var n = 2; to.existsSync(); n++) {
+    to = File('$_home/Books/$stem ($n).$ext');
+  }
+  return jf.downloadTo(book.id, to);
 }

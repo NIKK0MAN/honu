@@ -46,4 +46,13 @@ Hour cue''');
       '- NO.\n- YES >> NO.',
     ]);
   });
+
+  test('a subtitle file made to be slow isn\'t', () {
+    final took = Stopwatch()..start();
+    for (final bad in ['<', r'{\', '1', '&gt;']) {
+      parseCues('00:00:01,000 --> 00:00:02,000\n${bad * 200000}');
+      parseCues('${bad * 200000} --> 00:00:02,000\nHello');
+    }
+    expect(took.elapsed, lessThan(const Duration(seconds: 5)));
+  });
 }

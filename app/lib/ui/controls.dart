@@ -120,11 +120,12 @@ class HonuButton extends StatelessWidget {
       ),
     );
     // Can't be pressed yet: dim and flat (Figma "Works for everyone", 3).
-    return ready
+    final spoken = ready
         ? MergeSemantics(child: Semantics(button: true, child: button))
         : MergeSemantics(
             child: Semantics(button: true, enabled: false, child: button),
           );
+    return stretch ? RowBleed(child: spoken) : spoken;
   }
 }
 

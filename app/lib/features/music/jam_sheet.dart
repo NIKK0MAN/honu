@@ -45,14 +45,9 @@ class _JamSheetState extends State<JamSheet> {
         padding: const EdgeInsets.only(top: 16, bottom: 4),
         child: Text(
           HonuText.label(text),
-          style: HonuText.labelStyle.copyWith(color: c.textSecondary),
+          style: HonuText.labelStyle.copyWith(color: c.textOnPlastic),
         ),
       );
-      String status(Friend f) => switch (f.status) {
-        HonuStatus.away => 'Away',
-        HonuStatus.doNotDisturb => 'Do not disturb',
-        _ => 'Online',
-      };
 
       if (jam == null) {
         // Starting (before there's a jam).
@@ -83,14 +78,16 @@ class _JamSheetState extends State<JamSheet> {
             label('Invite'),
             if (friends.isEmpty)
               Text(
-                'No one online.',
-                style: HonuText.bodySmall.copyWith(color: c.textTertiary),
+                'No one else is online.',
+                style: HonuText.bodySmall.copyWith(color: c.textOnPlastic),
               ),
             for (final f in friends)
               HonuSheetRow(
                 label: f.name,
                 picture: friendFace(f.id, f.name),
-                value: _picked.contains(f.id) ? 'Will invite' : status(f),
+                value: _picked.contains(f.id)
+                    ? 'Will invite'
+                    : presentStatus(f.status),
                 chosen: _picked.contains(f.id),
                 trailing: PickMark(_picked.contains(f.id)),
                 onSelect: () => setState(
@@ -102,6 +99,7 @@ class _JamSheetState extends State<JamSheet> {
             const SizedBox(height: 16),
             HonuButton(
               label: _starting ? 'Starting…' : 'Start',
+              stretch: true,
               onPressed: _start,
             ),
           ],
@@ -127,7 +125,7 @@ class _JamSheetState extends State<JamSheet> {
           if (jam.members.isEmpty)
             Text(
               'No one yet.',
-              style: HonuText.bodySmall.copyWith(color: c.textTertiary),
+              style: HonuText.bodySmall.copyWith(color: c.textOnPlastic),
             ),
           for (final m in jam.members)
             HonuSheetRow(
@@ -140,14 +138,16 @@ class _JamSheetState extends State<JamSheet> {
           if (friends.every((f) => inJam.contains(f.id)))
             Text(
               'No one else is online.',
-              style: HonuText.bodySmall.copyWith(color: c.textTertiary),
+              style: HonuText.bodySmall.copyWith(color: c.textOnPlastic),
             ),
           for (final f in friends)
             if (!inJam.contains(f.id))
               HonuSheetRow(
                 label: f.name,
                 picture: friendFace(f.id, f.name),
-                value: invited.contains(f.id) ? 'Invited' : status(f),
+                value: invited.contains(f.id)
+                    ? 'Invited'
+                    : presentStatus(f.status),
                 chosen: invited.contains(f.id),
                 trailing: PickMark(invited.contains(f.id)),
                 autofocus: f == friends.first,
@@ -158,6 +158,7 @@ class _JamSheetState extends State<JamSheet> {
           const SizedBox(height: 16),
           HonuButton(
             label: 'End jam',
+            stretch: true,
             onPressed: () {
               jams.end();
               Navigator.of(context).pop();

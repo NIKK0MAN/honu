@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart' show startPage;
 import '../../phone/phone_sign_in.dart';
+import '../../phone/phone_sort_sheet.dart'
+    show PhoneSheet, PhoneSheetRow, showPhoneSheet;
 import '../../ui/layout.dart' show phoneLayout;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/session/profiles.dart';
@@ -19,31 +21,57 @@ Profile? profileOf(BuildContext context, Jellyfin jf) =>
         .where((p) => p.userId == jf.userId && p.isServer(jf.baseUrl))
         .firstOrNull;
 
-/// Picks one of [urls] for [profile]'s server; null when dismissed.
+String _where(String url) => isHomeAddress(url) ? 'Home network' : 'Remote';
+
+/// Picks one of [urls] for [profile]'s server ([now] in use); null when
+/// dismissed.
 Future<String?> pickAddress(
   BuildContext context,
   Profile profile,
-  List<String> urls,
-) => showHonuSheet<String>(
-  context,
-  Builder(
-    builder: (sheet) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 8,
-      children: [
-        HonuSheetHeader(eyebrow: profile.serverName, title: 'Which address?'),
-        const SizedBox(height: 16),
-        for (final (i, url) in urls.indexed)
-          HonuSheetRow(
-            label: Uri.parse(url).host,
-            value: isHomeAddress(url) ? 'Home network' : 'Remote',
-            autofocus: i == 0,
-            onSelect: () => Navigator.of(sheet).pop(url),
-          ),
-      ],
+  List<String> urls, {
+  String? now,
+}) {
+  if (phoneLayout) {
+    return showPhoneSheet<String>(
+      context,
+      (sheet) => PhoneSheet(
+        eyebrow: profile.serverName,
+        title: 'Which address?',
+        children: [
+          for (final url in urls)
+            PhoneSheetRow(
+              label: Uri.parse(url).host,
+              value: _where(url),
+              chosen: url == now,
+              onTap: () => Navigator.of(sheet).pop(url),
+            ),
+        ],
+      ),
+    );
+  }
+  return showHonuSheet<String>(
+    context,
+    Builder(
+      builder: (sheet) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          HonuSheetHeader(eyebrow: profile.serverName, title: 'Which address?'),
+          const SizedBox(height: 16),
+          for (final (i, url) in urls.indexed)
+            HonuSheetRow(
+              label: Uri.parse(url).host,
+              value: _where(url),
+              chosen: url == now,
+              trailing: SheetRadio(url == now),
+              autofocus: i == 0,
+              onSelect: () => Navigator.of(sheet).pop(url),
+            ),
+        ],
+      ),
     ),
-  ),
-);
+  );
+}
 
 /// The profile's sign-in ended (replaced, signed out) or is missing: sign
 /// in again on its server, at the first address that answers (home first).
@@ -99,7 +127,7 @@ Future<void> switchAddress(BuildContext context, Jellyfin jf) async {
   if (profile == null || profile.addresses.length < 2) return;
   final urls = await services.store.reachable(profile);
   if (!context.mounted || urls.length < 2) return;
-  final url = await pickAddress(context, profile, urls);
+  final url = await pickAddress(context, profile, urls, now: jf.baseUrl);
   if (url == null || url == jf.baseUrl || !context.mounted) return;
   services.store.prefer(profile, url);
   final opened = await services.store.open(profile, at: url);

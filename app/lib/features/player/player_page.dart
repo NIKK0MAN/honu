@@ -113,22 +113,22 @@ class PlayerPage extends StatelessWidget {
       // Phones (Figma M05): the desktop player, sideways, scaled so the
       // pod's buttons are 44 points on every phone.
       child: phoneLayout
-          ? TvCanvas(
-              width:
-                  // A tablet plays however it's held (in a narrow window,
-                  // smaller).
-                  (isTablet || phoneWindow
-                      ? math.max(520, MediaQuery.sizeOf(context).width)
-                      : MediaQuery.sizeOf(context).longestSide) *
-                  PodButton.phoneSize *
-                  podScale /
-                  44,
-              child: player,
-            )
+          ? TvCanvas(width: playerWidth(context), child: player)
           : player,
     );
   }
 }
+
+/// The width a video's controls are drawn at in the phone layout: its pod's
+/// buttons come out 44 points.
+double playerWidth(BuildContext context) =>
+    // A tablet plays however it's held (in a narrow window, smaller).
+    (isTablet || phoneWindow
+        ? math.max(520, MediaQuery.sizeOf(context).width)
+        : MediaQuery.sizeOf(context).longestSide) *
+    PodButton.phoneSize *
+    podScale /
+    44;
 
 class _Player extends StatefulWidget {
   const _Player({
@@ -293,6 +293,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   final _play = FocusNode();
   final _playNow = FocusNode(); // the up-next pod's Play now
   bool _controls = true;
+  Object? _looks;
   Timer? _hide;
   Timer? _report;
   bool _wasPlaying = false;
@@ -877,6 +878,16 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     }
     _maybeUpNext(v);
     _followSegments(v.position);
+    // About 10 times a second: with the controls away only what still shows.
+    final looks = (
+      v.isInitialized,
+      v.hasError,
+      v.aspectRatio,
+      v.isPlaying,
+      v.isBuffering,
+    );
+    if (!_controls && _drawn == null && looks == _looks) return;
+    _looks = looks;
     setState(() {});
   }
 

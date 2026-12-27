@@ -207,10 +207,6 @@ abstract final class HonuEffects {
     BoxShadow(color: c.shadow, blurRadius: 50, offset: const Offset(0, 24)),
   ];
 
-  static List<BoxShadow> pod(HonuColors c) => [
-    BoxShadow(color: c.shadow, blurRadius: 50, offset: const Offset(0, 20)),
-  ];
-
   /// Background blur sigma for glass, pods (40 in Figma) and sheets (60).
   static const glassSigma = 20.0;
 

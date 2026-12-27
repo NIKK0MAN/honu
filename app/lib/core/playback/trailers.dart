@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../files.dart' show atMost;
 import '../log.dart';
 import '../home_dir.dart';
 
@@ -228,7 +229,7 @@ Future<({String url, Future<void> Function() close})?> _serveTrimmed(
   try {
     final client = HttpClient();
     final res = await (await client.getUrl(Uri.parse(master))).close();
-    text = await res.transform(utf8.decoder).join();
+    text = await atMost(res, 5 << 20).transform(utf8.decoder).join();
     client.close();
   } on Object catch (e) {
     log('[trailer] playlist: $e');

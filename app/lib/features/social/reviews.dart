@@ -145,6 +145,21 @@ class _ReviewCardsState extends State<ReviewCards> {
   static const _mine = '';
   String? _open; // whose review is open: a user id, or [_mine]
 
+  String get _kept => 'reviews ${widget.item.id}';
+
+  // The window changed size: the one that was open.
+  @override
+  void initState() {
+    super.initState();
+    _open = carriedOver(_kept);
+  }
+
+  @override
+  void deactivate() {
+    carryOver(_kept, _open);
+    super.deactivate();
+  }
+
   @override
   Widget build(BuildContext context) {
     final mine = widget.reviews.reviews.where((r) => r.mine).firstOrNull;
@@ -530,7 +545,7 @@ class _FriendReviewState extends State<_FriendReview> {
           ? _button(HonuIcons.up, 'Close', widget.onToggle)
           : _button(
               HonuIcons.lines,
-              "Read ${r.name}'s review",
+              'Read ${r.name}’s review',
               widget.onToggle,
             ),
     );
@@ -546,7 +561,7 @@ class _FriendReviewState extends State<_FriendReview> {
           focusNode: _node,
           labelled: false, // its own buttons are inside
           semanticLabel: widget.open
-              ? "${r.name}'s review, $stars: $words"
+              ? '${r.name}’s review, $stars: $words'
               : has
               ? '${r.name}, $stars, with a review'
               : '${r.name}, $stars',
@@ -654,8 +669,21 @@ class _YourReviewState extends State<_YourReview>
     duration: HonuPod.growTime * 2,
     value: widget.open ? 1 : 0,
   );
-  late double _stars = widget.mine?.stars ?? 0;
-  late final _words = TextEditingController(text: widget.mine?.text ?? '');
+  String get _kept => 'review ${widget.item.id}';
+
+  /// What was being written as the window changed size.
+  late final _was = carriedOver<({double stars, String words})>(_kept);
+  late double _stars = _was?.stars ?? widget.mine?.stars ?? 0;
+  late final _words = TextEditingController(
+    text: _was?.words ?? widget.mine?.text ?? '',
+  );
+
+  @override
+  void deactivate() {
+    carryOver(_kept, widget.open ? (stars: _stars, words: _words.text) : null);
+    super.deactivate();
+  }
+
   final _node = FocusNode();
   final _pillNode = FocusNode();
   final _keysScope = FocusScopeNode(); // TV: the open keyboard keeps focus

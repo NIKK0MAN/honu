@@ -9,6 +9,7 @@ import '../playback/open_item.dart';
 import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
+import '../playback/play.dart' show toggleFavourite;
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart' show canDownload, deviceWord, refreshPages;
@@ -41,14 +42,12 @@ class AlbumMenu extends StatelessWidget {
   );
 }
 
-/// The album or playlist menu (also the playlist pod's Settings button);
-/// [onDeleted] runs once you delete the playlist.
+/// The album or playlist menu.
 Future<void> showAlbumMenu(
   BuildContext context,
   Jellyfin jf,
-  MediaItem album, {
-  VoidCallback? onDeleted,
-}) async {
+  MediaItem album,
+) async {
   // Kept across the wait, so a right-click's menu still opens at the
   // pointer (as the song menu's).
   final at = menuAt;
@@ -94,19 +93,6 @@ Future<void> showAlbumMenu(
               title: album.name,
             ),
             if (!isCompactSheet(sheet)) const SizedBox(height: 16),
-            if (canEdit)
-              HonuSheetRow(
-                label: 'Edit playlist',
-                icon: HonuIcons.pencil,
-                onSelect: () => run(() async {
-                  final saved = await showNewPlaylist(
-                    context,
-                    jf,
-                    playlist: album,
-                  );
-                  if (saved != null) refreshPages.value++;
-                }),
-              ),
             // A guest in a jam: its songs go to the jam.
             if (music != null && jams.joined != null && !music.active)
               HonuSheetRow(
@@ -149,6 +135,37 @@ Future<void> showAlbumMenu(
                 ),
               ),
             ],
+            HonuSheetRow(
+              label: album.isFavorite
+                  ? 'Remove from favourites'
+                  : 'Add to favourites',
+              icon: HonuIcons.heart,
+              onSelect: () => run(() => toggleFavourite(jf, album, () {})),
+            ),
+            if (canDownload)
+              if (kept.any((d) => !d.done) ||
+                  (kept.isNotEmpty && kept.length == album.childCount))
+                HonuSheetRow(
+                  label: keptChoice.label,
+                  icon: keptChoice.icon,
+                  danger: keptChoice.danger,
+                  onSelect: () => run(() async => keptChoice.act()),
+                )
+              else ...[
+                HonuSheetRow(
+                  label: 'Download to this $deviceWord',
+                  icon: HonuIcons.download,
+                  onSelect: () => run(() => downloadAlbum(context, jf, album)),
+                ),
+                // Part of it is here (or how many it has isn't known).
+                if (kept.isNotEmpty)
+                  HonuSheetRow(
+                    label: keptChoice.label,
+                    icon: keptChoice.icon,
+                    danger: keptChoice.danger,
+                    onSelect: () => run(() async => keptChoice.act()),
+                  ),
+              ],
             if (artist != null && !album.isPlaylist)
               HonuSheetRow(
                 label: 'Go to artist',
@@ -166,50 +183,28 @@ Future<void> showAlbumMenu(
                   ),
                 ),
               ),
-            HonuSheetRow(
-              label: album.isFavorite
-                  ? 'Remove from favourites'
-                  : 'Add to favourites',
-              icon: HonuIcons.heart,
-              onSelect: () => run(() async {
-                try {
-                  await jf.setFavorite(album.id, !album.isFavorite);
-                } on JellyfinException {
-                  // Unchanged; the menu shows the server's state next time.
-                }
-              }),
-            ),
-            if (canDownload)
-              if (kept.any((d) => !d.done) ||
-                  (kept.isNotEmpty && kept.length == album.childCount))
-                HonuSheetRow(
-                  label: keptChoice.label,
-                  icon: keptChoice.icon,
-                  onSelect: () => run(() async => keptChoice.act()),
-                )
-              else ...[
-                HonuSheetRow(
-                  label: 'Download to this $deviceWord',
-                  icon: HonuIcons.download,
-                  onSelect: () => run(() => downloadAlbum(context, jf, album)),
-                ),
-                // Part of it is here (or how many it has isn't known).
-                if (kept.isNotEmpty)
-                  HonuSheetRow(
-                    label: keptChoice.label,
-                    icon: keptChoice.icon,
-                    onSelect: () => run(() async => keptChoice.act()),
-                  ),
-              ],
+            if (canEdit)
+              HonuSheetRow(
+                label: 'Edit playlist',
+                icon: HonuIcons.pencil,
+                onSelect: () => run(() async {
+                  final saved = await showNewPlaylist(
+                    context,
+                    jf,
+                    playlist: album,
+                  );
+                  if (saved != null) refreshPages.value++;
+                }),
+              ),
             if (rights.own)
               HonuSheetRow(
                 label: 'Delete playlist',
                 icon: HonuIcons.del,
+                danger: true,
                 onSelect: () => run(() async {
                   if (!context.mounted) return;
                   if (await confirmDeletePlaylist(context, jf, album)) {
                     refreshPages.value++;
-                    onDeleted?.call();
                   }
                 }),
               ),

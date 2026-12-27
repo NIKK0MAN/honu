@@ -54,7 +54,7 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.music,
+    listenable: widget.music.changes, // not its clock
     builder: (context, _) {
       final music = widget.music;
       final track = music.current;

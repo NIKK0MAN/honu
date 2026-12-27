@@ -108,6 +108,11 @@ public sealed class SocialStore
     {
         lock (_lock)
         {
+            if (_saved.Statuses.TryGetValue(user, out var was) && was == status)
+            {
+                return;
+            }
+
             _saved.Statuses[user] = status;
             Save();
         }
@@ -120,6 +125,11 @@ public sealed class SocialStore
     /// <param name="device">Which of their devices.</param>
     public void CheckIn(Guid user, bool idle, Guid? reading = null, string device = "")
     {
+        if (device.Length > QueueStore.DeviceIdMax)
+        {
+            device = device[..QueueStore.DeviceIdMax];
+        }
+
         bool opened;
         lock (_lock)
         {
@@ -134,6 +144,11 @@ public sealed class SocialStore
             foreach (var gone in devices.Where(s => _now() - s.Value.At >= CheckInWindow).Select(s => s.Key).ToList())
             {
                 devices.Remove(gone);
+            }
+
+            if (devices.Count >= QueueStore.DevicesMax && !devices.ContainsKey(device))
+            {
+                devices.Remove(devices.MinBy(s => s.Value.At).Key);
             }
 
             devices[device] = (_now(), idle, reading);
@@ -353,7 +368,8 @@ public sealed class SocialStore
     /// <returns>The review as saved.</returns>
     public Review SetReview(Guid user, Guid item, double stars, string? text)
     {
-        var whole = Math.Clamp(Math.Round(stars, MidpointRounding.AwayFromZero), 1, 10);
+        // One that isn't a number can't be written, and nothing after it saves.
+        var whole = double.IsNaN(stars) ? 1 : Math.Clamp(Math.Round(stars, MidpointRounding.AwayFromZero), 1, 10);
         var words = text?.Trim();
         if (words?.Length > ReviewMax)
         {

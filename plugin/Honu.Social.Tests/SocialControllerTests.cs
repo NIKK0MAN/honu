@@ -192,6 +192,22 @@ public class SocialControllerTests
         Assert.Equal(Guid.Empty.ToString(), Assert.Single(parties.Of(_bo.Id)).ItemId);
     }
 
+    [Fact]
+    public void AReviewNeedsARealNumber() =>
+        Assert.IsType<BadRequestResult>(Controller().SaveReview(_film.Id, new() { Stars = double.NaN }));
+
+    [Fact]
+    public void OnlyTheHostSeesWhichDeviceTheJamIsOn()
+    {
+        var jams = new JamStore();
+        jams.Start(_ana.Id, "anas-mac", false, new());
+        var jam = jams.Of(_ana.Id).Single();
+        jams.Join(jam.Id, _bo.Id);
+        Assert.DoesNotContain("anas-mac", JsonSerializer.Serialize(Controller(jams: jams).Jams().Value));
+        jams.Start(_bo.Id, "bos-mac", false, new());
+        Assert.Contains("bos-mac", JsonSerializer.Serialize(Controller(jams: jams).Jams().Value));
+    }
+
     private void ShowsNothing()
     {
         var ana = AnaAsBoSeesHer();
@@ -216,7 +232,7 @@ public class SocialControllerTests
     }
 
     // As Bo asks.
-    private SocialController Controller(SessionInfo? playing = null, PartyStore? parties = null) =>
+    private SocialController Controller(SessionInfo? playing = null, PartyStore? parties = null, JamStore? jams = null) =>
         new SocialController(
             _store,
             Fake.Of<ISessionManager>(new() { ["get_Sessions"] = _ => playing == null ? [] : new[] { playing } }),
@@ -227,7 +243,7 @@ public class SocialControllerTests
             }),
             Fake.Of<ILibraryManager>(new() { ["GetItemById"] = a => (Guid)a[0]! == Guid.Empty ? throw new ArgumentException("empty")
                 : (Guid)a[0]! == _film.Id ? _film : (Guid)a[0]! == _song.Id ? _song : null }),
-            new JamStore(),
+            jams ?? new JamStore(),
             parties!,
             null!,
             null!,
@@ -260,7 +276,7 @@ public class SocialControllerTests
 
     private sealed class Song : MediaBrowser.Controller.Entities.Audio.Audio
     {
-        public override bool IsVisible(User user, bool skipAllowedTagsCheck = false) => true;
+        public override bool IsVisibleStandalone(User user) => true;
     }
 
     // Jellyfin's own check needs a whole server behind it.
@@ -268,7 +284,10 @@ public class SocialControllerTests
     {
         public bool Hidden { get; set; }
 
-        public override bool IsVisible(User user, bool skipAllowedTagsCheck = false) => !Hidden;
+        // A library they can't open: only this one knows.
+        public override bool IsVisible(User user, bool skipAllowedTagsCheck = false) => true;
+
+        public override bool IsVisibleStandalone(User user) => !Hidden;
     }
 }
 

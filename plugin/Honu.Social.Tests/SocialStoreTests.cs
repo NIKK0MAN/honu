@@ -237,6 +237,9 @@ public class SocialStoreTests
         Assert.Equal(SocialStore.ReviewMax, forAna[0].Text!.Length);
         Assert.Equal(new[] { Bo, Ana }, s.ReviewsOf(Film, Bo).Select(r => r.UserId));
         Assert.Equal(4, s.SetReview(Bo, Film, 4.3, "").Stars);
+
+        // "NaN" once stopped every later save.
+        Assert.Equal(1, s.SetReview(Bo, Film, double.NaN, null).Stars);
         Assert.Null(s.ReviewsOf(Film, Bo)[0].Text);
         Assert.Equal(1, s.SetReview(Bo, Show, 0, null).Stars);
         Assert.Equal(1, s.StarsBy(Bo)[Show]);

@@ -165,12 +165,11 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
   LaneMode get _mode =>
       _music.active || _remote != null ? widget.lane.mode : LaneMode.hidden;
 
-  /// On a page's pod, up with its pill when its menu opens.
-  // Follows the page's pod, centred on desktop split pages ([podRight]).
-  // (A small desktop window is narrower than the canvas, which is centred.)
+  /// Follows the page's pod, centred on desktop split pages ([podRight]).
+  /// (A small desktop window is narrower than the canvas, which is centred.)
   Rect get _nestedNow => _nested.translate(
     96 - podRight(context) - (1920 - MediaQuery.sizeOf(context).width) / 2,
-    -widget.lane.rise * podScale,
+    0,
   );
 
   @override
@@ -224,7 +223,9 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
       _tick?.cancel();
       _tick = null;
     }
-    if (_menuOpen && _mode != LaneMode.full) _menuOpen = false;
+    if (_menuOpen && (_mode != LaneMode.full || phoneLayout)) {
+      _menuOpen = false;
+    }
     // Phones draw their own (see build): this one would turn unseen.
     if (!_playing || phoneLayout) {
       _spin.stop();
@@ -237,7 +238,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
       _travel = layoutJustChanged ? Duration.zero : _move;
       _choreograph(mode);
     } else if (mode == LaneMode.nested && _spot != _nestedNow) {
-      // The page's pod grew or shrank: in step with it.
+      // The page's pod moved: in step with it.
       _travel = HonuPod.growTime;
       _spot = _nestedNow;
     }

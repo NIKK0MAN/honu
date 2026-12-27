@@ -130,7 +130,7 @@ Future<void> showPlaylistMakers(
               icon: HonuIcons.user,
               label: name,
               value: role,
-              onTap: () {},
+              onTap: null,
             ),
         ],
       ),

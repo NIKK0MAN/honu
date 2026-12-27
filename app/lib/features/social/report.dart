@@ -35,11 +35,21 @@ Future<bool> reportOrBlock(
       ),
     (_Do.block, 'Block $name', HonuIcons.del, true),
     if (item != null && social.admin)
-      (_Do.delete, 'Delete this review', HonuIcons.trash, true),
+      (_Do.delete, 'Delete this review', HonuIcons.del, true),
   ]);
   if (what == null || !context.mounted) return false;
+  if (what == _Do.delete &&
+      !(await askFirst(
+        context,
+        eyebrow: name,
+        title: 'Delete this review?',
+        body: 'It goes for everyone, and can’t be undone.',
+        yes: 'Delete it',
+      ))) {
+    return false;
+  }
   String? why;
-  if (what == _Do.report) {
+  if (what == _Do.report && context.mounted) {
     why = await _ask<String>(context, 'Report $name', 'What’s wrong?', [
       for (final reason in const [
         'Bullying or threats',
@@ -119,10 +129,11 @@ Future<T?> _ask<T>(
             children: [
               HonuSheetHeader(eyebrow: eyebrow, title: title),
               const SizedBox(height: 8),
-              for (final (i, (value, label, icon, _)) in choices.indexed)
+              for (final (i, (value, label, icon, danger)) in choices.indexed)
                 HonuSheetRow(
                   label: label,
                   icon: icon,
+                  danger: danger,
                   autofocus: i == 0,
                   onSelect: () => Navigator.of(sheet).pop(value),
                 ),

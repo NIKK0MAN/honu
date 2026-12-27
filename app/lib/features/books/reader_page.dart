@@ -76,6 +76,10 @@ class _ReaderPageState extends State<ReaderPage>
   /// The left page of the spread showing (always even).
   int _left = 0;
 
+  /// Where you last went, kept through every new layout: worked out again
+  /// from its page, it would slip back a little each time.
+  ({int chapter, double at})? _at;
+
   /// The EPUB laid out into pages, for the text settings in [_laidFor].
   List<_Laid> _laid = const [];
   Object? _laidFor;
@@ -241,7 +245,7 @@ class _ReaderPageState extends State<ReaderPage>
 
   void _savePlace() {
     if (_chapters == null || _pageCount == 0) return;
-    final p = _place;
+    final p = _at ?? _place;
     _settings?.setBookPlace(widget.book.id, p.chapter, p.at, _done);
   }
 
@@ -249,6 +253,7 @@ class _ReaderPageState extends State<ReaderPage>
   void _show(int page, {bool animate = true}) {
     final to = (page.clamp(0, math.max(0, _pageCount - 1)) ~/ _step) * _step;
     if (to == _left) return;
+    _at = null;
     if (animate) {
       setState(() {
         _turnFrom = _left;
@@ -258,6 +263,7 @@ class _ReaderPageState extends State<ReaderPage>
     } else {
       setState(() => _left = to);
     }
+    _at = _place;
     _savePlace();
   }
 
@@ -489,10 +495,11 @@ class _ReaderPageState extends State<ReaderPage>
     if (chapters == null || _isPdf) {
       if (_goTo case final go?) {
         _left = go.chapter;
+        _at = go;
         _goTo = null;
       }
       // (Also when the window went from one page at a time to two.)
-      _left = (_left ~/ _step) * _step;
+      _left = ((_at?.chapter ?? _left) ~/ _step) * _step;
       return;
     }
     final key = (
@@ -514,14 +521,15 @@ class _ReaderPageState extends State<ReaderPage>
     _still?.cancel();
     _isStill = false;
     _laidOnPhone = phoneLayout;
-    final keep = _goTo ?? (_laid.isEmpty ? null : _place);
+    final keep = _goTo ?? _at ?? (_laid.isEmpty ? null : _place);
+    _at = keep;
     _laid = _paginate(chapters, styles, scaler, textHeight, width);
     _laidFor = key;
     _goTo = null;
     if (keep != null) {
       final first = _firstOf(keep.chapter);
       final count = _laid.where((p) => p.chapter == keep.chapter).length;
-      final page = first + (keep.at * count).floor();
+      final page = first + (keep.at * count + 1e-6).floor();
       _left = (page.clamp(0, math.max(0, _laid.length - 1)) ~/ _step) * _step;
     }
   }
@@ -848,15 +856,8 @@ class _ReaderPageState extends State<ReaderPage>
     Widget group(String label, List<Widget> chips) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 20, bottom: 10),
-          child: Text(
-            HonuText.label(label),
-            style: HonuPhoneText.label.copyWith(
-              color: context.colors.textSecondary,
-            ),
-          ),
-        ),
+        PhoneMenuSection(label),
+        const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 8, children: chips),
       ],
     );
@@ -873,6 +874,7 @@ class _ReaderPageState extends State<ReaderPage>
                 group('Text size', [
                   for (final v in _sizes)
                     PhoneChip(
+                      flat: true,
                       label: pct(v),
                       lit: (s.readerScale - v).abs() < 0.01,
                       onPressed: () => s.readerScale = v,
@@ -881,6 +883,7 @@ class _ReaderPageState extends State<ReaderPage>
                 group('Line spacing', [
                   for (final v in ReaderSpacing.values)
                     PhoneChip(
+                      flat: true,
                       label: v.label,
                       lit: s.readerSpacing == v,
                       onPressed: () => s.readerSpacing = v,
@@ -890,6 +893,7 @@ class _ReaderPageState extends State<ReaderPage>
               group('Page', [
                 for (final v in ReaderPaper.values)
                   PhoneChip(
+                    flat: true,
                     label: v.label,
                     lit: s.readerPaper == v,
                     onPressed: () => s.readerPaper = v,

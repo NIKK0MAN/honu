@@ -74,9 +74,9 @@ public class SocialController : ControllerBase
     private string Device => User.Claims.FirstOrDefault(c => c.Type == "Jellyfin-DeviceId")?.Value ?? string.Empty;
 
     // An item, if this person may see it: a library can be hidden from
-    // them, or have an age limit.
+    // them, or have an age limit (IsVisible knows only the age limit).
     private BaseItem? Visible(Guid item, Jellyfin.Database.Implementations.Entities.User? to) =>
-        to != null && item != Guid.Empty && _library.GetItemById(item) is { } found && found.IsVisible(to) ? found : null;
+        to != null && item != Guid.Empty && _library.GetItemById(item) is { } found && found.IsVisibleStandalone(to) ? found : null;
 
     /// <summary>
     /// Checks the asking user in (the app calls this every few seconds) and
@@ -371,6 +371,12 @@ public class SocialController : ControllerBase
             return NotFound();
         }
 
+        // Jellyfin reads "NaN" as a number.
+        if (!double.IsFinite(review.Stars))
+        {
+            return BadRequest();
+        }
+
         if (WordFilter.Refuses(review.Text))
         {
             return UnprocessableEntity();
@@ -466,7 +472,7 @@ public class SocialController : ControllerBase
     {
         jam.Id,
         Host = new { Id = jam.Host, Name = NameOf(jam.Host) },
-        jam.DeviceId,
+        DeviceId = jam.Host == me ? jam.DeviceId : string.Empty,
         jam.GuestsControl,
         Members = People(jam.Members, me),
         Invited = People(jam.Invited, me),
@@ -475,7 +481,7 @@ public class SocialController : ControllerBase
         jam.State.PositionMs,
         jam.State.Playing,
         jam.State.Volume,
-        AgeMs = (long)(DateTime.UtcNow - jam.At).TotalMilliseconds,
+        AgeMs = (long)(DateTime.UtcNow - jam.HostSeen).TotalMilliseconds,
         Role = jam.Host == me ? "host"
             : jam.Members.Contains(me) ? "member"
             : jam.Invited.Contains(me) ? "invited"

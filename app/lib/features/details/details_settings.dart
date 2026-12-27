@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/session/settings.dart' show SubtitleSize;
+import '../../core/layout_mode.dart' show carriedOver, carryOver;
 import '../../ui/layout.dart' show phoneLayout;
+import '../downloads/download_parts.dart' show Picks;
 import '../../ui/pod_menu.dart' show PodMenuRow;
 import '../library/edit_item.dart' show canEditLibrary, libraryRows;
 import '../onboarding/services.dart';
@@ -24,6 +26,15 @@ enum DetailsLevel {
   const DetailsLevel(this.label);
   final String label;
 }
+
+typedef _Chosen = ({
+  String? version,
+  PlaybackSource? source,
+  String? sourceId,
+  int? audio,
+  int? subtitle,
+  Picks? picks,
+});
 
 mixin DetailsSettings<T extends StatefulWidget> on State<T> {
   Jellyfin get settingsServer;
@@ -53,6 +64,38 @@ mixin DetailsSettings<T extends StatefulWidget> on State<T> {
   PlaybackSource? source;
   String? sourceId;
   int? audioTrack, subtitleTrack;
+
+  /// Episodes chosen to download (Figma M04b); null: not choosing.
+  Picks? picks;
+
+  String get _kept => 'details ${settingsItem.id}';
+
+  @override
+  void initState() {
+    super.initState();
+    // The window changed size: what was chosen on the page before.
+    if (carriedOver<_Chosen>(_kept) case final was?) {
+      versionId = was.version;
+      source = was.source;
+      sourceId = was.sourceId;
+      audioTrack = was.audio;
+      subtitleTrack = was.subtitle;
+      picks = was.picks;
+    }
+  }
+
+  @override
+  void deactivate() {
+    carryOver(_kept, (
+      version: versionId,
+      source: source,
+      sourceId: sourceId,
+      audio: audioTrack,
+      subtitle: subtitleTrack,
+      picks: picks,
+    ));
+    super.deactivate();
+  }
 
   /// An admin: Settings ends with the Library group (D12).
   bool canEdit = false;

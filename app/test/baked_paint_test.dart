@@ -113,6 +113,21 @@ void main() {
     expect(_baked(t), isTrue);
   });
 
+  testWidgets('a window grown to the desktop layout drops the picture', (
+    t,
+  ) async {
+    Widget face(bool on) => page(
+      PlasticFace(focused: on, child: const SizedBox.square(dimension: 52)),
+    );
+    await t.pumpWidget(face(false));
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    expect(_baked(t), isTrue);
+    phoneLayout = false;
+    await t.pumpWidget(face(true));
+    expect(_baked(t), isFalse);
+  });
+
   testWidgets('TV and desktop are always drawn live', (t) async {
     phoneLayout = false;
     await t.pumpWidget(page(const PodPill(size: Size(354, 60))));

@@ -114,6 +114,7 @@ void main() {
   final posted = <String>[];
   final acks = <int>[], stopped = <String>[];
   var over = false; // the jam, when joined
+  final asked = <String>[], missing = <String>{};
 
   setUp(() async {
     VideoPlayerPlatform.instance = _FakeAudio();
@@ -121,6 +122,7 @@ void main() {
     todo = [];
     posted.clear();
     acks.clear();
+    asked.clear();
     stopped.clear();
     over = false;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -128,6 +130,7 @@ void main() {
       final body = await utf8.decoder.bind(req).join();
       final path = req.uri.path;
       if (req.method != 'GET') posted.add('${req.method} $path');
+      if (path == '/Items') asked.add('${req.uri}');
       final Object? reply = switch (path) {
         '/HonuSocial/Jams' => listed,
         '/Sessions' || '/HonuSocial/Queues' => const [], // no other devices
@@ -145,7 +148,8 @@ void main() {
         '/Items' => {
           'Items': [
             for (final id in req.uri.queryParameters['ids']!.split(','))
-              {'Id': id, 'Type': 'Audio', 'Name': 'Song $id'},
+              if (!missing.contains(id))
+                {'Id': id, 'Type': 'Audio', 'Name': 'Song $id'},
           ],
         },
         _ => <String, Object?>{},
@@ -456,5 +460,20 @@ void main() {
     jf.close();
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 16));
+  });
+
+  test('a song the server doesn\'t have is asked for once', () async {
+    listed = [
+      _jam('member', items: ['gone']),
+    ];
+    missing.add('gone');
+    addTearDown(missing.clear);
+    jams.attach(jf, MusicPlayer());
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    for (var i = 0; i < 3; i++) {
+      await jams.lookNow();
+      await settle();
+    }
+    expect(asked.where((a) => a.contains('gone')), hasLength(1));
   });
 }

@@ -136,6 +136,8 @@ Future<void> showItemMenu(
       ? 'Episode'
       : item.isCollection
       ? 'Collection'
+      : item.isBook
+      ? 'Book'
       : 'Movie';
   final runtime = item.runtime;
   final eyebrow = [
@@ -226,6 +228,7 @@ class _ItemSheetState extends State<_ItemSheet> {
     return HonuSheetRow(
       label: c.label,
       icon: c.icon,
+      danger: c.danger,
       onSelect: () => _leave(c.act),
     );
   }
@@ -250,9 +253,9 @@ class _ItemSheetState extends State<_ItemSheet> {
         ),
         if (!item.isCollection)
           HonuSheetRow(
-            label: item.played ? 'Mark as unwatched' : 'Mark as watched',
+            label:
+                'Mark as ${item.played ? 'un' : ''}${item.isBook ? 'read' : 'watched'}',
             icon: HonuIcons.check,
-            value: item.played ? 'Watched' : null,
             onSelect: () => _flip(played: !item.played),
           ),
         HonuSheetRow(
@@ -260,7 +263,6 @@ class _ItemSheetState extends State<_ItemSheet> {
               ? 'Remove from favourites'
               : 'Add to favourites',
           icon: HonuIcons.heart,
-          value: item.isFavorite ? 'Favourite' : null,
           onSelect: () => _flip(favorite: !item.isFavorite),
         ),
         if (canDownload && !item.isSeries && !item.isCollection) _download(),
@@ -289,7 +291,7 @@ class _ItemSheetState extends State<_ItemSheet> {
         if (widget.onProfile case final profile?)
           for (final p in widget.people)
             HonuSheetRow(
-              label: "View ${p.name}'s profile",
+              label: 'View ${p.name}’s profile',
               icon: HonuIcons.user,
               onSelect: () => _leave(() => profile(p.id)),
             ),

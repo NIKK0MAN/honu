@@ -84,6 +84,7 @@ class _SignInPageState extends State<SignInPage> {
 
   @override
   void dispose() {
+    releaseLayout(this);
     _poll?.cancel();
     _user.dispose();
     _pass.dispose();
@@ -114,8 +115,16 @@ class _SignInPageState extends State<SignInPage> {
     _signIn();
   }
 
+  /// The window's layout waits while a code shows: the new page would ask
+  /// for another.
+  void _showCode(bool on) {
+    on ? layoutHeldBy.value = this : releaseLayout(this);
+    setState(() => _quick = on);
+  }
+
   Future<void> _signIn() async {
     if (_username.isEmpty || _busy) return;
+    layoutHeldBy.value = this;
     setState(() {
       _busy = true;
       _problem = null;
@@ -132,6 +141,7 @@ class _SignInPageState extends State<SignInPage> {
             : 'Can’t reach ${widget.server.name}.';
       });
     } finally {
+      releaseLayout(this);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -160,7 +170,7 @@ class _SignInPageState extends State<SignInPage> {
       // B on the Quick Connect code goes back to the password.
       canPop: !_quick,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) setState(() => _quick = false);
+        if (!popped) _showCode(false);
       },
       child: Scaffold(
         body: Stack(
@@ -285,7 +295,7 @@ class _SignInPageState extends State<SignInPage> {
             HonuButton(
               label: 'Quick Connect',
               size: HonuButtonSize.small,
-              onPressed: () => setState(() => _quick = true),
+              onPressed: () => _showCode(true),
             ),
         ],
       ),
@@ -349,7 +359,7 @@ class _SignInPageState extends State<SignInPage> {
       HonuButton(
         label: 'Quick Connect',
         size: HonuButtonSize.small,
-        onPressed: () => setState(() => _quick = true),
+        onPressed: () => _showCode(true),
       ),
     ],
   ];
@@ -395,7 +405,7 @@ class _SignInPageState extends State<SignInPage> {
       size: HonuButtonSize.small,
       lit: desktopLayout,
       autofocus: true,
-      onPressed: () => setState(() => _quick = false),
+      onPressed: () => _showCode(false),
     ),
   ];
 }

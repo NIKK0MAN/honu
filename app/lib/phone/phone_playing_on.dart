@@ -10,9 +10,8 @@ import '../core/playback/jams.dart';
 import '../core/playback/music.dart';
 import '../features/music/playing_on.dart';
 import '../features/social/social.dart';
-import '../ui/controls.dart' show PlasticSwitch;
 import '../ui/icons.dart';
-import '../ui/nav.dart' show HonuStatus;
+import '../ui/nav.dart' show presentStatus;
 import '../ui/sheet.dart' show SheetRadio;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -45,7 +44,7 @@ class PhonePlayingOn extends StatelessWidget {
     listenable: Listenable.merge([devices, jams, music, ?Social.current]),
     builder: (context, _) => switch (page) {
       PlayingOnPage.devices => ListView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
         children: [
           _Header(eyebrow: 'Music', title: playingOnTitle()),
           for (final row in playingOnRows(
@@ -99,12 +98,12 @@ class _Header extends StatelessWidget {
         children: [
           Text(
             HonuText.label(eyebrow),
-            style: HonuPhoneText.label.copyWith(color: c.textSecondary),
+            style: HonuPhoneText.label.copyWith(color: c.textOnPlastic),
           ),
           Text(
             title,
             style: HonuPhoneText.title.copyWith(
-              fontSize: 28,
+              fontSize: 24,
               color: c.textPrimary,
             ),
           ),
@@ -140,24 +139,11 @@ class _JamState extends State<_Jam> {
     if (mounted) setState(() => _starting = false);
   }
 
-  String _status(Friend f) => switch (f.status) {
-    HonuStatus.away => 'Away',
-    HonuStatus.doNotDisturb => 'Do not disturb',
-    _ => 'Online',
-  };
-
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final jam = jams.hosting;
     final friends = Social.current?.online ?? const <Friend>[];
-    Widget label(String text) => Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 6),
-      child: Text(
-        HonuText.label(text),
-        style: HonuPhoneText.label.copyWith(color: c.textSecondary),
-      ),
-    );
     Widget note(String text) =>
         Text(text, style: HonuPhoneText.body.copyWith(color: c.textOnPlastic));
     bool invited(String id) => jam?.invited.any((m) => m.id == id) ?? false;
@@ -168,53 +154,24 @@ class _JamState extends State<_Jam> {
               'Plays here. Anyone nearby can join.',
               style: HonuPhoneText.body.copyWith(color: c.textSecondary),
             ),
-            label('Guests'),
-            // A plain row with its toggle, as the tray's other rows.
-            Semantics(
-              container: true,
-              button: true,
-              toggled: _control,
-              enabled: true,
-              label: 'Guests can control playback',
-              excludeSemantics: true,
+            PhoneMenuSection('Guests'),
+            PhoneMenuRow(
+              label: 'Can control playback',
+              on: _control,
+              trailing: phoneSwitch(c, on: _control),
               onTap: () => setState(() => _control = !_control),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _control = !_control),
-                child: SizedBox(
-                  height: phoneControl,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Can control playback',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: HonuPhoneText.body.copyWith(
-                            color: c.textPrimary,
-                          ),
-                        ),
-                      ),
-                      PlasticSwitch(
-                        value: _control,
-                        size: const Size(50, 28),
-                        track: _control ? c.accentSage : c.surfaceGlassStrong,
-                        knob: c.focusFill,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ),
-            label('Invite'),
-            if (friends.isEmpty) note('No one online.'),
+            PhoneMenuSection('Invite'),
+            if (friends.isEmpty) note('No one else is online.'),
             for (final f in friends)
               PhoneSheetRow(
                 label: f.name,
                 leading: friendFace(f.id, f.name, size: 28),
                 chosen: _picked.contains(f.id),
                 many: true,
-                value: _picked.contains(f.id) ? 'Will invite' : _status(f),
+                value: _picked.contains(f.id)
+                    ? 'Will invite'
+                    : presentStatus(f.status),
                 onTap: () => setState(
                   () => _picked.contains(f.id)
                       ? _picked.remove(f.id)
@@ -222,12 +179,9 @@ class _JamState extends State<_Jam> {
                 ),
               ),
             const SizedBox(height: 16),
-            Center(
-              child: PhoneChip(
-                label: _starting ? 'Starting…' : 'Start',
-                control: true,
-                onPressed: _start,
-              ),
+            PhoneButton(
+              label: _starting ? 'Starting…' : 'Start',
+              onPressed: _start,
             ),
           ]
         : <Widget>[
@@ -239,7 +193,7 @@ class _JamState extends State<_Jam> {
                   'Jam · ${jam.people} '
                   '${jam.people == 1 ? 'person' : 'people'}',
             ),
-            label('In the jam'),
+            PhoneMenuSection('In the jam'),
             if (jam.members.isEmpty) note('No one yet.'),
             for (final m in jam.members)
               PhoneMenuRow(
@@ -248,7 +202,7 @@ class _JamState extends State<_Jam> {
                 value: 'Remove',
                 onTap: () => jams.remove(m.id),
               ),
-            label('Invite'),
+            PhoneMenuSection('Invite'),
             if (friends.every((f) => jam.members.any((m) => m.id == f.id)))
               note('No one else is online.'),
             for (final f in friends)
@@ -258,25 +212,22 @@ class _JamState extends State<_Jam> {
                   leading: friendFace(f.id, f.name, size: 28),
                   chosen: invited(f.id),
                   many: true,
-                  value: invited(f.id) ? 'Invited' : _status(f),
+                  value: invited(f.id) ? 'Invited' : presentStatus(f.status),
                   onTap: () => invited(f.id)
                       ? jams.remove(f.id) // take the invite back
                       : jams.invite(f.id),
                 ),
             const SizedBox(height: 24),
-            Center(
-              child: PhoneChip(
-                label: 'End jam',
-                control: true,
-                onPressed: () {
-                  jams.end();
-                  widget.onDone();
-                },
-              ),
+            PhoneButton(
+              label: 'End jam',
+              onPressed: () {
+                jams.end();
+                widget.onDone();
+              },
             ),
           ];
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
       children: children,
     );
   }

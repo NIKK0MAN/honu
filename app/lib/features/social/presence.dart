@@ -944,11 +944,7 @@ class _FriendLine extends StatelessWidget {
                 if (friend.status != null)
                   HonuStatusGlyph(friend.status!, size: 10),
                 Text(
-                  HonuText.label(switch (friend.status) {
-                    HonuStatus.away => 'Away',
-                    HonuStatus.doNotDisturb => 'Do not disturb',
-                    _ => 'Online',
-                  }),
+                  HonuText.label(presentStatus(friend.status)),
                   style: label,
                 ),
               ],
@@ -1200,13 +1196,6 @@ class _StatusButtons extends StatelessWidget {
   final ValueChanged<HonuStatus> onPick;
   final VoidCallback onSettings;
 
-  static String _name(HonuStatus s) => switch (s) {
-    HonuStatus.online => 'Online',
-    HonuStatus.away => 'Away',
-    HonuStatus.doNotDisturb => 'Do not disturb',
-    HonuStatus.invisible => 'Invisible',
-  };
-
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -1227,14 +1216,16 @@ class _StatusButtons extends StatelessWidget {
                 (phone ? podTouch : (Widget w) => w)(
                   HonuFocusable(
                     focusNode: nodes[i],
-                    semanticLabel: _name(s),
+                    semanticLabel: statusName(s),
                     onSelect: () => onPick(s),
                     selected: s == mine,
                     // Plastic domes as the pod's buttons; cream is focus. Your
                     // current status is the one named.
                     builder: (context, focused) => _Named(
                       // The one that's yours says its name itself.
-                      name: focused && !phone && s != mine ? _name(s) : null,
+                      name: focused && !phone && s != mine
+                          ? statusName(s)
+                          : null,
                       child: PlasticFace(
                         focused: focused,
                         radius: h / 2,
@@ -1255,7 +1246,7 @@ class _StatusButtons extends StatelessWidget {
                               HonuStatusGlyph(s, size: glyph, onFocus: focused),
                               if (s == mine)
                                 Text(
-                                  _name(s),
+                                  statusName(s),
                                   style: HonuText.body.copyWith(
                                     color: focused ? c.focusOn : c.textPrimary,
                                     fontSize: 20,

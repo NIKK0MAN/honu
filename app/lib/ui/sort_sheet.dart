@@ -87,7 +87,7 @@ class _SortSheetState<S> extends State<SortSheet<S>> {
       ),
     );
     Widget chips(List<Widget> children) =>
-        Wrap(spacing: 12, runSpacing: 12, children: children);
+        RowBleed(child: Wrap(spacing: 12, runSpacing: 12, children: children));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,

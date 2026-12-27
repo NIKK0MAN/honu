@@ -25,6 +25,7 @@ import 'phone_menu.dart';
 import '../features/home/signed_in.dart' show HomePlace;
 import '../features/onboarding/services.dart';
 import '../features/settings/settings_page.dart';
+import '../core/updates.dart' show storeBuild;
 import '../features/social/presence.dart';
 import '../features/social/social.dart';
 import 'phone_downloads.dart';
@@ -238,6 +239,8 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
 
   /// What friends watched lately, when Honu Social's on the server.
   Future<(Map<String, List<String>>, List<MediaItem>)?> _friends() async {
+    if (storeBuild) await Social.current?.ready;
+    if (Social.current?.tooOld ?? false) return null;
     try {
       final recent = await _jf.socialRecent();
       final items = await _jf.itemsById([for (final f in recent) f.itemId]);

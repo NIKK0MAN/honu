@@ -212,6 +212,7 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
               line: g.line,
               items: g.items,
               onTap: () => openSaved(context, _jf, g.items, offline: offline),
+              onRetry: _check,
             ),
         ],
       );
@@ -226,11 +227,12 @@ class _Row extends StatelessWidget {
     required this.line,
     required this.items,
     required this.onTap,
+    required this.onRetry,
   });
   final Jellyfin jellyfin;
   final String title, line;
   final List<Download> items;
-  final VoidCallback onTap;
+  final VoidCallback onTap, onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -247,30 +249,34 @@ class _Row extends StatelessWidget {
         : item.wideImage;
     final arriving = !d.done;
     final state = arriving ? downloadState(d) : line;
+    // Its menu, as everywhere (Figma M02c).
+    void menu() => showPhoneMenu(
+      context,
+      eyebrow: arriving ? 'Downloading' : line,
+      title: title,
+      art: item.isTrack ? item.artBlurHash : item.blurHash(image),
+      items: [
+        if (!arriving)
+          PhoneMenuItem(
+            item.isBook ? HonuIcons.book : HonuIcons.play,
+            item.isBook
+                ? 'Read'
+                : items.length > 1 && item.isEpisode
+                ? 'Open'
+                : 'Play',
+            onTap,
+          ),
+        if (arriving && d.problem != null)
+          PhoneMenuItem(HonuIcons.download, 'Try again', onRetry),
+        null,
+        phoneDownloadRow(jellyfin, [for (final x in items) x.item]),
+      ],
+    );
     return PhoneTap(
       label: '$title, ${state.replaceAll(' · ', ', ')}',
-      onTap: onTap,
-      // Held: its menu, as everywhere (Figma M02c).
-      onHold: () => showPhoneMenu(
-        context,
-        eyebrow: arriving ? 'Downloading' : line,
-        title: title,
-        art: item.isTrack ? item.artBlurHash : item.blurHash(image),
-        items: [
-          if (!arriving)
-            PhoneMenuItem(
-              item.isBook ? HonuIcons.book : HonuIcons.play,
-              item.isBook
-                  ? 'Read'
-                  : items.length > 1 && item.isEpisode
-                  ? 'Open'
-                  : 'Play',
-              onTap,
-            ),
-          null,
-          phoneDownloadRow(jellyfin, [for (final x in items) x.item]),
-        ],
-      ),
+      // Nothing to play yet: its menu, to try again or stop it.
+      onTap: arriving ? menu : onTap,
+      onHold: menu,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
         child: Row(
@@ -302,7 +308,11 @@ class _Row extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: HonuPhoneText.meta.copyWith(
-                      color: arriving ? c.accentSage : c.textTertiary,
+                      color: d.problem != null && arriving
+                          ? c.error
+                          : arriving
+                          ? c.accentSage
+                          : c.textTertiary,
                     ),
                   ),
                 ],

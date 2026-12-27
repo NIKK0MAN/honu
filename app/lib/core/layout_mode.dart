@@ -58,6 +58,43 @@ bool get layoutJustChanged =>
     _changedAt != null &&
     DateTime.now().difference(_changedAt!) < const Duration(seconds: 3);
 
+/// Asked to load afresh: what pages last showed won't do.
+void forgetLayoutChange() => _changedAt = null;
+
+/// What a page was in the middle of when the window changed size, for the
+/// one that takes its place ([State.deactivate] comes before the new page's
+/// initState).
+void carryOver(String key, Object? value) {
+  if (_swapping && value != null) _carried[key] = value;
+}
+
+/// What the page before this one left at [key], once.
+T? carriedOver<T extends Object>(String key) {
+  final value = _carried.remove(key);
+  return layoutJustChanged && value is T ? value : null;
+}
+
+final _carried = <String, Object>{};
+bool _swapping = false;
+
+/// Builds every page anew after [fitWindow]: those going hand over what they
+/// were in the middle of ([carryOver]).
+void swapLayout() {
+  _carried.clear();
+  _swapping = true;
+  WidgetsBinding.instance
+    ..addPostFrameCallback((_) => _swapping = false)
+    ..reassembleApplication();
+}
+
+/// A page that can't be swapped just now (signing in): the layout waits.
+final layoutHeldBy = ValueNotifier<Object?>(null);
+
+/// [page] is done; the layout catches up with the window.
+void releaseLayout(Object page) {
+  if (layoutHeldBy.value == page) layoutHeldBy.value = null;
+}
+
 /// A phone that's locked, or with another app in front: nobody is looking.
 /// Honu only runs on then while music plays, so what's just for the screen
 /// can rest. (Never on TV or desktop.)

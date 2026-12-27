@@ -60,7 +60,10 @@ Future<void> showSongMenu(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 8,
           children: [
-            HonuSheetHeader(eyebrow: track.artist ?? 'Song', title: track.name),
+            HonuSheetHeader(
+              eyebrow: ['Song', ?track.artist].join(' · '),
+              title: track.name,
+            ),
             if (!isCompactSheet(sheet)) const SizedBox(height: 16),
             // A guest in a jam: songs go to the jam.
             if (jams.joined != null && !music.active) ...[
@@ -155,6 +158,7 @@ Future<void> showSongMenu(
                 HonuSheetRow(
                   label: c.label,
                   icon: c.icon,
+                  danger: c.danger,
                   onSelect: () => run(c.act),
                 ),
             // Its details (title, artists, track number…): the sheet opens

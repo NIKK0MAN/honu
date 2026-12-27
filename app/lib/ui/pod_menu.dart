@@ -49,14 +49,8 @@ class PodMenuPanel extends StatefulWidget {
   static const _round = 38 + 24 + 12 + 4.0;
 
   /// Room the panel needs above the pill for [rows] rows.
-  static double heightFor(
-    int rows, {
-    bool note = false,
-    int headings = 0,
-    double fit = maxRows,
-  }) =>
+  static double heightFor(int rows, {int headings = 0, double fit = maxRows}) =>
       _round +
-      (note ? 30 : 0) +
       (rows > fit ? fit : rows) * 68 +
       (rows > fit ? 0 : headings * PodMenuRow.headingHeight);
 
@@ -222,7 +216,7 @@ class PodMenuRow extends StatelessWidget {
     final panel = sheetSurface(context) == SheetSurface.panel;
     final row = panel
         // Its text lines up with the heading; the fill reaches out.
-        ? RowBleed(by: 24, child: _panelRow(context, c))
+        ? RowBleed(child: _panelRow(context, c))
         : _row(context, c);
     final heading = this.heading;
     if (heading == null) return row;
@@ -283,41 +277,47 @@ class PodMenuRow extends StatelessWidget {
         child: Container(
           height: 72,
           padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            spacing: 16,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                style: HonuText.body.copyWith(
-                  color: danger && !focused ? c.error : ink,
-                ),
-              ),
-              Expanded(
-                child: HonuMarquee(
-                  HonuText.label(value),
-                  active: focused,
-                  style: HonuText.labelStyle.copyWith(
-                    color: focused ? c.focusOn : c.textSecondary,
+          child: LayoutBuilder(
+            builder: (context, box) => Row(
+              spacing: 16,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth * 0.7),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: HonuText.body.copyWith(
+                      color: danger && !focused ? c.error : ink,
+                    ),
                   ),
                 ),
-              ),
-              if (on case final on?)
-                PlasticSwitch(
-                  value: on,
-                  size: const Size(62, 34),
-                  track: on
-                      ? c.accentSage
-                      : focused
-                      ? c.focusOn.withValues(alpha: 0.25)
-                      : c.surfaceGlassStrong,
-                  knob: focused && !on ? c.focusOn : c.focusFill,
+                Expanded(
+                  child: HonuMarquee(
+                    HonuText.label(value),
+                    active: focused,
+                    style: HonuText.labelStyle.copyWith(
+                      color: focused ? c.focusOn : c.textSecondary,
+                    ),
+                  ),
                 ),
-              if (checked case final on?)
-                OnFocusFill(active: focused, child: SheetRadio(on)),
-              if (more) HonuIcon(HonuIcons.chev, size: 18, color: ink),
-            ],
+                if (on case final on?)
+                  PlasticSwitch(
+                    value: on,
+                    size: const Size(62, 34),
+                    track: on
+                        ? c.accentSage
+                        : focused
+                        ? c.focusOn.withValues(alpha: 0.25)
+                        : c.surfaceGlassStrong,
+                    knob: focused && !on ? c.focusOn : c.focusFill,
+                  ),
+                if (checked case final on?)
+                  OnFocusFill(active: focused, child: SheetRadio(on)),
+                if (more) HonuIcon(HonuIcons.chev, size: 18, color: ink),
+              ],
+            ),
           ),
         ),
       );
@@ -334,30 +334,36 @@ class PodMenuRow extends StatelessWidget {
         final row = Container(
           height: 64,
           padding: const EdgeInsets.symmetric(horizontal: 22),
-          child: Row(
-            spacing: 12,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                style: HonuText.button.copyWith(
-                  color: danger && !focused ? c.error : ink,
-                ),
-              ),
-              Expanded(
-                child: HonuMarquee(
-                  HonuText.label(value),
-                  active: focused,
-                  style: HonuText.labelStyle.copyWith(
-                    color: focused ? c.focusOn : c.textOnPlastic,
+          child: LayoutBuilder(
+            builder: (context, box) => Row(
+              spacing: 12,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth * 0.7),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: HonuText.button.copyWith(
+                      color: danger && !focused ? c.error : ink,
+                    ),
                   ),
                 ),
-              ),
-              if (checked case final on?)
-                OnFocusFill(active: focused, child: SheetRadio(on)),
-              if (more) HonuIcon(HonuIcons.chev, size: 18, color: ink),
-            ],
+                Expanded(
+                  child: HonuMarquee(
+                    HonuText.label(value),
+                    active: focused,
+                    style: HonuText.labelStyle.copyWith(
+                      color: focused ? c.focusOn : c.textOnPlastic,
+                    ),
+                  ),
+                ),
+                if (checked case final on?)
+                  OnFocusFill(active: focused, child: SheetRadio(on)),
+                if (more) HonuIcon(HonuIcons.chev, size: 18, color: ink),
+              ],
+            ),
           ),
         );
         return focused

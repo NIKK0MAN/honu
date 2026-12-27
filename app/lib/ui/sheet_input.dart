@@ -15,7 +15,7 @@ import 'focusable.dart';
 import 'icons.dart';
 import 'layout.dart';
 import 'nav.dart';
-import 'sheet.dart' show SheetSurface, sheetSurface;
+import 'sheet.dart' show RowBleed, SheetSurface, sheetSurface;
 import 'theme.dart';
 import 'tokens.dart';
 
@@ -230,12 +230,10 @@ class SheetField extends StatefulWidget {
     this.onDone,
     this.focusNode,
     this.width = double.infinity,
-    this.hint,
   });
 
-  /// Its spoken name, and shown while it's empty (unless [hint]).
+  /// Its spoken name, and shown while it's empty.
   final String label;
-  final String? hint;
   final TextEditingController controller;
   final int lines;
 
@@ -264,7 +262,10 @@ class _SheetFieldState extends State<SheetField> {
   @override
   Widget build(BuildContext context) {
     final keyboard = desktopLayout ? null : SheetKeyboard.of(context);
-    return keyboard == null ? _typed(context) : _onScreen(context, keyboard);
+    final field = keyboard == null
+        ? _typed(context)
+        : _onScreen(context, keyboard);
+    return widget.width == double.infinity ? RowBleed(child: field) : field;
   }
 
   Widget _frame(
@@ -329,14 +330,12 @@ class _SheetFieldState extends State<SheetField> {
             final text = widget.controller.text;
             final style = (multi ? HonuText.body : HonuText.button).copyWith(
               color: text.isEmpty
-                  ? (focused ? c.focusOn : c.textTertiary)
+                  ? (focused ? c.focusOn : c.textOnPlastic)
                   : ink,
             );
             final words = Text.rich(
               TextSpan(
-                text: text.isEmpty && !active
-                    ? (widget.hint ?? widget.label)
-                    : text,
+                text: text.isEmpty && !active ? widget.label : text,
                 children: [
                   if (active)
                     WidgetSpan(
@@ -379,7 +378,7 @@ class _SheetFieldState extends State<SheetField> {
                             ),
                           ),
                         ),
-                        _count(context, focused ? c.focusOn : c.textTertiary),
+                        _count(context, focused ? c.focusOn : c.textOnPlastic),
                       ],
                     )
                   : words,
@@ -416,9 +415,9 @@ class _SheetFieldState extends State<SheetField> {
                       children: [
                         if (widget.controller.text.isEmpty)
                           Text(
-                            widget.hint ?? widget.label,
+                            widget.label,
                             style: (multi ? HonuText.body : HonuText.button)
-                                .copyWith(color: c.textTertiary),
+                                .copyWith(color: c.textOnPlastic),
                           ),
                         Semantics(
                           label: widget.label,
@@ -443,7 +442,7 @@ class _SheetFieldState extends State<SheetField> {
                       ],
                     ),
                   ),
-                  if (_node.hasFocus) _count(context, c.textTertiary),
+                  if (_node.hasFocus) _count(context, c.textOnPlastic),
                 ],
               ),
             ),
@@ -508,10 +507,13 @@ class SheetLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
+    padding: EdgeInsets.only(
+      left: RowBleed.around(context) ? RowBleed.by : 0,
+      bottom: 10,
+    ),
     child: Text(
       HonuText.label(text),
-      style: HonuText.labelStyle.copyWith(color: context.colors.textTertiary),
+      style: HonuText.labelStyle.copyWith(color: context.colors.textOnPlastic),
     ),
   );
 }

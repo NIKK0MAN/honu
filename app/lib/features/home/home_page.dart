@@ -116,6 +116,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _wasWatching = parties.watching;
     FocusManager.instance.addListener(_toOwnTab);
     // Watched or favourite changed from a menu anywhere (a library tab):
     // Continue watching and Next up follow.

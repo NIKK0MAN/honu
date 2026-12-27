@@ -11,6 +11,21 @@ String withStatus(String name, HonuStatus? status) => switch (status) {
   HonuStatus.invisible || null => name,
 };
 
+/// A status in words.
+String statusName(HonuStatus? status) => switch (status) {
+  HonuStatus.online => 'Online',
+  HonuStatus.away => 'Away',
+  HonuStatus.doNotDisturb => 'Do not disturb',
+  HonuStatus.invisible => 'Invisible',
+  null => 'Offline',
+};
+
+/// Someone you can invite: they're here, so never offline.
+String presentStatus(HonuStatus? status) => switch (status) {
+  HonuStatus.invisible || null => statusName(HonuStatus.online),
+  _ => statusName(status),
+};
+
 /// Round avatar with a 3 px status ring. Away and Do not disturb also
 /// show a shape badge (status is never colour alone).
 class HonuAvatar extends StatelessWidget {
@@ -257,7 +272,6 @@ class _StackBeads extends CustomPainter {
       old.base != base || old.beads.length != beads.length;
 }
 
-/// Crescent for Away, minus for Do not disturb (same shapes as Figma).
 /// A status as a shape (never colour alone): a dot for Online, a moon for
 /// Away, a bar for Do not disturb, a ring for Invisible.
 class HonuStatusGlyph extends StatelessWidget {
@@ -265,7 +279,6 @@ class HonuStatusGlyph extends StatelessWidget {
     this.status, {
     super.key,
     this.size = 16,
-    this.color,
     this.onFocus = false,
   });
   final HonuStatus status;
@@ -276,29 +289,22 @@ class HonuStatusGlyph extends StatelessWidget {
   /// see there.
   final bool onFocus;
 
-  /// Overrides the status colour (on a focused, light button).
-  final Color? color;
-
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return SizedBox.square(
       dimension: size,
       child: CustomPaint(
-        painter: _StatusGlyph(
-          status,
-          color ??
-              switch (status) {
-                HonuStatus.invisible when onFocus => c.focusOn,
-                HonuStatus.online when onFocus => const Color(0xFF5A6F4A),
-                HonuStatus.away when onFocus => const Color(0xFF8C7244),
-                HonuStatus.doNotDisturb when onFocus => const Color(0xFF954F39),
-                HonuStatus.online => c.statusOnline,
-                HonuStatus.away => c.statusAway,
-                HonuStatus.doNotDisturb => c.statusDnd,
-                HonuStatus.invisible => c.textSecondary,
-              },
-        ),
+        painter: _StatusGlyph(status, switch (status) {
+          HonuStatus.invisible when onFocus => c.focusOn,
+          HonuStatus.online when onFocus => const Color(0xFF5A6F4A),
+          HonuStatus.away when onFocus => const Color(0xFF8C7244),
+          HonuStatus.doNotDisturb when onFocus => const Color(0xFF954F39),
+          HonuStatus.online => c.statusOnline,
+          HonuStatus.away => c.statusAway,
+          HonuStatus.doNotDisturb => c.statusDnd,
+          HonuStatus.invisible => c.textSecondary,
+        }),
       ),
     );
   }

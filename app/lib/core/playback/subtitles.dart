@@ -10,7 +10,7 @@ List<Cue> parseCues(String source) {
   final cues = <Cue>[];
   final blocks = source.replaceAll('\r', '').split(RegExp(r'\n\s*\n'));
   final time = RegExp(
-    r'(\d+:)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->\s*(\d+:)?(\d{1,2}):(\d{2})[.,](\d{3})',
+    r'(\d{1,4}:)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->\s*(\d{1,4}:)?(\d{1,2}):(\d{2})[.,](\d{3})',
   );
   Duration at(String? h, String m, String s, String ms) => Duration(
     hours: h == null ? 0 : int.parse(h.substring(0, h.length - 1)),
@@ -25,8 +25,8 @@ List<Cue> parseCues(String source) {
     final m = time.firstMatch(lines[i])!;
     final raw = lines.skip(i + 1).join('\n');
     var text = raw
-        .replaceAll(RegExp(r'<[^>]*>'), '') // <i>, <b>, <c.x>, voice tags
-        .replaceAll(RegExp(r'\{\\[^}]*\}'), '') // leftover ASS overrides
+        .replaceAll(RegExp(r'<[^<>]*>'), '') // <i>, <b>, <c.x>, voice tags
+        .replaceAll(RegExp(r'\{\\[^{}]*\}'), '') // leftover ASS overrides
         .replaceAll('&amp;', '&')
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>')

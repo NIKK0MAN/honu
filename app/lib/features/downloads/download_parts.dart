@@ -29,18 +29,13 @@ void openDownloads(BuildContext context, Jellyfin jf) =>
   final saved = [for (final i in items) downloads.of(i.id)];
   final here = items.isNotEmpty && saved.every((d) => d?.done == true);
   final coming = saved.any((d) => d != null && !d.done);
-  void remove() {
-    for (final i in items) {
-      downloads.remove(i.id);
-    }
-  }
+  void remove() => downloads.removeAll([for (final i in items) i.id]);
 
   // Those already here stay (one may have arrived since this was drawn).
-  void stop() {
-    for (final i in items) {
-      if (downloads.of(i.id)?.done == false) downloads.remove(i.id);
-    }
-  }
+  void stop() => downloads.removeAll([
+    for (final i in items)
+      if (downloads.of(i.id)?.done == false) i.id,
+  ]);
 
   return here
       ? (
@@ -97,6 +92,7 @@ typedef _SheetRow = ({
   String label,
   String? value,
   VoidCallback act,
+  bool danger,
 });
 
 /// The desktop's sheet of [rows], kept current while downloads go on: picking
@@ -122,6 +118,7 @@ Future<void> _sheet(
             label: r.label,
             icon: r.icon,
             value: r.value,
+            danger: r.danger,
             autofocus: i == 0,
             onSelect: () {
               Navigator.of(sheet).pop();
@@ -166,6 +163,35 @@ extension PickEpisodes on Picks {
     int at(MediaItem e) =>
         (e.parentIndexNumber ?? 0) * 10000 + (e.indexNumber ?? 0);
     downloads.add(jf, values.toList()..sort((a, b) => at(a) - at(b)));
+  }
+}
+
+/// Under the button that downloads what's picked: the page fades to its own
+/// colour, so the button reads over whatever is scrolled there.
+class PickFade extends StatelessWidget {
+  const PickFade({super.key, required this.height});
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final ground = context.colors.ground;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: height,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: const Alignment(0, 0.4),
+              colors: [ground.withValues(alpha: 0), ground],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -270,6 +296,7 @@ Future<void> openSaved(
             label: line(e),
             value: null,
             act: () => play(e),
+            danger: false,
           ),
       ],
     );
@@ -371,6 +398,7 @@ class DownloadButton extends StatelessWidget {
                       label: choice.label,
                       value: null,
                       act: choice.act,
+                      danger: choice.danger,
                     ),
                   ];
                 },

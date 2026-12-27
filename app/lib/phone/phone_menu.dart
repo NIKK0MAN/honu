@@ -102,13 +102,11 @@ PhoneMenuItem phoneDownloadRow(Jellyfin jf, List<MediaItem> items) {
 /// An album's or playlist's menu, as the desktop's: edit it (a playlist you
 /// may change); play, shuffle, next, last (a jam guest: add it to the jam);
 /// favourite, save it here; its artist.
-/// [onDeleted] runs once you delete the playlist (its page closes).
 Future<void> showPhoneAlbumMenu(
   BuildContext context,
   Jellyfin jf,
-  MediaItem album, {
-  VoidCallback? onDeleted,
-}) async {
+  MediaItem album,
+) async {
   final music = HonuServices.maybeOf(context)?.music;
   // The songs are fetched only when a row needs them.
   Future<List<MediaItem>> songs() async {
@@ -168,15 +166,7 @@ Future<void> showPhoneAlbumMenu(
       PhoneMenuItem(
         HonuIcons.heart,
         album.isFavorite ? 'Remove from favourites' : 'Add to favourites',
-        () async {
-          final on = !album.isFavorite;
-          try {
-            await jf.setFavorite(album.id, on);
-          } on JellyfinException {
-            return;
-          }
-          album.setUserData(favorite: on);
-        },
+        () => toggleFavourite(jf, album, () {}),
       ),
       if (kept.any((d) => !d.done) || (kept.isNotEmpty && kept.length == count))
         phoneDownloadRow(jf, [for (final d in kept) d.item])
@@ -221,7 +211,6 @@ Future<void> showPhoneAlbumMenu(
                       if (!context.mounted) return;
                       if (await confirmDeletePlaylist(context, jf, album)) {
                         refreshPages.value++;
-                        onDeleted?.call();
                       }
                     }, danger: true),
                 ],

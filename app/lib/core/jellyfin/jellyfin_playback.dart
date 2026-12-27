@@ -213,7 +213,14 @@ extension JellyfinPlayback on Jellyfin {
     ) as List;
     // Honu devices share their queues (Honu Social): the server keeps one
     // only from a device's last stopped song, often stale.
-    final shared = await sharedQueues();
+    // Asked only when another device plays music: this goes out every 10 s.
+    final music = r.cast<Map>().any(
+      (s) =>
+          s['UserId'] == userId &&
+          s['DeviceId'] != deviceId &&
+          (s['NowPlayingItem'] as Map?)?['Type'] == 'Audio',
+    );
+    final shared = music ? await sharedQueues() : null;
     for (final s in r.cast<Map>()) {
       if (s['LastPlaybackCheckIn'] case final String at) {
         checkIns[s['Id'] as String] = at;
@@ -229,7 +236,7 @@ extension JellyfinPlayback on Jellyfin {
             // What a device shares is its music: a film's state is the
             // server's.
             (s['NowPlayingItem'] as Map?)?['Type'] == 'Audio'
-                ? shared
+                ? shared ?? const {}
                 : const {},
           ),
     ];

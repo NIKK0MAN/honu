@@ -83,8 +83,6 @@ class _PhoneDetailsState extends State<PhoneDetails>
   List<MediaItem> _similar = [];
   Color? _repaint;
 
-  /// Choosing episodes to download (Figma M04b); null: not choosing.
-  Picks? _picking;
   final _seasonsAt = GlobalKey();
 
   Color? get _tint => _repaint ?? blurHashColour(_item.artBlurHash);
@@ -105,6 +103,11 @@ class _PhoneDetailsState extends State<PhoneDetails>
       (n) => mounted ? setState(() => _next = n) : null,
       onError: (Object _) => null,
     );
+    // The slowest ask: at once, as the desktop's page does.
+    final similar = widget.item.isEpisode ? null : _jf.similar(id);
+    similar?.ignore();
+    final asked = widget.item.isSeries ? _jf.seasons(id) : null;
+    asked?.ignore();
     try {
       final item = await _jf.item(id);
       if (!mounted) return;
@@ -121,7 +124,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
     final item = _item;
     try {
       if (item.isSeries) {
-        final seasons = await _jf.seasons(id);
+        final seasons = await (asked ?? _jf.seasons(id));
         final next = await upNext?.catchError((Object _) => null);
         if (!mounted) return;
         // Open on the season of the next episode.
@@ -147,7 +150,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
         }
       }
       if (item.isEpisode) return;
-      final more = await _jf.similar(id);
+      final more = await (similar ?? _jf.similar(id));
       if (mounted) setState(() => _similar = more);
     } on Object {
       // Below the first page: what came stays.
@@ -388,7 +391,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
     final menuTop = math.min(artBottom, math.max(0.0, screen - 375));
     final shown = menuLevel ?? menuWas;
     // Under the last row: the pod, unless it went with the first screen.
-    final bottom = phoneBottomRoom(context, pod: !beside || _picking != null);
+    final bottom = phoneBottomRoom(context, pod: !beside || picks != null);
     final about = Padding(
       key: _about,
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
@@ -502,11 +505,11 @@ class _PhoneDetailsState extends State<PhoneDetails>
     );
     // Back (the system's) goes back a level first, as the panel's chevron.
     final page = PopScope(
-      canPop: menuLevel == null && _picking == null,
+      canPop: menuLevel == null && picks == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (menuLevel != null) return _menuBack();
-        setState(() => _picking = null);
+        setState(() => picks = null);
       },
       // The desktop's own panels (Find subtitles, Library) rise from the
       // art's edge, as Settings does.
@@ -607,7 +610,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
                               chosen: _seasonId,
                               onChoose: _pickSeason,
                             ),
-                            if (_picking case final picks?)
+                            if (picks case final picked?)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   24,
@@ -622,19 +625,19 @@ class _PhoneDetailsState extends State<PhoneDetails>
                                     PhoneChip(
                                       label:
                                           _episodes.any(canPick) &&
-                                              picks.hasAll(_episodes)
+                                              picked.hasAll(_episodes)
                                           ? 'Select none'
                                           : 'Select all',
                                       control: true,
                                       onPressed: () => setState(
-                                        () => picks.toggleAll(_episodes),
+                                        () => picked.toggleAll(_episodes),
                                       ),
                                     ),
                                     PhoneChip(
                                       label: 'Cancel',
                                       control: true,
                                       onPressed: () =>
-                                          setState(() => _picking = null),
+                                          setState(() => picks = null),
                                     ),
                                   ],
                                 ),
@@ -644,8 +647,8 @@ class _PhoneDetailsState extends State<PhoneDetails>
                               _EpisodeRow(
                                 jellyfin: _jf,
                                 episode: e,
-                                picked: _picking?.containsKey(e.id),
-                                onHold: _picking == null
+                                picked: picks?.containsKey(e.id),
+                                onHold: picks == null
                                     ? () => showPhoneItemMenu(
                                         context,
                                         _jf,
@@ -653,9 +656,9 @@ class _PhoneDetailsState extends State<PhoneDetails>
                                         onChanged: () => setState(() {}),
                                       )
                                     : null,
-                                onTap: _picking == null
+                                onTap: picks == null
                                     ? () => _play(e)
-                                    : () => setState(() => _picking!.toggle(e)),
+                                    : () => setState(() => picks!.toggle(e)),
                               ),
                           ],
                           if (cast.isNotEmpty) ...[
@@ -725,30 +728,24 @@ class _PhoneDetailsState extends State<PhoneDetails>
                 ),
               ),
               const PhoneClockShade(),
-              if (_picking case final picked?)
+              if (picks case final picked?) ...[
+                PickFade(height: phoneFloor(context) + 140),
                 Positioned(
                   left: phonePodSide(context),
                   right: phonePodSide(context),
                   bottom: phoneFloor(context),
-                  // Off, it's see-through: the page's colour behind it.
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: c.ground,
-                      shape: const StadiumBorder(),
-                    ),
-                    child: PhoneButton(
-                      lit: true,
-                      label: picked.label,
-                      onPressed: picked.isEmpty
-                          ? null
-                          : () {
-                              picked.download(_jf);
-                              setState(() => _picking = null);
-                            },
-                    ),
+                  child: PhoneButton(
+                    lit: true,
+                    label: picked.label,
+                    onPressed: picked.isEmpty
+                        ? null
+                        : () {
+                            picked.download(_jf);
+                            setState(() => picks = null);
+                          },
                   ),
-                )
-              else if (!beside)
+                ),
+              ] else if (!beside)
                 Positioned(
                   left: phonePodSide(context),
                   right: phonePodSide(context),
@@ -853,7 +850,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
                       phonePodSide(context),
                       phoneFloor(context),
                     ),
-                    child: _picking == null
+                    child: picks == null
                         ? pod
                         : SizedBox(height: phonePodHeight(context)),
                   ),
@@ -871,7 +868,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
     if (_seasons.isEmpty) await _load();
     if (!mounted) return;
     if (_seasons.isEmpty) return couldNotDownload(context);
-    setState(() => _picking = {});
+    setState(() => picks ??= {});
     await WidgetsBinding.instance.endOfFrame;
     final row = _seasonsAt.currentContext?.findRenderObject();
     if (!mounted || row == null || !_scroll.hasClients) return;

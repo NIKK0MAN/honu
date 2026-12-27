@@ -82,6 +82,9 @@ class Jams extends ChangeNotifier {
   // Guest: the jam's songs, fetched by id.
   final _songs = <String, MediaItem>{};
 
+  /// Asked for already: one you can't see never comes.
+  final _wanted = <String>{};
+
   /// A guest's own music, paused while in the jam and back after.
   ({List<MediaItem> queue, int index, Duration at})? _own;
 
@@ -120,7 +123,7 @@ class Jams extends ChangeNotifier {
     scheduleMicrotask(notifyListeners);
   }
 
-  /// Asks the server now (tests; after a change).
+  /// Asks the server now (tests).
   Future<void> lookNow() => _refresh();
 
   // As in Devices: a late answer isn't news.
@@ -153,7 +156,12 @@ class Jams extends ChangeNotifier {
     _announcing(host != null);
     final now = joined;
     if (wasIn != null && now == null) await _ownBack();
-    now == null ? _songs.clear() : await _fetch(jf, now);
+    if (now == null) {
+      _songs.clear();
+      _wanted.clear();
+    } else {
+      await _fetch(jf, now);
+    }
     notifyListeners();
   }
 
@@ -187,7 +195,10 @@ class Jams extends ChangeNotifier {
         case 'Add':
           try {
             final found = {for (final s in await jf.itemsById(c.ids)) s.id: s};
-            final songs = [for (final id in c.ids) ?found[id]];
+            final songs = [
+              for (final id in c.ids)
+                if (found[id] case final s? when s.isTrack) s,
+            ];
             for (final s in songs) {
               _addedBy[s] = c.by;
             }
@@ -325,7 +336,7 @@ class Jams extends ChangeNotifier {
   Future<void> _fetch(Jellyfin jf, Jam jam) async {
     final missing = [
       for (final i in jam.items)
-        if (!_songs.containsKey(i.id)) i.id,
+        if (!_songs.containsKey(i.id) && _wanted.add(i.id)) i.id,
     ];
     if (missing.isEmpty) return;
     try {
@@ -333,7 +344,7 @@ class Jams extends ChangeNotifier {
         _songs[s.id] = s;
       }
     } on Object {
-      // Shown once they come.
+      _wanted.removeAll(missing); // the next look asks again
     }
   }
 

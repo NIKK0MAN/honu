@@ -346,7 +346,6 @@ class SidePanel extends StatelessWidget {
     required this.child,
     required this.onDismiss,
     this.slide = true,
-    this.scroll = true,
     this.top,
     this.ground,
   });
@@ -368,8 +367,6 @@ class SidePanel extends StatelessWidget {
   /// open underneath; only the content fades).
   final bool slide;
 
-  /// The panel scrolls its content (false: [child] scrolls itself).
-  final bool scroll;
   final VoidCallback onDismiss;
   final Widget child;
 
@@ -438,9 +435,10 @@ class SidePanel extends StatelessWidget {
                   ).animate(content),
                   child: _Surface(
                     SheetSurface.panel,
-                    child: scroll
-                        ? KeyboardHost(padding: padding(context), child: child)
-                        : Padding(padding: padding(context), child: child),
+                    child: KeyboardHost(
+                      padding: padding(context),
+                      child: child,
+                    ),
                   ),
                 ),
               ),
@@ -549,9 +547,7 @@ extension on SidePanel {
                               top: top,
                               child: _Surface(
                                 SheetSurface.panel,
-                                child: scroll
-                                    ? KeyboardHost(padding: pad, child: child)
-                                    : Padding(padding: pad, child: child),
+                                child: KeyboardHost(padding: pad, child: child),
                               ),
                             ),
                           ),
@@ -638,15 +634,34 @@ class _PlasticCard extends StatelessWidget {
   }
 }
 
-/// A row on a panel or glass sheet: its own padding bleeds into the
-/// sheet's, so its text lines up with the headers and fields above it.
+/// Anything filled on a panel or glass sheet (a row's highlight, a field, a
+/// button across, chips): reaches [by] past the sheet's text on both sides. So every
+/// fill shares one edge, and the text in them the headings'. Several side by
+/// side go in one of these; those inside it then stay where they are.
 class RowBleed extends StatelessWidget {
-  const RowBleed({super.key, required this.by, required this.child});
-  final double by;
+  const RowBleed({super.key, this.onPage = false, required this.child});
+
+  /// Not on a sheet, but a page's own list (Settings').
+  final bool onPage;
   final Widget child;
 
+  static const by = 24.0;
+
+  /// Whether [context] is inside one: a label there lines up with the text in
+  /// the fill below it.
+  static bool around(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_Bled>() != null;
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) =>
+      !around(context) &&
+          (onPage ||
+              sheetSurface(context) == SheetSurface.panel ||
+              sheetSurface(context) == SheetSurface.glass)
+      ? _Bled(child: _bleed())
+      : child;
+
+  Widget _bleed() => LayoutBuilder(
     builder: (context, box) => box.hasBoundedWidth
         ? OverflowBox(
             fit: OverflowBoxFit.deferToChild,
@@ -656,6 +671,13 @@ class RowBleed extends StatelessWidget {
           )
         : child,
   );
+}
+
+class _Bled extends InheritedWidget {
+  const _Bled({required super.child});
+
+  @override
+  bool updateShouldNotify(_Bled old) => false;
 }
 
 /// The corner of a focus fill on [surface]: a pill, but in a group's box.
@@ -779,11 +801,15 @@ class HonuSheetRow extends StatelessWidget {
     this.autofocus = false,
     this.trailing,
     this.chosen,
+    this.danger = false,
   });
 
   final String label;
   final VoidCallback onSelect;
   final HonuIcons? icon;
+
+  /// Deletes something (in the error colour).
+  final bool danger;
 
   /// On the right: a tick, a radio ([SheetRadio]).
   final Widget? trailing;
@@ -810,6 +836,7 @@ class HonuSheetRow extends StatelessWidget {
     raised: false,
     trailing: trailing,
     chosen: chosen,
+    danger: danger,
   );
 }
 
@@ -913,7 +940,7 @@ class HonuSettingsRow extends StatelessWidget {
     final grouped = sheetSurface(context) == SheetSurface.group;
     return _Row(
       height: grouped ? 72 : 76,
-      padding: grouped ? 24 : 28,
+      padding: 24,
       label: label,
       labelStyle: HonuText.body,
       value: value,
@@ -942,8 +969,10 @@ class _Row extends StatelessWidget {
     this.trailing,
     this.chosen,
     this.on,
+    this.danger = false,
   });
 
+  final bool danger;
   final bool? chosen, on;
   final double height;
   final double padding;
@@ -977,14 +1006,21 @@ class _Row extends StatelessWidget {
       toggled: on,
       builder: (context, focused) {
         final content = Container(
-          height: compact ? 48 : height,
+          // On a phone, drawn smaller: 68 is a thumb's 44.
+          height: compact ? 48 : math.max(height, phoneLayout ? 68 : 0),
           padding: EdgeInsets.symmetric(horizontal: compact ? 16 : padding),
           decoration: BoxDecoration(
             color: focused && !plastic && !raised ? c.focusFill : null,
             borderRadius: BorderRadius.circular(rowRadius(surface)),
           ),
           child: DefaultTextStyle.merge(
-            style: TextStyle(color: focused ? c.focusOn : c.textPrimary),
+            style: TextStyle(
+              color: focused
+                  ? c.focusOn
+                  : danger
+                  ? c.error
+                  : c.textPrimary,
+            ),
             child: OnFocusFill(
               active: focused,
               child: LayoutBuilder(
@@ -1049,10 +1085,7 @@ class _Row extends StatelessWidget {
       },
     );
     // The text lines up with the heading above it; the fill reaches out.
-    return !raised &&
-            (surface == SheetSurface.glass || surface == SheetSurface.panel)
-        ? RowBleed(by: padding, child: row)
-        : row;
+    return RowBleed(child: row);
   }
 }
 

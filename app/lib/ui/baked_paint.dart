@@ -39,35 +39,41 @@ class _BakedPaintState extends State<BakedPaint> {
 
   void _lookSoon() => _look ??= Timer(BakedPaint.rest, _bake);
 
+  // The window resized: the picture may be too small now.
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    MediaQuery.maybeSizeOf(context);
     if (phoneLayout) _lookSoon();
   }
 
   @override
   void didUpdateWidget(BakedPaint old) {
     super.didUpdateWidget(old);
-    if (!phoneLayout) return;
-    if (widget.painter.runtimeType != old.painter.runtimeType ||
+    // Also when a window has grown out of the phone's layout: a picture kept
+    // from then would be drawn in place of what it is now.
+    if (!phoneLayout ||
+        widget.painter.runtimeType != old.painter.runtimeType ||
         widget.painter.shouldRepaint(old.painter)) {
       _drop();
       _look?.cancel();
       _look = null;
     }
+    if (!phoneLayout) return;
     if (_picture == null || _box?.size != _picture!.size) _lookSoon();
   }
 
   void _bake() {
     _look = null;
     final box = _box;
-    if (!mounted || box == null || !box.hasSize || box.size.isEmpty) return;
+    if (!mounted || !phoneLayout) return;
+    if (box == null || !box.hasSize || box.size.isEmpty) return;
     final size = box.size;
-    if (_picture?.size == size) return;
     // As sharp as it's shown: pods are laid out big and scaled down.
     final screen = box.getTransformTo(null);
     final pixels = MediaQuery.devicePixelRatioOf(context);
     final scale = pixels * screen.getMaxScaleOnAxis();
+    if (_picture?.size == size && _picture?.scale == scale) return;
     if (_seen != (size, scale)) {
       // Still growing, maybe: look again.
       _seen = (size, scale);
@@ -94,6 +100,7 @@ class _BakedPaintState extends State<BakedPaint> {
       _picture = _Picture(
         image,
         size,
+        scale,
         Rect.fromLTWH(
           (l - at.dx) / scale,
           (t - at.dy) / scale,
@@ -123,9 +130,10 @@ class _BakedPaintState extends State<BakedPaint> {
 }
 
 class _Picture extends CustomPainter {
-  _Picture(this.image, this.size, this.where, this.live);
+  _Picture(this.image, this.size, this.scale, this.where, this.live);
   final ui.Image image;
   final Size size;
+  final double scale;
 
   /// Where it goes, its shadows' room and all.
   final Rect where;

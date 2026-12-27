@@ -48,7 +48,6 @@ public sealed class JamStore
                 DeviceId = deviceId,
                 GuestsControl = guestsControl,
                 State = state,
-                At = _now(),
                 HostSeen = _now(),
             };
             _jams[jam.Id] = jam;
@@ -97,7 +96,6 @@ public sealed class JamStore
             }
 
             jam.State = state;
-            jam.At = _now();
             jam.HostSeen = _now();
             jam.Commands.RemoveAll(c => c.Seq <= ack);
             return jam.Commands.ToList();
@@ -281,9 +279,6 @@ public sealed class Jam
     /// <summary>Gets or sets the host's queue and place.</summary>
     public JamState State { get; set; } = new();
 
-    /// <summary>Gets or sets when the host last sent its state.</summary>
-    public DateTime At { get; set; }
-
     /// <summary>Gets or sets when the host was last heard from.</summary>
     public DateTime HostSeen { get; set; }
 
@@ -304,9 +299,7 @@ public sealed class Jam
         Members = new(Members),
         Invited = new(Invited),
         State = State,
-        At = At,
         HostSeen = HostSeen,
-        Seq = Seq,
     };
 }
 

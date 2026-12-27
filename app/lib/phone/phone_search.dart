@@ -267,12 +267,18 @@ class _PhoneSearchState extends State<PhoneSearch> with ReloadOnSave {
                             !_failed
                                 ? 'Check the spelling, or try fewer letters.'
                                 : _jf.reachable.value
-                                ? 'The server didn’t answer. Try again.'
+                                ? 'The server didn’t answer.'
                                 : 'You’re offline. Search needs your server.',
                             style: HonuPhoneText.body.copyWith(
                               color: c.textSecondary,
                             ),
                           ),
+                          if (_failed)
+                            PhoneChip(
+                              label: 'Try again',
+                              control: true,
+                              onPressed: () => _search(_field.text),
+                            ),
                         ],
                       ),
                     ),

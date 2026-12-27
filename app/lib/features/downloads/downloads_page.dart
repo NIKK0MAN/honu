@@ -68,7 +68,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
   static String _line(_Saved g) {
     final n = g.saved.length, first = g.saved.first.item;
     return [
-      if (first.isEpisode) '$n ep${n == 1 ? '' : 's'}',
+      if (first.isEpisode) '$n episode${n == 1 ? '' : 's'}',
       if (first.isTrack) '$n song${n == 1 ? '' : 's'}',
       byteSize(g.saved.fold(0, (sum, d) => sum + d.bytes)),
     ].join(' · ');
@@ -95,6 +95,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
               HonuSheetRow(
                 label: label,
                 icon: icon,
+                danger: icon == HonuIcons.del,
                 autofocus: icon != choice.icon,
                 onSelect: () {
                   Navigator.of(sheet).pop();

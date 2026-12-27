@@ -527,6 +527,9 @@ void main() {
     expect(trash(0), 0);
     t.widget<HonuIconButton>(removes.at(1)).onPressed!();
     await settle();
+    expect(saved, isEmpty, reason: 'asks first');
+    await t.tap(find.text('Delete it'));
+    await settle();
     expect(saved.last, {'deleted': '/Items/m1/Images/Backdrop/1'});
     jf.close();
     await t.runAsync(server.close);

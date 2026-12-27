@@ -525,15 +525,15 @@ class MediaItem {
   ];
 
   /// Scrub-bar previews: the server's trickplay tiles at the
-  /// width closest to [wanted], or null when it hasn't made any.
-  Trickplay? trickplay({int wanted = 320}) {
+  /// width closest to 320, or null when it hasn't made any.
+  Trickplay? trickplay() {
     final bySource = raw['Trickplay'] as Map?;
     final widths = (bySource?[id] ?? bySource?.values.firstOrNull) as Map?;
     if (widths == null || widths.isEmpty) return null;
     final infos = [for (final v in widths.values) v as Map]
       ..sort(
-        (a, b) => ((a['Width'] as int) - wanted).abs().compareTo(
-          ((b['Width'] as int) - wanted).abs(),
+        (a, b) => ((a['Width'] as int) - 320).abs().compareTo(
+          ((b['Width'] as int) - 320).abs(),
         ),
       );
     final t = infos.first;
