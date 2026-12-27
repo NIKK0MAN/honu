@@ -15,6 +15,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
 
 ### Changed
+- Every menu marks the chosen one the same way, on every screen and size: a ring at the end of the row, filled for the one you're on, or a tick where you can pick several. Names no longer shift to make room for a tick, and rows line up with the heading above them.
+- A window's pages change arrangement once as they widen, not at each shape. Now Playing keeps the phone's proportions until it splits.
+- Episodes to download are picked on the show's own page at every size, as on the phone.
+- Desktop: the download button is at the right end of the pod, before Settings, and an album's songs each show their own download.
+- Edit profile is at the top right, opposite Back.
+- Phone: a jam's people rest on the pod in Now Playing and on the mini player, as on desktop.
 - Downloads are each profile's own: someone else on the same device doesn't see or play yours. Two people saving the same thing share one file. Those from before stay visible to everyone, unless the device has only one profile. Removing a profile deletes its downloads, and asks first.
 - iPhone: films and shows play with mpv, so the app holds only open-source video parts there. Styled (ASS) subtitles now show with their own fonts, colours and places. Every other system plays as before.
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.

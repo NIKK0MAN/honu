@@ -33,7 +33,7 @@ import '../../ui/pod_lane.dart';
 import '../../ui/pod_menu.dart';
 import '../../ui/icons.dart';
 import '../../phone/phone_sort_sheet.dart'
-    show PhoneMenuRow, PhoneMenuSection, PhoneRadio, phoneSwitch;
+    show PhoneMenuRow, PhoneMenuSection, phoneSwitch;
 import '../../phone/phone_ui.dart'
     show
         PhoneBack,
@@ -283,7 +283,6 @@ class _SettingsPageState extends State<SettingsPage> {
         rows: () => [
           for (final e in options.entries)
             PodMenuRow(
-              page: true,
               label: e.value,
               checked: e.key == current,
               start: e.key == current,
@@ -333,7 +332,6 @@ class _SettingsPageState extends State<SettingsPage> {
     bool danger = false,
     VoidCallback? onSelect,
   }) => PodMenuRow(
-    page: true,
     on: on,
     danger: danger,
     heading: heading,
@@ -536,7 +534,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final c = context.colors;
     final top = MediaQuery.paddingOf(context).top;
     Widget rows(List<PodMenuRow> rows) {
-      final choice = rows.any((r) => r.checked);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -547,14 +544,14 @@ class _SettingsPageState extends State<SettingsPage> {
               value: r.value.isEmpty ? null : r.value,
               danger: r.danger,
               onTap: r.onSelect,
-              chosen: choice ? r.checked : null,
+              chosen: r.checked,
               on: r.on,
               trailing: r.on != null
                   ? phoneSwitch(c, on: r.on!)
                   : r.more
                   ? HonuIcon(HonuIcons.chev, size: 16, color: c.textTertiary)
-                  : choice
-                  ? PhoneRadio(r.checked)
+                  : r.checked != null
+                  ? SheetRadio(r.checked!)
                   : null,
             ),
           ],

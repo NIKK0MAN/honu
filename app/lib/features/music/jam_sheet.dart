@@ -3,8 +3,6 @@
 // in (pick someone to remove them), invite more, End jam.
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/jellyfin/jellyfin_client.dart';
-import '../../core/playback/devices.dart';
 import '../../core/playback/jams.dart';
 import '../../ui/controls.dart';
 import '../../ui/nav.dart';
@@ -50,14 +48,6 @@ class _JamSheetState extends State<JamSheet> {
           style: HonuText.labelStyle.copyWith(color: c.textSecondary),
         ),
       );
-      final jf = devices.jellyfin;
-      Widget? face(String id, String name) => jf == null
-          ? null
-          : UserFace(
-              url: jf.userImageUrl(id, maxWidth: 120),
-              headers: jf.headers,
-              name: name,
-            );
       String status(Friend f) => switch (f.status) {
         HonuStatus.away => 'Away',
         HonuStatus.doNotDisturb => 'Do not disturb',
@@ -99,9 +89,10 @@ class _JamSheetState extends State<JamSheet> {
             for (final f in friends)
               HonuSheetRow(
                 label: f.name,
-                picture: face(f.id, f.name),
+                picture: friendFace(f.id, f.name),
                 value: _picked.contains(f.id) ? 'Will invite' : status(f),
                 chosen: _picked.contains(f.id),
+                trailing: PickMark(_picked.contains(f.id)),
                 onSelect: () => setState(
                   () => _picked.contains(f.id)
                       ? _picked.remove(f.id)
@@ -141,17 +132,24 @@ class _JamSheetState extends State<JamSheet> {
           for (final m in jam.members)
             HonuSheetRow(
               label: m.name,
-              picture: face(m.id, m.name),
+              picture: friendFace(m.id, m.name),
               value: 'Remove',
               onSelect: () => jams.remove(m.id),
             ),
           label('Invite'),
+          if (friends.every((f) => inJam.contains(f.id)))
+            Text(
+              'No one else is online.',
+              style: HonuText.bodySmall.copyWith(color: c.textTertiary),
+            ),
           for (final f in friends)
             if (!inJam.contains(f.id))
               HonuSheetRow(
                 label: f.name,
-                picture: face(f.id, f.name),
+                picture: friendFace(f.id, f.name),
                 value: invited.contains(f.id) ? 'Invited' : status(f),
+                chosen: invited.contains(f.id),
+                trailing: PickMark(invited.contains(f.id)),
                 autofocus: f == friends.first,
                 onSelect: () => invited.contains(f.id)
                     ? jams.remove(f.id) // take the invite back

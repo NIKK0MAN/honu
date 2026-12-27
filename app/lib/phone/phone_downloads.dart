@@ -72,7 +72,7 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
             return (
               title: first.isEpisode
                   ? '${first.title} · '
-                        'S${first.parentIndexNumber} E${first.indexNumber}'
+                        'S${first.parentIndexNumber ?? '?'} E${first.indexNumber ?? '?'}'
                   : first.name,
               line: '',
               items: items,

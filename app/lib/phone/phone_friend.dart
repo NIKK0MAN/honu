@@ -274,20 +274,6 @@ class _PhoneFriendState extends State<PhoneFriend> {
                                   ),
                                 ],
                               ),
-                              // Your own page: change your name and
-                              // picture (M23).
-                              if (me)
-                                PhoneChip(
-                                  label: 'Edit profile',
-                                  icon: HonuIcons.pencil,
-                                  onPressed: () => editProfile(
-                                    context,
-                                    _jf,
-                                    changed: () {
-                                      if (mounted) setState(() {});
-                                    },
-                                  ),
-                                ),
                             ],
                           ),
                         ),
@@ -320,6 +306,24 @@ class _PhoneFriendState extends State<PhoneFriend> {
               ),
               const PhoneClockShade(),
               Positioned(left: 24, top: top + 8, child: const PhoneBack()),
+              // Your own page: change your name and picture (M23).
+              if (me)
+                Positioned(
+                  right: 24,
+                  top: top + 8,
+                  child: PhoneChip(
+                    label: 'Edit profile',
+                    icon: HonuIcons.pencil,
+                    control: true,
+                    onPressed: () => editProfile(
+                      context,
+                      _jf,
+                      changed: () {
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                ),
               if (friend != null && widget.social.blocked != null)
                 Positioned(
                   right: 24,

@@ -9,6 +9,7 @@ import '../../core/playback/devices.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/parties.dart';
 import '../../ui/nav.dart';
+import '../../ui/pod.dart' show podPerchSize, podPerchStep;
 import '../../ui/user_face.dart';
 import '../social/friend_page.dart';
 
@@ -35,15 +36,15 @@ class JamFaces extends StatelessWidget {
       if (jam == null || jf == null) return const SizedBox.shrink();
       final people = [(id: jam.hostId, name: jam.hostName), ...jam.members];
       return HonuAvatarStack(
-        diameter: 56,
-        overlap: -4,
+        diameter: podPerchSize,
+        overlap: podPerchSize - podPerchStep,
         onOpen: (k) =>
             openProfile(navigator?.currentContext ?? context, jf, people[k].id),
         avatars: [
           for (final p in people.take(4))
             HonuAvatar(
               name: p.name,
-              diameter: 56,
+              diameter: podPerchSize,
               image: UserFace(
                 url: jf.userImageUrl(p.id, maxWidth: 120),
                 headers: jf.headers,
@@ -79,14 +80,14 @@ class PartyFaces extends StatelessWidget {
         ...party.members,
       ];
       return HonuAvatarStack(
-        diameter: 56,
-        overlap: -4,
+        diameter: podPerchSize,
+        overlap: podPerchSize - podPerchStep,
         onOpen: (k) => openProfile(context, jf, people[k].id),
         avatars: [
           for (final p in people.take(4))
             HonuAvatar(
               name: p.name,
-              diameter: 56,
+              diameter: podPerchSize,
               image: UserFace(
                 url: jf.userImageUrl(p.id, maxWidth: 120),
                 headers: jf.headers,

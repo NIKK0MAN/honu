@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart' show KeyRepeatEvent;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads.dart';
 import '../downloads/download_parts.dart';
 import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -268,6 +269,28 @@ class _DetailsPageState extends State<DetailsPage>
   /// The season [_episodes] are from: while another loads, its tiles stay
   /// (one may have the focus) but don't play.
   String? _episodesOf;
+
+  /// Episodes chosen to download, as on the phone; null: not choosing.
+  Picks? _picks;
+
+  /// Starts choosing: down to the episodes.
+  Future<void> _pick() async {
+    if (_seasons.isEmpty) await _load();
+    if (!mounted) return;
+    if (_seasons.isEmpty) return couldNotDownload(context);
+    setState(() => _picks = {});
+    _toEpisodes();
+  }
+
+  /// Done choosing, or not after all.
+  void _picked() {
+    setState(() => _picks = null);
+    _toEpisodes();
+  }
+
+  void _toEpisodes() => WidgetsBinding.instance.addPostFrameCallback(
+    (_) => _episodesSection.currentState?.focusIn(),
+  );
 
   /// Friends' reviews (Honu Social); null: none to show (no plugin, or
   /// not a film or show).
@@ -551,6 +574,10 @@ class _DetailsPageState extends State<DetailsPage>
         top: _playNode,
         // B with the pod's menu open goes back a level, then closes it.
         first: () {
+          if (menuLevel == null && _picks != null) {
+            _picked();
+            return true;
+          }
           if (menuLevel == null) return false;
           openMenu(menuLevel == DetailsLevel.root ? null : DetailsLevel.root);
           return true;
@@ -646,12 +673,7 @@ class _DetailsPageState extends State<DetailsPage>
                                         next: _next,
                                         onPlay: () => _play(item),
                                         onFavorite: _toggleFavorite,
-                                        onDownload: () => showSeasonDownloads(
-                                          context,
-                                          _jf,
-                                          item,
-                                          _seasons,
-                                        ),
+                                        onDownload: _pick,
                                         onTrailer:
                                             item.hasLocalTrailer ||
                                                 item.remoteTrailer != null
@@ -746,6 +768,10 @@ class _DetailsPageState extends State<DetailsPage>
                                           nextNode: _nextTile,
                                           firstNode: _firstTile,
                                           onChanged: _load,
+                                          picks: _picks,
+                                          onPicks: (change) =>
+                                              setState(() => change(_picks!)),
+                                          onCancel: _picked,
                                         ),
                                       ),
                                     ),
@@ -879,6 +905,30 @@ class _DetailsPageState extends State<DetailsPage>
                       ),
                     ),
                   ),
+                  // On the left: the music's pod is on the right.
+                  if (_picks case final picks?)
+                    Positioned(
+                      left: 96,
+                      bottom: 50,
+                      // Off, it's see-through: the page's colour behind it.
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: c.ground,
+                          shape: const StadiumBorder(),
+                        ),
+                        child: HonuButton(
+                          lit: true,
+                          label: picks.label,
+                          icon: HonuIcons.download,
+                          onPressed: picks.isEmpty
+                              ? null
+                              : () {
+                                  picks.download(_jf);
+                                  _picked();
+                                },
+                        ),
+                      ),
+                    ),
                   PagePanel(
                     onDismiss: () => openMenu(null),
                     child: menuLevel == null

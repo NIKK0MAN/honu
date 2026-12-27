@@ -13,8 +13,10 @@ import '../features/social/social.dart';
 import '../ui/controls.dart' show PlasticSwitch;
 import '../ui/icons.dart';
 import '../ui/nav.dart' show HonuStatus;
+import '../ui/sheet.dart' show SheetRadio;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
+import '../ui/user_face.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_ui.dart';
 
@@ -65,11 +67,15 @@ class PhonePlayingOn extends StatelessWidget {
                 ),
               )
             else
-              PhoneSheetRow(
+              PhoneMenuRow(
                 label: row.label,
-                value: row.value,
+                value: row.value.isEmpty ? null : row.value,
                 chosen: row.checked,
-                onTap: row.onSelect!,
+                trailing: switch (row.checked) {
+                  final on? => SheetRadio(on),
+                  null => null,
+                },
+                onTap: row.onSelect,
               ),
         ],
       ),
@@ -205,7 +211,9 @@ class _JamState extends State<_Jam> {
             for (final f in friends)
               PhoneSheetRow(
                 label: f.name,
+                leading: friendFace(f.id, f.name, size: 28),
                 chosen: _picked.contains(f.id),
+                many: true,
                 value: _picked.contains(f.id) ? 'Will invite' : _status(f),
                 onTap: () => setState(
                   () => _picked.contains(f.id)
@@ -236,16 +244,20 @@ class _JamState extends State<_Jam> {
             for (final m in jam.members)
               PhoneMenuRow(
                 label: m.name,
+                leading: friendFace(m.id, m.name, size: 28),
                 value: 'Remove',
                 onTap: () => jams.remove(m.id),
               ),
             label('Invite'),
-            if (friends.isEmpty) note('No one online.'),
+            if (friends.every((f) => jam.members.any((m) => m.id == f.id)))
+              note('No one else is online.'),
             for (final f in friends)
               if (!jam.members.any((m) => m.id == f.id))
                 PhoneSheetRow(
                   label: f.name,
+                  leading: friendFace(f.id, f.name, size: 28),
                   chosen: invited(f.id),
+                  many: true,
                   value: invited(f.id) ? 'Invited' : _status(f),
                   onTap: () => invited(f.id)
                       ? jams.remove(f.id) // take the invite back

@@ -340,14 +340,6 @@ class _Top extends StatelessWidget {
                   selected: item.isFavorite,
                   onPressed: onFavorite,
                 ),
-                // A show: choose the season first.
-                if (canDownload && !item.isCollection)
-                  DownloadButton(
-                    jellyfin: jellyfin,
-                    items: item.isSeries ? const [] : [item],
-                    from: item.isSeries ? item : null,
-                    onPressed: item.isSeries ? onDownload : null,
-                  ),
                 Expanded(
                   // Long lines ("Play · Fantastic Beasts and Where to Find
                   // Them") scroll gently instead of cutting off, with room
@@ -359,7 +351,7 @@ class _Top extends StatelessWidget {
                       // that opens the Version menu out of the pod.
                       child: onVersions == null
                           ? HonuMarquee(
-                              podLine,
+                              HonuText.label(podLine),
                               active: true,
                               style: podLabel(context),
                             )
@@ -376,7 +368,7 @@ class _Top extends StatelessWidget {
                                     vertical: 10,
                                   ),
                                   child: Text(
-                                    podLine,
+                                    HonuText.label(podLine),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: HonuText.labelStyle.copyWith(
@@ -391,6 +383,14 @@ class _Top extends StatelessWidget {
                     ),
                   ),
                 ),
+                // A show: choose the episodes first.
+                if (canDownload && !item.isCollection)
+                  DownloadButton(
+                    jellyfin: jellyfin,
+                    items: item.isSeries ? const [] : [item],
+                    from: item.isSeries ? item : null,
+                    onPressed: item.isSeries ? onDownload : null,
+                  ),
                 if (onSettings case final open?)
                   PodButton(
                     icon: HonuIcons.settings,
@@ -399,7 +399,7 @@ class _Top extends StatelessWidget {
                     focusNode: settingsNode,
                     onPressed: open,
                   )
-                else
+                else if (!canDownload || item.isCollection)
                   // Balances the favourite button so the line sits centred.
                   const SizedBox(width: 52),
               ],

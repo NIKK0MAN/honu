@@ -75,14 +75,6 @@ class _PartySheetState extends State<PartySheet> {
           style: HonuText.labelStyle.copyWith(color: c.textSecondary),
         ),
       );
-      final jf = devices.jellyfin;
-      Widget? face(String id, String name) => jf == null
-          ? null
-          : UserFace(
-              url: jf.userImageUrl(id, maxWidth: 120),
-              headers: jf.headers,
-              name: name,
-            );
       String status(Friend f) => switch (f.status) {
         HonuStatus.away => 'Away',
         HonuStatus.doNotDisturb => 'Do not disturb',
@@ -114,8 +106,10 @@ class _PartySheetState extends State<PartySheet> {
             for (final (i, f) in friends.indexed)
               HonuSheetRow(
                 label: f.name,
-                picture: face(f.id, f.name),
+                picture: friendFace(f.id, f.name),
                 value: _picked.contains(f.id) ? 'Will invite' : status(f),
+                chosen: _picked.contains(f.id),
+                trailing: PickMark(_picked.contains(f.id)),
                 autofocus: i == 0,
                 onSelect: () => setState(
                   () => _picked.contains(f.id)
@@ -138,7 +132,7 @@ class _PartySheetState extends State<PartySheet> {
       final hosting = party == parties.hosting;
       final inParty = {for (final m in party.members) m.id};
       final invited = {for (final m in party.invited) m.id};
-      final me = jf?.userId;
+      final me = devices.jellyfin?.userId;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
@@ -153,7 +147,7 @@ class _PartySheetState extends State<PartySheet> {
           if (!hosting)
             HonuSheetRow(
               label: party.hostName,
-              picture: face(party.hostId, party.hostName),
+              picture: friendFace(party.hostId, party.hostName),
               value: 'Host',
               autofocus: true,
               onSelect: () {},
@@ -163,18 +157,22 @@ class _PartySheetState extends State<PartySheet> {
             if (m.id != me)
               HonuSheetRow(
                 label: m.name,
-                picture: face(m.id, m.name),
+                picture: friendFace(m.id, m.name),
                 value: hosting ? 'Remove' : null,
                 onSelect: hosting ? () => parties.remove(m.id) : () {},
               ),
           if (hosting) ...[
             label('Invite'),
+            if (friends.every((f) => inParty.contains(f.id)))
+              none('No one else is online right now.'),
             for (final (i, f) in friends.indexed)
               if (!inParty.contains(f.id))
                 HonuSheetRow(
                   label: f.name,
-                  picture: face(f.id, f.name),
+                  picture: friendFace(f.id, f.name),
                   value: invited.contains(f.id) ? 'Invited' : status(f),
+                  chosen: invited.contains(f.id),
+                  trailing: PickMark(invited.contains(f.id)),
                   autofocus: i == 0,
                   onSelect: () => invited.contains(f.id)
                       ? parties.remove(f.id) // take the invite back
@@ -233,7 +231,9 @@ class _PartySheetState extends State<PartySheet> {
           for (final f in friends)
             PhoneSheetRow(
               label: f.name,
+              leading: friendFace(f.id, f.name, size: 28),
               chosen: _picked.contains(f.id),
+              many: true,
               value: _picked.contains(f.id) ? 'Will invite' : status(f),
               onTap: () => setState(
                 () => _picked.contains(f.id)
@@ -266,23 +266,32 @@ class _PartySheetState extends State<PartySheet> {
       children: [
         label('Watching'),
         if (!hosting)
-          PhoneMenuRow(label: party.hostName, value: 'Host', onTap: () {}),
+          PhoneMenuRow(
+            label: party.hostName,
+            leading: friendFace(party.hostId, party.hostName, size: 28),
+            value: 'Host',
+            onTap: () {},
+          ),
         if (hosting && party.members.isEmpty) note('No one yet.'),
         for (final m in party.members)
           if (m.id != me)
             PhoneMenuRow(
               label: m.name,
+              leading: friendFace(m.id, m.name, size: 28),
               value: hosting ? 'Remove' : null,
               onTap: hosting ? () => parties.remove(m.id) : () {},
             ),
         if (hosting) ...[
           label('Invite'),
-          if (friends.isEmpty) note('No one else is online right now.'),
+          if (friends.every((f) => inParty.contains(f.id)))
+            note('No one else is online right now.'),
           for (final f in friends)
             if (!inParty.contains(f.id))
               PhoneSheetRow(
                 label: f.name,
+                leading: friendFace(f.id, f.name, size: 28),
                 chosen: invited.contains(f.id),
+                many: true,
                 value: invited.contains(f.id) ? 'Invited' : status(f),
                 onTap: () => invited.contains(f.id)
                     ? parties.remove(f.id) // take the invite back

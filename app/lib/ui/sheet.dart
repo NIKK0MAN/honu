@@ -813,18 +813,21 @@ class HonuSheetRow extends StatelessWidget {
   );
 }
 
-/// A radio for a sheet row: a ring, filled when chosen. It takes the row's
-/// text colour (dark on a lit row).
+/// One of several: a ring at the row's end, sage and filled when chosen, so
+/// the names never move to make room for a mark. Every menu and sheet uses
+/// it, on every screen; [PickMark] where more than one can be.
 class SheetRadio extends StatelessWidget {
   const SheetRadio(this.on, {super.key});
   final bool on;
 
   @override
   Widget build(BuildContext context) {
-    final lit = OnFocusFill.of(context);
-    final ink = on && !lit
-        ? context.colors.accentSage
-        : DefaultTextStyle.of(context).style.color!;
+    final c = context.colors;
+    final ink = OnFocusFill.of(context)
+        ? c.focusOn
+        : on
+        ? c.accentSage
+        : c.textOnPlastic;
     return Container(
       width: 22,
       height: 22,
@@ -838,6 +841,43 @@ class SheetRadio extends StatelessWidget {
               width: 10,
               height: 10,
               decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+            )
+          : null,
+    );
+  }
+}
+
+/// Any number of several (episodes to download, friends to invite): a disc
+/// with a tick once it is picked, an empty ring before.
+class PickMark extends StatelessWidget {
+  const PickMark(this.on, {super.key, this.size = 26});
+  final bool on;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final lit = OnFocusFill.of(context);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: !on
+            ? null
+            : lit
+            ? c.focusOn
+            : c.focusFill,
+        border: on
+            ? null
+            : Border.all(color: lit ? c.focusOn : c.textSecondary, width: 1.5),
+      ),
+      child: on
+          ? HonuIcon(
+              HonuIcons.check,
+              size: size * 0.62,
+              color: lit ? c.focusFill : c.focusOn,
             )
           : null,
     );
@@ -1008,9 +1048,9 @@ class _Row extends StatelessWidget {
             : _Lit(on: plastic && focused, child: content);
       },
     );
-    // On glass the text lines up with the header; on a side panel the fill
-    // does, with the fields and buttons (the panel's content edges).
-    return !raised && surface == SheetSurface.glass
+    // The text lines up with the heading above it; the fill reaches out.
+    return !raised &&
+            (surface == SheetSurface.glass || surface == SheetSurface.panel)
         ? RowBleed(by: padding, child: row)
         : row;
   }

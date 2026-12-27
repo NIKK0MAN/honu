@@ -38,6 +38,7 @@ import 'package:honu/phone/phone_whos_watching.dart';
 import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/blurhash.dart';
 import 'package:honu/ui/pod.dart';
+import 'package:honu/ui/sheet.dart';
 import 'package:honu/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -487,36 +488,56 @@ void main() {
     await close(t);
   });
 
-  testWidgets('a show says which of its episodes are here', (t) async {
-    await open(t);
-    MediaItem episode(int n) => MediaItem({
-      'Id': 'm$n',
-      'Type': 'Episode',
-      'Name': 'Part $n',
-      'SeriesId': 't1',
-      'SeriesName': 'Number t1',
-      'SeasonId': 'm0', // the server's first season
-    });
-    downloads.add(jf, [episode(1), episode(2)]);
-    while (downloads.all.any((d) => !d.done)) {
+  for (final (name, size) in [
+    ('wide', const Size(1383, 868)),
+    ('split', const Size(900, 700)),
+    ('narrow', const Size(420, 800)),
+  ]) {
+    testWidgets('$name: a show\'s episodes are picked on its page', (t) async {
+      await open(t);
+      await resize(t, size);
+      openItem(nav(t).overlay!.context, jf, MediaItem(_item('t1')));
       await settle(t);
-    }
-    openItem(nav(t).overlay!.context, jf, MediaItem(_item('t1')));
-    await settle(t);
-    expect(find.byType(DownloadMark), findsOneWidget);
-    await t.tap(find.byType(DownloadButton));
-    await settle(t);
-    expect(find.textContaining('2 HERE'), findsOneWidget);
-    // Kept current while it's open.
-    downloads.remove('m2');
-    await settle(t);
-    expect(find.textContaining('1 HERE'), findsOneWidget);
-    await t.tap(find.textContaining('Delete from this'));
-    await settle(t);
-    expect(downloads.all, isEmpty);
-    nav(t).popUntil((r) => r is! PageRoute || r.isFirst);
-    await close(t);
-  });
+      downloads.add(jf, [MediaItem(_item('m0'))]);
+      await settle(t);
+      final press = t
+          .widget<DownloadButton>(find.byType(DownloadButton))
+          .onPressed!;
+      Future<void> choose() async {
+        press(); // (scrolled out of sight the second time)
+        await settle(t);
+      }
+
+      await choose();
+      expect(find.text('Choose episodes'), findsOneWidget);
+      // Back stops the choosing, not the page.
+      await nav(t).maybePop();
+      await settle(t);
+      expect(find.byType(PickMark), findsNothing);
+      expect(find.text('Film 1', skipOffstage: false), findsWidgets);
+      await choose();
+      // Down at the seasons, clear of the Back button.
+      final cancel = t.getTopLeft(find.text('Cancel')).dy;
+      expect(cancel, inInclusiveRange(60, size.height / 2));
+      await t.tap(find.text('Select all'));
+      await settle(t);
+      final all = t.widgetList(find.byType(PickMark)).length;
+      expect(find.text('Download $all episodes'), findsOneWidget);
+      await t.tap(find.text('Select none'));
+      await settle(t);
+      await t.tap(find.byType(PickMark).first);
+      await settle(t);
+      await t.tap(find.text('Download 1 episode'));
+      await settle(t);
+      expect(downloads.all, hasLength(2));
+      expect(find.byType(PickMark), findsNothing);
+      for (final d in downloads.all) {
+        downloads.remove(d.item.id);
+      }
+      nav(t).popUntil((r) => r is! PageRoute || r.isFirst);
+      await close(t);
+    });
+  }
 
   testWidgets('an open menu is kept: the layout waits for it', (t) async {
     await open(t);

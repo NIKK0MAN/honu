@@ -72,14 +72,21 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> with ReloadOnSave {
   /// The cover (2:3) whole on its colour, as big as the room lets it: as
   /// tall as a movie's art on a phone (420 under the status bar).
   Widget _art(BuildContext context) => ColoredBox(
-    color: blurHashColour(_book.artBlurHash) ?? context.colors.surfaceGlass,
+    color:
+        blurHashColour(_book.artBlurHash) ??
+        // Over the ground: beside the page there is nothing else behind it.
+        Color.alphaBlend(context.colors.surfaceGlass, context.colors.ground),
     child: Padding(
       padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
       child: LayoutBuilder(
         builder: (context, box) {
           final h = math.min(
             box.maxHeight * (isTablet ? 0.88 : 328 / 420),
-            box.maxWidth * 0.8 * 3 / 2,
+            // Beside the page, the desktop's share of the panel.
+            box.maxWidth *
+                (PhoneArtPage.side(context) > 0 ? 0.64 : 0.8) *
+                3 /
+                2,
           );
           return Center(
             child: SizedBox(

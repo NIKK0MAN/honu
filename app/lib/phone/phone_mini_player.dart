@@ -9,9 +9,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/playback/devices.dart';
+import '../core/playback/jams.dart';
 import '../core/playback/music.dart';
 import '../core/playback/remote_film.dart';
 import '../core/playback/remote_music.dart';
+import '../features/music/jam_faces.dart';
 import '../features/music/mini_player.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
@@ -70,6 +72,20 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
             pod: HonuPod(
               tint: tint,
               tail: fold,
+              // A jam's people sit on it, as on the desktop's; folded into the
+              // tab bar there's no room, so they go first.
+              nest: IgnorePointer(
+                ignoring: fold > 0,
+                child: ExcludeSemantics(
+                  excluding: fold > 0,
+                  child: Opacity(
+                    opacity: (1 - fold * 5).clamp(0.0, 1.0),
+                    child: const JamFaces(),
+                  ),
+                ),
+              ),
+              nestCount: () => fold > 0 ? 0 : JamFaces.count,
+              nestChanges: jams,
               circle: SizedBox.square(
                 dimension: 130,
                 child: PhoneMiniDisc(music: music),

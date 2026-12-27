@@ -300,18 +300,6 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
                     content: Row(
                       spacing: 8,
                       children: [
-                        if (canDownload)
-                          DownloadButton(
-                            jellyfin: _jf,
-                            items: [_book],
-                            onPressed: _pickDownload,
-                          )
-                        else
-                          PodButton(
-                            icon: HonuIcons.download,
-                            semanticLabel: 'Download',
-                            onPressed: _download,
-                          ),
                         PodButton(
                           icon: HonuIcons.heart,
                           semanticLabel: book.isFavorite
@@ -325,7 +313,19 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
                             child: BookPodText(jellyfin: _jf, book: book),
                           ),
                         ),
-                        librarySettingsButton(),
+                        if (canDownload)
+                          DownloadButton(
+                            jellyfin: _jf,
+                            items: [_book],
+                            onPressed: _pickDownload,
+                          )
+                        else
+                          PodButton(
+                            icon: HonuIcons.download,
+                            semanticLabel: 'Download',
+                            onPressed: _download,
+                          ),
+                        ?librarySettingsButton(),
                       ],
                     ),
                   ),

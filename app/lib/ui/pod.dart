@@ -304,9 +304,9 @@ class _HonuPodState extends State<HonuPod> {
                   if (widget.nest case final nest?)
                     Positioned(
                       key: const ValueKey('nest'),
-                      right: 52,
-                      top: podTop(up) + 56 / 3 - 56,
-                      height: 56,
+                      right: 660 - podPerchX - podPerchSize / 2,
+                      top: podTop(up) - 28 / 3 - podPerchSize / 2,
+                      height: podPerchSize,
                       child: nest,
                     ),
                   // On a phone from the ridge's ends, 8 in: the buttons

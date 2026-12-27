@@ -4,7 +4,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
-import 'icons.dart';
 import 'sheet.dart';
 import 'theme.dart';
 import 'tokens.dart';
@@ -98,7 +97,7 @@ class _SortSheetState<S> extends State<SortSheet<S>> {
         for (final e in widget.sorts.entries)
           HonuSheetRow(
             label: e.value,
-            icon: e.key == c.sort ? HonuIcons.check : null,
+            trailing: SheetRadio(e.key == c.sort),
             chosen: e.key == c.sort,
             autofocus: e.key == widget.choice.sort,
             onSelect: () => _set((

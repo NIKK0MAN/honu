@@ -202,7 +202,8 @@ class HonuIconButton extends StatelessWidget {
   }
 }
 
-/// Filter chip. Selected: solid focus fill. Focus shows as a ring so a
+/// Filter chip. Selected: a raised, lit-edged face, as the nav's tab and the
+/// phone's chips (cream is only ever focus). Focus shows as a ring so a
 /// focused-but-unselected chip still reads as unselected.
 class HonuChip extends StatelessWidget {
   const HonuChip({
@@ -235,7 +236,8 @@ class HonuChip extends StatelessWidget {
       semanticLabel: semanticLabel,
       selected: selected,
       builder: (context, focused) => _Pill(
-        focused: selected,
+        focused: false,
+        chosen: selected,
         ring: focused,
         // Not chosen: grey, like the nav's other tabs and the segments.
         muted: !selected,
@@ -601,6 +603,7 @@ class _Pill extends StatelessWidget {
     required this.padding,
     required this.children,
     this.ring = false,
+    this.chosen = false,
     this.outerRing = false,
     this.off = false,
     this.gap = 12,
@@ -611,6 +614,9 @@ class _Pill extends StatelessWidget {
   final bool stretch;
   final bool focused;
   final bool ring;
+
+  /// The one chosen, at rest: raised, its edge lit.
+  final bool chosen;
 
   /// A ring round it with a gap between, over a cream face.
   final bool outerRing;
@@ -662,11 +668,18 @@ class _Pill extends StatelessWidget {
               border: Border.all(color: c.focusFill, width: 3),
             )
           : null,
-      child: PlasticControl(
-        focused: focused,
-        radius: corner,
-        child: Padding(padding: padding, child: label),
-      ),
+      child: chosen
+          ? PlasticFace(
+              focused: false,
+              chosen: true,
+              radius: corner,
+              child: Padding(padding: padding, child: label),
+            )
+          : PlasticControl(
+              focused: focused,
+              radius: corner,
+              child: Padding(padding: padding, child: label),
+            ),
     );
     if (!outerRing) return pill;
     return Stack(

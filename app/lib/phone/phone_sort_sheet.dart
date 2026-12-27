@@ -1,6 +1,6 @@
 // Sort and filter on a phone (Figma M17): a sheet up from the bottom with
 // the sort rows (a radio at the end of each, the chosen one filled), then
-// genre, decade and "show only" chips, Reset at the bottom; lines between. Changes apply as
+// "show only", genre and decade chips, Reset at the bottom; lines between. Changes apply as
 // they're made, like the TV's side sheet.
 import 'dart:async';
 import 'dart:math' as math;
@@ -12,6 +12,7 @@ import '../ui/icons.dart';
 import '../ui/motion.dart';
 import '../ui/plastic.dart';
 import '../ui/pod.dart' show plasticBase;
+import '../ui/sheet.dart' show PickMark, SheetRadio;
 import '../ui/sort_sheet.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
@@ -139,6 +140,23 @@ class _SheetState<S> extends State<_Sheet<S>> {
               decade: _c.decade,
             )),
           ),
+        if (widget.toggles.isNotEmpty)
+          _chips('Show only', [
+            for (final t in widget.toggles)
+              PhoneChip(
+                flat: true,
+                label: t,
+                lit: _c.only.contains(t),
+                onPressed: () => _set((
+                  sort: _c.sort,
+                  only: _c.only.contains(t)
+                      ? ({..._c.only}..remove(t))
+                      : {..._c.only, t},
+                  genre: _c.genre,
+                  decade: _c.decade,
+                )),
+              ),
+          ]),
         // Grows in once they come, rather than jumping.
         AnimatedSize(
           duration: const Duration(milliseconds: 200),
@@ -173,23 +191,6 @@ class _SheetState<S> extends State<_Sheet<S>> {
                   only: _c.only,
                   genre: _c.genre,
                   decade: d == _c.decade ? null : d,
-                )),
-              ),
-          ]),
-        if (widget.toggles.isNotEmpty)
-          _chips('Show', [
-            for (final t in widget.toggles)
-              PhoneChip(
-                flat: true,
-                label: t,
-                lit: _c.only.contains(t),
-                onPressed: () => _set((
-                  sort: _c.sort,
-                  only: _c.only.contains(t)
-                      ? ({..._c.only}..remove(t))
-                      : {..._c.only, t},
-                  genre: _c.genre,
-                  decade: _c.decade,
                 )),
               ),
           ]),

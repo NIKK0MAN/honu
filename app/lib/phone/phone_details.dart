@@ -26,9 +26,12 @@ import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_friend.dart';
 import '../core/downloads.dart';
+
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+
 import 'phone_menu.dart';
 import 'phone_settings_panel.dart';
-import '../ui/sheet.dart' show PanelHost, SidePanel;
+import '../ui/sheet.dart' show PanelHost, PickMark, SidePanel;
 import '../features/social/reviews.dart';
 import '../features/social/social.dart';
 import 'phone_person.dart';
@@ -81,7 +84,8 @@ class _PhoneDetailsState extends State<PhoneDetails>
   Color? _repaint;
 
   /// Choosing episodes to download (Figma M04b); null: not choosing.
-  Set<String>? _picking;
+  Picks? _picking;
+  final _seasonsAt = GlobalKey();
 
   Color? get _tint => _repaint ?? blurHashColour(_item.artBlurHash);
 
@@ -327,7 +331,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
       // Season and episode alone: with the length it didn't fit.
       return next == null
           ? ''
-          : 'S${next.parentIndexNumber} · E${next.indexNumber}';
+          : 'S${next.parentIndexNumber ?? '?'} · E${next.indexNumber ?? '?'}';
     }
     final left = item.runtime - item.position;
     return [
@@ -373,7 +377,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
     final meta = [
       ?item.years,
       ?item.officialRating,
-      if (item.rating != null) '${item.rating!.toStringAsFixed(1)}★',
+      if (item.rating != null) '★ ${item.rating!.toStringAsFixed(1)}',
       ?item.genres.firstOrNull,
     ];
     final cast = item.cast.take(12).toList();
@@ -483,7 +487,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
                   items: item.isSeries ? const [] : [item],
                   from: item.isSeries ? item : null,
                   // A series: choose the episodes first.
-                  onPressed: item.isSeries ? () => _pick(beside) : null,
+                  onPressed: item.isSeries ? _pick : null,
                 ),
               PodButton(
                 icon: HonuIcons.settings,
@@ -498,9 +502,11 @@ class _PhoneDetailsState extends State<PhoneDetails>
     );
     // Back (the system's) goes back a level first, as the panel's chevron.
     final page = PopScope(
-      canPop: menuLevel == null,
+      canPop: menuLevel == null && _picking == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _menuBack();
+        if (didPop) return;
+        if (menuLevel != null) return _menuBack();
+        setState(() => _picking = null);
       },
       // The desktop's own panels (Find subtitles, Library) rise from the
       // art's edge, as Settings does.
@@ -566,7 +572,11 @@ class _PhoneDetailsState extends State<PhoneDetails>
                         children: [
                           // Under the clock at Friends' stop: the page's
                           // ground, none of the first screen.
-                          SizedBox(height: top + 8),
+                          // (Under a window's Back button too: the heading has
+                          // 28 of its own.)
+                          SizedBox(
+                            height: top + math.max(8, phoneBackRoom - 28),
+                          ),
                           if (_reviews case final reviews?) ...[
                             PhoneHeading(reviewsTitle(reviews)),
                             // The desktop's cards, at a phone's size.
@@ -591,45 +601,50 @@ class _PhoneDetailsState extends State<PhoneDetails>
                           ],
                           if (item.isSeries && _seasons.isNotEmpty) ...[
                             const SizedBox(height: 28),
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: PhoneTabsPill(
-                                    tabs: [
-                                      for (final s in _seasons) (s.id, s.name),
-                                    ],
-                                    chosen: _seasonId,
-                                    onChoose: _pickSeason,
-                                  ),
+                            PhoneTabsPill(
+                              key: _seasonsAt,
+                              tabs: [for (final s in _seasons) (s.id, s.name)],
+                              chosen: _seasonId,
+                              onChoose: _pickSeason,
+                            ),
+                            if (_picking case final picks?)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  24,
+                                  12,
+                                  24,
+                                  0,
                                 ),
-                                if (_picking != null)
-                                  PhoneTap(
-                                    label: 'Cancel',
-                                    onTap: () =>
-                                        setState(() => _picking = null),
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        0,
-                                        12,
-                                        24,
-                                        12,
-                                      ),
-                                      child: Text(
-                                        'Cancel',
-                                        style: HonuPhoneText.body.copyWith(
-                                          color: c.textPrimary,
-                                        ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    PhoneChip(
+                                      label:
+                                          _episodes.any(canPick) &&
+                                              picks.hasAll(_episodes)
+                                          ? 'Select none'
+                                          : 'Select all',
+                                      control: true,
+                                      onPressed: () => setState(
+                                        () => picks.toggleAll(_episodes),
                                       ),
                                     ),
-                                  ),
-                              ],
-                            ),
+                                    PhoneChip(
+                                      label: 'Cancel',
+                                      control: true,
+                                      onPressed: () =>
+                                          setState(() => _picking = null),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             const SizedBox(height: 16),
                             for (final e in _episodes)
                               _EpisodeRow(
                                 jellyfin: _jf,
                                 episode: e,
-                                picked: _picking?.contains(e.id),
+                                picked: _picking?.containsKey(e.id),
                                 onHold: _picking == null
                                     ? () => showPhoneItemMenu(
                                         context,
@@ -640,11 +655,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
                                     : null,
                                 onTap: _picking == null
                                     ? () => _play(e)
-                                    : () => setState(
-                                        () => _picking!.contains(e.id)
-                                            ? _picking!.remove(e.id)
-                                            : _picking!.add(e.id),
-                                      ),
+                                    : () => setState(() => _picking!.toggle(e)),
                               ),
                           ],
                           if (cast.isNotEmpty) ...[
@@ -727,17 +738,11 @@ class _PhoneDetailsState extends State<PhoneDetails>
                     ),
                     child: PhoneButton(
                       lit: true,
-                      label: picked.isEmpty
-                          ? 'Choose episodes'
-                          : 'Download ${picked.length} '
-                                'episode${picked.length == 1 ? '' : 's'}',
+                      label: picked.label,
                       onPressed: picked.isEmpty
                           ? null
                           : () {
-                              downloads.add(_jf, [
-                                for (final e in _episodes)
-                                  if (picked.contains(e.id)) e,
-                              ]);
+                              picked.download(_jf);
                               setState(() => _picking = null);
                             },
                     ),
@@ -861,13 +866,22 @@ class _PhoneDetailsState extends State<PhoneDetails>
     ),
   );
 
-  /// Choosing episodes to download; sideways they're a screen below the pod.
-  void _pick(bool beside) {
+  /// Choosing episodes to download: down to the seasons, under Back.
+  Future<void> _pick() async {
+    if (_seasons.isEmpty) await _load();
+    if (!mounted) return;
+    if (_seasons.isEmpty) return couldNotDownload(context);
     setState(() => _picking = {});
-    final to = _firstHeight;
-    if (!beside || to == null) return;
+    await WidgetsBinding.instance.endOfFrame;
+    final row = _seasonsAt.currentContext?.findRenderObject();
+    if (!mounted || row == null || !_scroll.hasClients) return;
+    final to =
+        (RenderAbstractViewport.of(row).getOffsetToReveal(row, 0).offset -
+                MediaQuery.paddingOf(context).top -
+                phoneBackRoom)
+            .clamp(0.0, _scroll.position.maxScrollExtent);
     if (MediaQuery.disableAnimationsOf(context)) return _scroll.jumpTo(to);
-    _scroll.animateTo(
+    await _scroll.animateTo(
       to,
       duration: const Duration(milliseconds: 320),
       curve: Curves.easeOutCubic,
@@ -975,40 +989,13 @@ class _EpisodeRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (picked case final on?)
-              // Cream with a tick when chosen, an empty ring otherwise.
-              Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: on ? c.textPrimary : null,
-                  border: on
-                      ? null
-                      : Border.all(color: c.textSecondary, width: 1.5),
-                ),
-                child: on
-                    ? Center(
-                        child: HonuIcon(
-                          HonuIcons.check,
-                          size: 16,
-                          color: c.focusOn,
-                        ),
-                      )
-                    : null,
-              )
-            else
-              ListenableBuilder(
-                listenable: downloads,
-                builder: (context, _) => switch (downloads.of(episode.id)) {
-                  null => const SizedBox(),
-                  final d => HonuIcon(
-                    HonuIcons.download,
-                    size: 18,
-                    color: d.done ? c.accentSage : c.textTertiary,
-                  ),
-                },
-              ),
+            // One here (or coming) can't be chosen: it says so instead.
+            ListenableBuilder(
+              listenable: downloads,
+              builder: (context, _) => picked != null && canPick(episode)
+                  ? PickMark(picked!)
+                  : SavedMark(episode.id, size: 18),
+            ),
           ],
         ),
       ),

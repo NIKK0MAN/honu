@@ -163,6 +163,9 @@ extension on _PhoneNowPlayingState {
               width: phonePodWidth(context),
               pod: HonuPod(
                 tint: tint,
+                nest: const JamFaces(),
+                nestCount: () => JamFaces.count,
+                nestChanges: jams,
                 circle: PodCircleButton(
                   icon: _music.going ? HonuIcons.pause : HonuIcons.play,
                   semanticLabel: _music.going ? 'Pause' : 'Play',

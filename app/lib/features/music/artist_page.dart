@@ -161,6 +161,7 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
               final song = _top[i];
               return TrackRow(
                 focusNode: _topNodes[i],
+                songId: song.id,
                 number: i + 1,
                 title: song.name,
                 length: song.runtime,
@@ -339,23 +340,36 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                                           ),
                                         ),
                                         const SizedBox(height: 16),
-                                        Wrap(
-                                          spacing: 16,
-                                          runSpacing: 24,
-                                          children: [
-                                            for (final a in albums)
-                                              _album(
-                                                a,
-                                                c,
-                                                a ==
-                                                        [
-                                                          ..._albums,
-                                                          ..._appearsOn,
-                                                        ].first
-                                                    ? _firstAlbum
-                                                    : null,
-                                              ),
-                                          ],
+                                        // As many as fit, filling the row, so
+                                        // the last one ends under the times.
+                                        LayoutBuilder(
+                                          builder: (context, box) {
+                                            final n =
+                                                ((box.maxWidth + 16) ~/ 156)
+                                                    .clamp(1, 99);
+                                            final w =
+                                                (box.maxWidth - 16 * (n - 1)) /
+                                                n;
+                                            return Wrap(
+                                              spacing: 16,
+                                              runSpacing: 24,
+                                              children: [
+                                                for (final a in albums)
+                                                  _album(
+                                                    a,
+                                                    w.floorToDouble(),
+                                                    c,
+                                                    a ==
+                                                            [
+                                                              ..._albums,
+                                                              ..._appearsOn,
+                                                            ].first
+                                                        ? _firstAlbum
+                                                        : null,
+                                                  ),
+                                              ],
+                                            );
+                                          },
                                         ),
                                         const SizedBox(height: 40),
                                       ],
@@ -434,16 +448,19 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                             Expanded(
                               child: Center(
                                 child: Text(
-                                  _songs.isEmpty
-                                      ? ''
-                                      : count(_songs.length, 'song'),
+                                  HonuText.label(
+                                    _songs.isEmpty
+                                        ? ''
+                                        : count(_songs.length, 'song'),
+                                  ),
                                   style: HonuText.labelStyle.copyWith(
                                     color: c.textOnPlastic,
                                   ),
                                 ),
                               ),
                             ),
-                            librarySettingsButton(),
+                            librarySettingsButton() ??
+                                const SizedBox(width: 52),
                           ],
                         ),
                       ),
@@ -458,26 +475,27 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
     );
   }
 
-  Widget _album(MediaItem a, HonuColors c, FocusNode? node) => AlbumMenu(
-    jellyfin: _jf,
-    album: a,
-    child: HonuAlbum(
-      focusNode: node,
-      width: 140, // four across, beside the scrollbar's lane
-      slideDisc: false,
-      title: a.name,
-      subtitle: a.year?.toString(),
-      art: a.cover == null
-          ? ColoredBox(color: c.surfaceGlass)
-          : HonuImage(
-              url: _jf.imageUrl(a.cover!, maxWidth: 300),
-              headers: _jf.headers,
-              width: 300,
-              blurHash: a.blurHash(a.cover),
-            ),
-      onSelect: () =>
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => itemPage(_jf, a))),
-    ),
-  );
+  Widget _album(MediaItem a, double width, HonuColors c, FocusNode? node) =>
+      AlbumMenu(
+        jellyfin: _jf,
+        album: a,
+        child: HonuAlbum(
+          focusNode: node,
+          width: width,
+          slideDisc: false,
+          title: a.name,
+          subtitle: a.year?.toString(),
+          art: a.cover == null
+              ? ColoredBox(color: c.surfaceGlass)
+              : HonuImage(
+                  url: _jf.imageUrl(a.cover!, maxWidth: 300),
+                  headers: _jf.headers,
+                  width: 300,
+                  blurHash: a.blurHash(a.cover),
+                ),
+          onSelect: () =>
+              Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => itemPage(_jf, a))),
+        ),
+      );
 }

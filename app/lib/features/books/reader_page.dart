@@ -332,7 +332,7 @@ class _ReaderPageState extends State<ReaderPage>
             for (final (i, entry) in _entries.indexed)
               HonuSheetRow(
                 label: entry.title,
-                icon: _here(i) ? HonuIcons.check : null,
+                trailing: SheetRadio(_here(i)),
                 chosen: _here(i),
                 autofocus: _here(i),
                 onSelect: () {

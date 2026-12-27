@@ -392,12 +392,6 @@ class _SubtitlesState extends State<_Subtitles> {
         child: Row(
           spacing: 12,
           children: [
-            SizedBox(
-              width: 26,
-              child: _chosen == index
-                  ? HonuIcon(HonuIcons.check, size: 20, color: c.accentSage)
-                  : null,
-            ),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -425,6 +419,7 @@ class _SubtitlesState extends State<_Subtitles> {
                 ],
               ),
             ),
+            SheetRadio(_chosen == index),
           ],
         ),
       ),

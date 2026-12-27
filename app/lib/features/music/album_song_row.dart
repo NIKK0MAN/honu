@@ -18,7 +18,11 @@ class TrackRow extends StatelessWidget {
     this.showArt = false,
     this.numbered = false,
     this.accent,
+    this.songId,
   });
+
+  /// Whose download shows beside the time, as on the phone.
+  final String? songId;
 
   /// A row's height with its second line.
   static const tallHeight = _tallRow;
@@ -55,6 +59,8 @@ class TrackRow extends StatelessWidget {
           if (subtitle?.isNotEmpty ?? false) subtitle!,
           spokenTime(length),
           if (playing) paused ? 'paused' : 'playing',
+          if (canDownload && (downloads.of(songId ?? '')?.done ?? false))
+            'downloaded',
         ].join(', '),
         builder: (context, focused) {
           final ink = focused ? c.focusOn : c.textPrimary;
@@ -73,81 +79,89 @@ class TrackRow extends StatelessWidget {
               height: subtitle == null ? _rowHeight : _tallRow,
               padding: const EdgeInsets.symmetric(horizontal: 16),
 
-              foregroundDecoration: focused
-                  ? null
-                  : BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(color: c.borderHairline),
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                // From the text's margin to its margin, not the fill's.
+                decoration: BoxDecoration(
+                  border: focused
+                      ? null
+                      : Border(bottom: BorderSide(color: c.borderHairline)),
+                ),
+                child: Row(
+                  spacing: 18,
+                  children: [
+                    // Art alone (a playlist, the queue): the equaliser sits on
+                    // it, and the art takes the number's place.
+                    if (!overArt)
+                      SizedBox(
+                        width: 30,
+                        child: playing
+                            ? bars
+                            : Text(
+                                number.toString().padLeft(2, '0'),
+                                style: HonuText.labelStyle.copyWith(color: dim),
+                              ),
                       ),
-                    ),
-              child: Row(
-                spacing: 18,
-                children: [
-                  // Art alone (a playlist, the queue): the equaliser sits on
-                  // it, and the art takes the number's place.
-                  if (!overArt)
-                    SizedBox(
-                      width: 30,
-                      child: playing
-                          ? bars
-                          : Text(
-                              number.toString().padLeft(2, '0'),
-                              style: HonuText.labelStyle.copyWith(color: dim),
-                            ),
-                    ),
-                  // Square, as on the phone.
-                  if (showArt || numbered)
-                    ClipRect(
-                      child: SizedBox.square(
-                        dimension: 48,
-                        child: ColoredBox(
-                          color: c.surfaceGlass,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              ?cover,
-                              if (overArt && playing)
-                                ColoredBox(
-                                  color: const Color(0x8C000000),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: bars,
+                    // Square, as on the phone.
+                    if (showArt || numbered)
+                      ClipRect(
+                        child: SizedBox.square(
+                          dimension: 48,
+                          child: ColoredBox(
+                            color: c.surfaceGlass,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ?cover,
+                                if (overArt && playing)
+                                  ColoredBox(
+                                    color: const Color(0x8C000000),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(12),
+                                      child: bars,
+                                    ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: HonuText.bodyMedium.copyWith(
-                            color: playing && !focused ? c.textPrimary : ink,
-                            fontWeight: playing ? FontWeight.w600 : null,
-                          ),
-                        ),
-                        if (subtitle != null && subtitle!.isNotEmpty)
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            HonuText.label(subtitle!),
+                            title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: HonuText.labelStyle.copyWith(color: dim),
+                            style: HonuText.bodyMedium.copyWith(
+                              color: playing && !focused ? c.textPrimary : ink,
+                              fontWeight: playing ? FontWeight.w600 : null,
+                            ),
                           ),
-                      ],
+                          if (subtitle != null && subtitle!.isNotEmpty)
+                            Text(
+                              HonuText.label(subtitle!),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: HonuText.labelStyle.copyWith(color: dim),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Text(
-                    formatTime(length),
-                    style: HonuText.labelStyle.copyWith(color: dim),
-                  ),
-                ],
+                    if (canDownload && songId != null)
+                      SavedMark(
+                        songId!,
+                        size: 16,
+                        color: focused ? c.focusOn : accent ?? c.accentSage,
+                      ),
+                    Text(
+                      formatTime(length),
+                      style: HonuText.labelStyle.copyWith(color: dim),
+                    ),
+                  ],
+                ),
               ),
             ),
           );

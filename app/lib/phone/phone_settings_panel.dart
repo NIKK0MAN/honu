@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ui/icons.dart';
 import '../ui/pod_menu.dart' show PodMenuRow;
+import '../ui/sheet.dart' show SheetRadio;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_sort_sheet.dart';
@@ -36,8 +37,6 @@ class PhoneSettingsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    // A choice (one row checked, none leading on): every row gets a radio.
-    final choice = rows.any((r) => r.checked);
     // On the page's ground (the art's colour), which the page lays under
     // it, so a level changing fades only the rows, never the page behind.
     return Padding(
@@ -126,7 +125,7 @@ class PhoneSettingsPanel extends StatelessWidget {
                     danger: r.danger,
                     value: r.value.isEmpty ? null : r.value,
                     onTap: r.onSelect,
-                    chosen: choice ? r.checked : null,
+                    chosen: r.checked,
                     on: r.on,
                     trailing: r.on != null
                         ? phoneSwitch(c, on: r.on!)
@@ -136,8 +135,8 @@ class PhoneSettingsPanel extends StatelessWidget {
                             size: 16,
                             color: c.textOnPlastic,
                           )
-                        : choice
-                        ? PhoneRadio(r.checked)
+                        : r.checked != null
+                        ? SheetRadio(r.checked!)
                         : null,
                   ),
                 ],

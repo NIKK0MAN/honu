@@ -384,9 +384,17 @@ class PhoneSheetRow extends StatelessWidget {
     required this.chosen,
     required this.onTap,
     this.value = '',
+    this.many = false,
+    this.leading,
   });
   final String label;
   final bool chosen;
+
+  /// Whose row it is (a friend's face).
+  final Widget? leading;
+
+  /// More than one can be chosen: a tick, not a radio.
+  final bool many;
   final VoidCallback onTap;
 
   /// Shown at the row's end (Playing, Host, 2 people).
@@ -397,36 +405,10 @@ class PhoneSheetRow extends StatelessWidget {
     label: label,
     value: value.isEmpty ? null : value,
     onTap: onTap,
+    leading: leading,
     chosen: chosen,
-    trailing: PhoneRadio(chosen),
+    trailing: many ? PickMark(chosen, size: 22) : SheetRadio(chosen),
   );
-}
-
-class PhoneRadio extends StatelessWidget {
-  const PhoneRadio(this.on, {super.key});
-  final bool on;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final ink = on ? c.accentSage : c.textOnPlastic;
-    return Container(
-      width: 22,
-      height: 22,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: ink, width: 2),
-      ),
-      child: on
-          ? Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
-            )
-          : null,
-    );
-  }
 }
 
 /// On or off at a row's end.

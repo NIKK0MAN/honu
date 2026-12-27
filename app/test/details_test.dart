@@ -358,7 +358,7 @@ void main() {
       findsOneWidget,
       reason: 'next film',
     );
-    expect(find.text('Play · Second Tide'), findsOneWidget, reason: 'pod line');
+    expect(find.text('PLAY · SECOND TIDE'), findsOneWidget, reason: 'pod line');
     expect(find.text('2001 · WATCHED'), findsOneWidget);
     expect(find.text('Third Tide'), findsOneWidget);
     expect(find.text('MORE LIKE THIS'), findsNothing);
@@ -549,7 +549,7 @@ void main() {
     expect(find.text('Red Horizon'), findsOneWidget);
     expect(find.text('1977 · PG'), findsOneWidget); // the length is in the pod
     expect(find.text('THIS FILE'), findsNothing);
-    expect(find.text('2h 1m · 4K HDR'), findsOneWidget, reason: 'pod line');
+    expect(find.text('2H 1M · 4K HDR'), findsOneWidget, reason: 'pod line');
     expect(find.text('Ada Lane'), findsOneWidget);
     expect(find.text('Director X'), findsNothing, reason: 'actors only');
     expect(find.text('DIRECTED BY'), findsOneWidget, reason: 'crew');

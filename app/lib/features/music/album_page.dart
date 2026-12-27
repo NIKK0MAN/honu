@@ -611,6 +611,7 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
     Widget row(int i, MediaItem track) => TrackRow(
       key: ValueKey((_tab, track.id, i)),
       focusNode: _rowNode(i),
+      songId: track.id,
       // A playlist's songs: their place in it, not on their album.
       number: _album.isPlaylist ? i + 1 : track.indexNumber ?? i + 1,
       title: track.name,
@@ -968,128 +969,146 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                             accent: artAccent(context, _tint),
                                           ),
                                         )
-                                      : SingleChildScrollView(
-                                          controller: _list,
-                                          // The scrollbar gets its own lane on the right.
-                                          padding: const EdgeInsets.only(
-                                            right: 24,
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              for (final (i, track)
-                                                  in rows.indexed.take(
-                                                    drag ? skip : rows.length,
-                                                  )) ...[
-                                                if (inQueue && i == 1) upNext,
-                                                row(i, track),
-                                              ],
-                                              // Desktop: click and drag an
-                                              // up-next song to move it.
-                                              if (drag &&
-                                                  rows.length > skip) ...[
-                                                if (inQueue) upNext,
-                                                Listener(
-                                                  onPointerDown: (e) =>
-                                                      _dragAt.value =
-                                                          e.position,
-                                                  onPointerMove: (e) =>
-                                                      _dragAt.value =
-                                                          e.position,
-                                                  child: ReorderableListView.builder(
-                                                    // shortcut: no auto-scroll
-                                                    // past the visible rows (the
-                                                    // page scrolls, not this
-                                                    // list); scroll the wheel
-                                                    // while dragging. Make the
-                                                    // page a CustomScrollView if
-                                                    // long queues need it.
-                                                    shrinkWrap: true,
-                                                    physics:
-                                                        const NeverScrollableScrollPhysics(),
-                                                    buildDefaultDragHandles:
-                                                        false,
-                                                    itemCount:
-                                                        rows.length - skip,
-                                                    proxyDecorator:
-                                                        (
-                                                          child,
-                                                          _,
-                                                          _,
-                                                        ) => _UnderPointer(
-                                                          pointer: _dragAt,
-                                                          child: PlasticPill.soft(
-                                                            base:
-                                                                c.surfaceFloat,
-                                                            radius: 0,
-                                                            child: child,
-                                                          ),
-                                                        ),
-                                                    onReorderItem: (from, to) =>
-                                                        inQueue
-                                                        ? music.reorder(
-                                                            music.index +
-                                                                1 +
-                                                                from,
-                                                            music.index +
-                                                                1 +
-                                                                to,
-                                                          )
-                                                        : setState(
-                                                            () => _tracks =
-                                                                _edits!.move(
-                                                                  _tracks,
-                                                                  from,
-                                                                  to,
-                                                                ),
-                                                          ),
-                                                    itemBuilder: (_, i) =>
-                                                        ReorderableDragStartListener(
-                                                          key: ValueKey((
-                                                            rows[i + skip].id,
-                                                            i,
-                                                          )),
-                                                          index: i,
-                                                          child: row(
-                                                            i + skip,
-                                                            rows[i + skip],
-                                                          ),
-                                                        ),
-                                                  ),
-                                                ),
-                                              ],
-                                              // The end of the queue: stop, and
-                                              // back to where you came from.
-                                              if (inQueue)
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.fromLTRB(
-                                                        16,
-                                                        28,
-                                                        0,
-                                                        8,
+                                      // The rows' highlight reaches 16 past
+                                      // the margin (as an artist's top songs),
+                                      // so their numbers stay under the title.
+                                      : LayoutBuilder(
+                                          builder: (context, box) => OverflowBox(
+                                            alignment: Alignment.centerRight,
+                                            minWidth: box.maxWidth + 16,
+                                            maxWidth: box.maxWidth + 16,
+                                            child: SingleChildScrollView(
+                                              controller: _list,
+                                              // The scrollbar gets its own lane on the right.
+                                              padding: const EdgeInsets.only(
+                                                right: 12,
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  for (final (i, track)
+                                                      in rows.indexed.take(
+                                                        drag
+                                                            ? skip
+                                                            : rows.length,
+                                                      )) ...[
+                                                    if (inQueue && i == 1)
+                                                      upNext,
+                                                    row(i, track),
+                                                  ],
+                                                  // Desktop: click and drag an
+                                                  // up-next song to move it.
+                                                  if (drag &&
+                                                      rows.length > skip) ...[
+                                                    if (inQueue) upNext,
+                                                    Listener(
+                                                      onPointerDown: (e) =>
+                                                          _dragAt.value =
+                                                              e.position,
+                                                      onPointerMove: (e) =>
+                                                          _dragAt.value =
+                                                              e.position,
+                                                      child: ReorderableListView.builder(
+                                                        // shortcut: no auto-scroll
+                                                        // past the visible rows (the
+                                                        // page scrolls, not this
+                                                        // list); scroll the wheel
+                                                        // while dragging. Make the
+                                                        // page a CustomScrollView if
+                                                        // long queues need it.
+                                                        shrinkWrap: true,
+                                                        physics:
+                                                            const NeverScrollableScrollPhysics(),
+                                                        buildDefaultDragHandles:
+                                                            false,
+                                                        itemCount:
+                                                            rows.length - skip,
+                                                        proxyDecorator:
+                                                            (
+                                                              child,
+                                                              _,
+                                                              _,
+                                                            ) => _UnderPointer(
+                                                              pointer: _dragAt,
+                                                              child: PlasticPill.soft(
+                                                                base: c
+                                                                    .surfaceFloat,
+                                                                radius: 0,
+                                                                child: child,
+                                                              ),
+                                                            ),
+                                                        onReorderItem:
+                                                            (
+                                                              from,
+                                                              to,
+                                                            ) => inQueue
+                                                            ? music.reorder(
+                                                                music.index +
+                                                                    1 +
+                                                                    from,
+                                                                music.index +
+                                                                    1 +
+                                                                    to,
+                                                              )
+                                                            : setState(
+                                                                () => _tracks =
+                                                                    _edits!.move(
+                                                                      _tracks,
+                                                                      from,
+                                                                      to,
+                                                                    ),
+                                                              ),
+                                                        itemBuilder: (_, i) =>
+                                                            ReorderableDragStartListener(
+                                                              key: ValueKey((
+                                                                rows[i + skip]
+                                                                    .id,
+                                                                i,
+                                                              )),
+                                                              index: i,
+                                                              child: row(
+                                                                i + skip,
+                                                                rows[i + skip],
+                                                              ),
+                                                            ),
                                                       ),
-                                                  child: HonuButton(
-                                                    label:
-                                                        'Stop and clear queue',
-                                                    icon: HonuIcons.stop,
-                                                    size: HonuButtonSize.small,
-                                                    // Back to the tab you were
-                                                    // browsing (Music): not to
-                                                    // an album page under Now
-                                                    // Playing, now with nothing
-                                                    // playing.
-                                                    onPressed: () {
-                                                      Navigator.of(context)
-                                                          .popUntil(
-                                                            (r) => r.isFirst,
-                                                          );
-                                                      music.stop();
-                                                    },
-                                                  ),
-                                                ),
-                                            ],
+                                                    ),
+                                                  ],
+                                                  // The end of the queue: stop, and
+                                                  // back to where you came from.
+                                                  if (inQueue)
+                                                    Padding(
+                                                      padding:
+                                                          const EdgeInsets.fromLTRB(
+                                                            16,
+                                                            28,
+                                                            0,
+                                                            8,
+                                                          ),
+                                                      child: HonuButton(
+                                                        label: 'Stop and clear queue',
+                                                        icon: HonuIcons.stop,
+                                                        size: HonuButtonSize
+                                                            .small,
+                                                        // Back to the tab you were
+                                                        // browsing (Music): not to
+                                                        // an album page under Now
+                                                        // Playing, now with nothing
+                                                        // playing.
+                                                        onPressed: () {
+                                                          Navigator.of(context)
+                                                              .popUntil(
+                                                                (r) =>
+                                                                    r.isFirst,
+                                                              );
+                                                          music.stop();
+                                                        },
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
                                           ),
                                         ),
                                 ),
@@ -1213,12 +1232,6 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                               _load();
                                             },
                                           ),
-                                          if (canDownload)
-                                            DownloadButton(
-                                              jellyfin: _jf,
-                                              items: _tracks,
-                                              from: album,
-                                            ),
                                           Expanded(
                                             child: Center(
                                               // An album's: its format
@@ -1226,25 +1239,39 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                               // too long, it scrolls.
                                               child: HonuMarquee(
                                                 [
-                                                  if (_tracks.isNotEmpty &&
-                                                      (album.isPlaylist ||
-                                                          !canDownload))
-                                                    count,
-                                                  if (total > Duration.zero)
-                                                    shortLength(total),
-                                                  if (!album.isPlaylist)
-                                                    ?songFormats(_tracks),
-                                                ].join(' · '),
+                                                      if (_tracks.isNotEmpty &&
+                                                          (album.isPlaylist ||
+                                                              !canDownload))
+                                                        count,
+                                                      if (total > Duration.zero)
+                                                        shortLength(total),
+                                                      if (!album.isPlaylist)
+                                                        ?songFormats(_tracks),
+                                                    ]
+                                                    .map(HonuText.label)
+                                                    .join(' · '),
                                                 active: true,
                                                 align: TextAlign.center,
                                                 style: podLabel(context),
                                               ),
                                             ),
                                           ),
+                                          // On the right as on the phone,
+                                          // Settings (if there) after it.
+                                          if (canDownload)
+                                            DownloadButton(
+                                              jellyfin: _jf,
+                                              items: _tracks,
+                                              from: album,
+                                            ),
                                           // A playlist's: for everyone.
-                                          librarySettingsButton(
-                                            always: album.isPlaylist,
-                                          ),
+                                          if (librarySettingsButton(
+                                                always: album.isPlaylist,
+                                              )
+                                              case final settings?)
+                                            settings
+                                          else if (!canDownload)
+                                            const SizedBox(width: 52),
                                         ],
                                       ),
                                     ),

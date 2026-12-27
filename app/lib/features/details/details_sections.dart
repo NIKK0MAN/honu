@@ -78,7 +78,17 @@ class _Episodes extends StatelessWidget {
     required this.firstNode,
     required this.onChanged,
     required this.tint,
+    required this.picks,
+    required this.onPicks,
+    required this.onCancel,
   });
+
+  /// Episodes chosen to download; null: not choosing.
+  final Picks? picks;
+
+  /// Changes [picks].
+  final void Function(void Function(Picks)) onPicks;
+  final VoidCallback onCancel;
 
   /// The art's colour: the season pills take it, as the pod does.
   final Color? tint;
@@ -118,15 +128,45 @@ class _Episodes extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 28,
           children: [
-            if (seasons.length > 1 && seasonId != null)
+            if (seasons.length > 1 && seasonId != null || picks != null)
               // No wider than the episode grid, margin to margin.
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1728),
-                child: HonuSegmented<String>(
-                  options: {for (final s in seasons) s.id: s.name},
-                  selected: seasonId!,
-                  onChanged: onSeason,
-                  tint: tint,
+                child: Row(
+                  spacing: 16,
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: seasons.length > 1 && seasonId != null
+                            ? HonuSegmented<String>(
+                                options: {
+                                  for (final s in seasons) s.id: s.name,
+                                },
+                                selected: seasonId!,
+                                onChanged: onSeason,
+                                tint: tint,
+                              )
+                            : null,
+                      ),
+                    ),
+                    if (picks case final picks?) ...[
+                      if (episodes.any(canPick))
+                        HonuButton(
+                          label: picks.hasAll(episodes)
+                              ? 'Select none'
+                              : 'Select all',
+                          size: HonuButtonSize.small,
+                          onPressed: () =>
+                              onPicks((p) => p.toggleAll(episodes)),
+                        ),
+                      HonuButton(
+                        label: 'Cancel',
+                        size: HonuButtonSize.small,
+                        onPressed: onCancel,
+                      ),
+                    ],
+                  ],
                 ),
               ),
             Wrap(
@@ -152,8 +192,21 @@ class _Episodes extends StatelessWidget {
                           : e.id == nextId
                           ? nextNode
                           : null,
-                      art: _art(jellyfin, e.wideImage, 656, c, of: e),
-                      onSelect: () => onPlay(e),
+                      selected: picks?.containsKey(e.id),
+                      status: canDownload && (downloads.of(e.id)?.done ?? false)
+                          ? 'downloaded'
+                          : null,
+                      art: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          _art(jellyfin, e.wideImage, 656, c, of: e),
+                          if (canDownload)
+                            Positioned(top: 10, right: 10, child: _mark(c, e)),
+                        ],
+                      ),
+                      onSelect: () => picks == null
+                          ? onPlay(e)
+                          : onPicks((p) => p.toggle(e)),
                     ),
                   ),
               ],
@@ -163,6 +216,28 @@ class _Episodes extends StatelessWidget {
       ),
     );
   }
+
+  /// On the still: chosen or not while choosing, else its download. A dark
+  /// disc behind it, so it reads on any picture.
+  Widget _mark(HonuColors c, MediaItem e) => ListenableBuilder(
+    listenable: downloads,
+    builder: (context, _) {
+      final saved = !canPick(e);
+      if (!saved && picks == null) return const SizedBox.shrink();
+      return DecoratedBox(
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          color: Color(0x99000000),
+        ),
+        child: saved
+            ? Padding(
+                padding: const EdgeInsets.all(4),
+                child: SavedMark(e.id, size: 24),
+              )
+            : PickMark(picks!.containsKey(e.id), size: 32),
+      );
+    },
+  );
 
   /// "48 min · watched", "32 min left" or "49 min".
   static String _episodeLine(MediaItem e) {

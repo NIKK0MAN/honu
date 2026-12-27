@@ -22,6 +22,7 @@ import '../features/playback/play.dart';
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/playback/devices.dart';
+import '../core/playback/jams.dart';
 import '../core/playback/music.dart';
 import '../core/playback/remote_film.dart';
 import '../ui/baked_paint.dart';
@@ -31,7 +32,9 @@ import '../ui/layout.dart' show closeOwnPage, phoneWindow, podScale;
 import '../ui/paced_ticker.dart';
 import '../ui/plastic.dart';
 import '../ui/pod.dart';
+import '../ui/sheet.dart' show SheetRadio;
 import '../ui/theme.dart';
+import '../features/music/jam_faces.dart';
 import '../features/music/album_page.dart' show MusicEqualiser, MusicSeekBar;
 import '../ui/tokens.dart';
 import '../features/onboarding/services.dart';
@@ -473,31 +476,49 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                           0.0,
                           top - 11,
                         ); // the island's bottom
-                        final artTop = camera + 2 * phoneArtSide;
-                        final pillTop = camera + phoneArtSide - _pillHeight / 2;
-                        // Smaller on a short phone (an SE), whose wheel would be
-                        // too small to use.
+                        // In a window, under its Back button, the pill level
+                        // with that.
+                        final under = phoneWindow
+                            ? top + phoneBackRoom
+                            : camera + 2 * phoneArtSide;
+                        final pillTop =
+                            (phoneWindow
+                                ? top + 8 + phoneControl / 2
+                                : camera + phoneArtSide) -
+                            _pillHeight / 2;
                         final textHeight = 54 + nameLine - _nameLine;
+                        // The art and the wheel keep an iPhone's proportions
+                        // (370 to 295) on any screen: both grow and shrink with
+                        // the room, neither at the other's cost.
+                        final room =
+                            box.maxHeight -
+                            bottom -
+                            under -
+                            14 -
+                            textHeight -
+                            24;
                         final art = beside
                             ? 0.0
                             : math.min(
-                                // Beside a window's Back button, not under it.
-                                w - 2 * (phoneWindow ? 76 : phoneArtSide),
+                                w - 2 * phoneArtSide,
                                 // (Never less than nothing, sideways for a moment.)
-                                math.max(
-                                  120.0,
-                                  box.maxHeight -
-                                      bottom -
-                                      artTop -
-                                      14 -
-                                      textHeight -
-                                      24 -
-                                      (wide ? 330 : 270),
-                                ),
+                                math.max(120.0, room / 1.8),
                               );
-                        // The page's width as the tray has it: an iPad's art is
-                        // narrower than the page, and the tray as wide as the art.
-                        final span = wide ? art + 2 * phoneArtSide : w;
+                        // A tall, thin window: what's left over goes above and
+                        // below them all.
+                        final artTop =
+                            under +
+                            (phoneWindow && !beside
+                                ? math.max(0, (room - art * 1.83 - 24) / 2)
+                                : 0);
+                        // The page's width as the tray has it: as wide as art
+                        // narrower than the page, never less than a phone's.
+                        final span = wide || phoneWindow
+                            ? math.max(
+                                art + 2 * phoneArtSide,
+                                math.min(w, 402.0),
+                              )
+                            : w;
                         final artLeft = beside ? 24.0 : (w - art) / 2;
                         final artBottom = artTop + art;
                         // The song under the art.
@@ -506,7 +527,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         // The wheel as big as the room left, as far below the song
                         // as above the phone's bottom.
                         final wheel = math.min(
-                          w - 56,
+                          beside ? w - 56 : art * 0.83,
                           // Beside the art, room over it for the tray's list.
                           box.maxHeight -
                               bottom -

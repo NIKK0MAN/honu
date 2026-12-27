@@ -416,9 +416,7 @@ class _EditDetailsState extends State<_EditDetails> {
             HonuSheetRow(
               label: r.isEmpty ? 'None' : r,
               chosen: r == (_rating ?? ''),
-              trailing: r == (_rating ?? '')
-                  ? const HonuIcon(HonuIcons.check, size: 20)
-                  : null,
+              trailing: SheetRadio(r == (_rating ?? '')),
               autofocus: r == (_rating ?? ''),
               onSelect: () => Navigator.of(context).pop(r),
             ),
@@ -1430,7 +1428,8 @@ mixin LibraryMenu<T extends StatefulWidget> on State<T> {
 
   /// The settings button for admins (or everyone: [always]); otherwise the
   /// space it would take (the pod's line stays centred).
-  Widget librarySettingsButton({bool always = false}) => _libraryShown || always
+  Widget? librarySettingsButton({bool always = false}) =>
+      _libraryShown || always
       ? PodButton(
           icon: HonuIcons.settings,
           semanticLabel: always ? 'Playlist options' : 'Options',
@@ -1438,7 +1437,7 @@ mixin LibraryMenu<T extends StatefulWidget> on State<T> {
           focusNode: libraryButton,
           onPressed: () => _libraryOpen ? closeLibrary() : openLibrary(),
         )
-      : const SizedBox(width: 52);
+      : null;
 
   @override
   void dispose() {

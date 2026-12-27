@@ -12,7 +12,6 @@ import '../ui/nav.dart' show ProfileTone;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_details.dart';
-import 'phone_album.dart' show PhoneCoverHead;
 import 'phone_downloads.dart' show PhoneOffline;
 import 'phone_menu.dart';
 import 'phone_ui.dart';
@@ -94,10 +93,7 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      PhoneArtPage(art: _picture, builder: _page);
-
-  Widget _page(BuildContext context) {
+  Widget build(BuildContext context) {
     final c = context.colors;
     final p = widget.person;
     final top = MediaQuery.paddingOf(context).top;
@@ -129,8 +125,24 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
             slivers: [
               SliverToBoxAdapter(
                 child:
-                    phoneWide(context) || PhoneArtPage.beside(context) != null
-                    ? PhoneCoverHead(cover: _picture, about: about)
+                    // With room: a portrait beside it, as the desktop's.
+                    phoneWide(context)
+                    ? Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          24,
+                          top + phoneBackRoom,
+                          24,
+                          0,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 28,
+                          children: [
+                            SizedBox(width: 200, height: 267, child: _picture),
+                            Expanded(child: about),
+                          ],
+                        ),
+                      )
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [

@@ -13,7 +13,7 @@ import 'package:flutter/semantics.dart';
 
 import '../core/downloads.dart' show Download;
 import '../core/jellyfin/jellyfin_client.dart';
-import '../core/layout_mode.dart' show isTablet, phoneWindow;
+import '../core/layout_mode.dart' show isTablet, phoneWindow, screenReaderOn;
 import '../core/playback/music.dart';
 import '../features/music/album_page.dart' show MusicEqualiser;
 import '../ui/blurhash.dart';
@@ -516,6 +516,11 @@ double phonePodPill(double width) => phonePodBase(width) * 104 / 660;
 /// floats at the bottom (pod, mini player, tab bar, or the home bar).
 const phoneGap = 24.0;
 
+/// Under the clock, the room a page's Back button takes with its gaps: in a
+/// computer's window (and for VoiceOver) it's always there.
+double get phoneBackRoom =>
+    phoneWindow || screenReaderOn ? 8 + phoneControl + 12 : 24;
+
 /// Where the floating bottom (pod, tab bar) stands: on the home bar, or
 /// 16 up on a phone without one.
 double phoneFloor(BuildContext context) {
@@ -542,8 +547,10 @@ double phonePodWidth(BuildContext context, {double? page}) {
 /// The width a pod [width] wide gets its height (and its buttons' size)
 /// from: a phone's own; an iPad's pods are longer for their height, so the
 /// words between their buttons have room.
-double phonePodBase(double width) =>
-    isTablet && width > 345 ? (width * 0.88).clamp(345, 432) : width;
+/// (Never more than that: a window's pod would shrink again on getting wide.)
+double phonePodBase(double width) => isTablet && width > 345
+    ? (width * 0.88).clamp(345, 432)
+    : math.min(width, 432);
 
 /// How far in from both sides that puts them.
 double phonePodSide(BuildContext context) =>
@@ -569,9 +576,23 @@ class PhoneArtPage extends StatelessWidget {
   /// what it's about and the pod).
   static const _column = 420.0;
 
+  /// A computer's window this wide has the art on the left whatever its
+  /// height, as the desktop's pages have: narrowing it, a page changes its
+  /// arrangement once, not again at each shape.
+  static const windowSplit = 760.0;
+
   /// How wide the art is on the left (0: it isn't there).
   static double side(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
+    if (phoneWindow) {
+      // The desktop's share: just over half.
+      return size.width < windowSplit
+          ? 0
+          : math.min(
+              size.height,
+              size.width - math.max(400, size.width * 0.48),
+            );
+    }
     final left = math.min(size.height, size.width - _column);
     // (A window hardly wider than tall has no room for it to be big.)
     return phoneWide(context) && size.width > size.height && left >= 300

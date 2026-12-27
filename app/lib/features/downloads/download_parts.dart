@@ -73,11 +73,11 @@ Future<void> downloadAlbum(
   try {
     downloads.add(jf, await jf.tracks(album), from: album);
   } on JellyfinException {
-    if (context.mounted) await _couldNot(context);
+    if (context.mounted) await couldNotDownload(context);
   }
 }
 
-Future<void> _couldNot(BuildContext context) => showNote(
+Future<void> couldNotDownload(BuildContext context) => showNote(
   context,
   eyebrow: 'Download',
   title: 'Couldn’t download',
@@ -134,53 +134,64 @@ Future<void> _sheet(
   tint: blurHashColour(tint),
 );
 
-/// The desktop: which of [series]' [seasons] to save (an episode has it in
-/// its own menu).
-Future<void> showSeasonDownloads(
-  BuildContext context,
-  Jellyfin jf,
-  MediaItem series,
-  List<MediaItem> seasons,
-) => _sheet(
-  context,
-  eyebrow: series.title,
-  title: 'Download to this $deviceWord',
-  tint: series.artBlurHash,
-  rows: () => [
-    for (final s in seasons)
-      (
-        icon: HonuIcons.download,
-        label: s.name,
-        value: switch (downloads.all.where(
-          (d) => d.item.raw['SeasonId'] == s.id,
-        )) {
-          final d when d.isEmpty => null,
-          final d when d.every((d) => d.done) => '${d.length} here',
-          final d => '${d.where((d) => !d.done).length} to go',
-        },
-        act: () async {
-          try {
-            downloads.add(jf, await jf.episodes(series.id, s.id));
-          } on JellyfinException {
-            if (context.mounted) await _couldNot(context);
-          }
-        },
+/// Episodes chosen to download, by id: from any of a show's seasons.
+typedef Picks = Map<String, MediaItem>;
+
+/// Whether [e] can still be chosen (not here or on its way).
+bool canPick(MediaItem e) => downloads.of(e.id) == null;
+
+extension PickEpisodes on Picks {
+  void toggle(MediaItem e) {
+    if (canPick(e) && remove(e.id) == null) this[e.id] = e;
+  }
+
+  bool hasAll(List<MediaItem> episodes) =>
+      episodes.where(canPick).every((e) => containsKey(e.id));
+
+  /// Every one of [episodes], or none of them once all are chosen.
+  void toggleAll(List<MediaItem> episodes) {
+    final all = hasAll(episodes);
+    for (final e in episodes.where(canPick)) {
+      all ? remove(e.id) : this[e.id] = e;
+    }
+  }
+
+  /// What the button that downloads them says.
+  String get label => isEmpty
+      ? 'Choose episodes'
+      : 'Download $length episode${length == 1 ? '' : 's'}';
+
+  /// Saves them, in the show's order.
+  void download(Jellyfin jf) {
+    int at(MediaItem e) =>
+        (e.parentIndexNumber ?? 0) * 10000 + (e.indexNumber ?? 0);
+    downloads.add(jf, values.toList()..sort((a, b) => at(a) - at(b)));
+  }
+}
+
+/// The download of the song or episode [id], if it has one: a ring while it
+/// comes, then the saved mark. Keeps itself current.
+class SavedMark extends StatelessWidget {
+  const SavedMark(this.id, {super.key, required this.size, this.color});
+  final String id;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: downloads,
+    builder: (context, _) => switch (downloads.of(id)) {
+      null => const SizedBox.shrink(),
+      final d => SizedBox.square(
+        dimension: size,
+        child: DownloadMark(
+          progress: d.done ? 1 : d.progress ?? 0,
+          color: color ?? context.colors.accentSage,
+        ),
       ),
-    // What's here of any season: chosen on this page, so deleted on it too.
-    if (downloads.all.where((d) => d.item.seriesId == series.id).toList()
-        case final saved when saved.isNotEmpty)
-      (
-        icon: HonuIcons.del,
-        label: 'Delete from this $deviceWord',
-        value: '${saved.length} ep${saved.length == 1 ? '' : 's'}',
-        act: () {
-          for (final d in saved) {
-            downloads.remove(d.item.id);
-          }
-        },
-      ),
-  ],
-);
+    },
+  );
+}
 
 /// Opens saved [items] (one group: an album's songs, a series' episodes,
 /// a film or book) as Downloads does; [offline]: plays or opens it at
