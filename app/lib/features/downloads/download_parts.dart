@@ -224,8 +224,11 @@ Future<void> openSaved(
     );
   } else {
     // Offline: its saved episodes, to pick from.
-    String line(MediaItem e) =>
-        'S${e.parentIndexNumber ?? '?'} E${e.indexNumber ?? '?'} · ${e.name}';
+    final seasons = {for (final d in items) d.item.parentIndexNumber};
+    String line(MediaItem e) => [
+      if (seasons.length > 1) 'S${e.parentIndexNumber ?? '?'} ',
+      'E${e.indexNumber ?? '?'} · ${e.name}',
+    ].join();
     void play(MediaItem e) => Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PlayerPage(jellyfin: jf, item: e),

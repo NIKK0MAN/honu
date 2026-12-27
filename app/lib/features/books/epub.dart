@@ -239,7 +239,12 @@ List<Chapter> epubChapters(String? Function(String name) text) {
     final body = text(href);
     if (body == null) continue;
     final blocks = _blocks(
-      html.parse(_openSelfClosed(withoutStyling(body))).body,
+      html
+          .parse(
+            // A line break parts words; dropped, it runs them together.
+            _openSelfClosed(withoutStyling(body)).replaceAll(_break, ' '),
+          )
+          .body,
     );
     if (blocks.isEmpty) continue; // covers, title pages with only a picture
     final title =
@@ -287,7 +292,8 @@ String _resolve(String dir, String href) {
   return parts.join('/');
 }
 
-const _blockTags = {'p', 'li', 'blockquote', 'pre', 'dt', 'dd', 'figcaption'};
+final _break = RegExp(r'<br\b[^<>]*>', caseSensitive: false);
+
 const _anyBlock =
     'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div,section,article,dt,dd,'
     'figcaption,table,ul,ol';
@@ -296,37 +302,45 @@ const _anyBlock =
 /// with no paragraphs) is a paragraph too.
 List<Block> _blocks(dom.Element? root) {
   final out = <Block>[];
+  final blocks = {...?root?.querySelectorAll(_anyBlock)};
   final around = <dom.Element>{};
   void add(int heading, String raw) {
     final t = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (t.isNotEmpty) out.add((heading: heading, text: t));
   }
 
-  void walk(dom.Node node) {
-    if (node is dom.Text) {
-      add(0, node.text);
-      return;
-    }
-    if (node is! dom.Element) return;
+  void walk(dom.Element node) {
     final tag = node.localName ?? '';
     if (tag == 'script' || tag == 'style') return;
     final level = RegExp(r'^h([1-6])$').firstMatch(tag)?.group(1);
-    if (level != null) {
-      add(int.parse(level), node.text);
-    } else if (_blockTags.contains(tag) ||
-        // A container with only inline content (spans, links) is one
-        // paragraph, not a paragraph per span.
-        (tag != 'body' && !around.contains(node))) {
-      add(0, node.text);
-    } else {
-      node.nodes.forEach(walk);
+    if (level != null) return add(int.parse(level), node.text);
+    if (!around.contains(node)) return add(0, node.text);
+    // Text, spans and links side by side are one paragraph, up to the next
+    // block.
+    final run = StringBuffer();
+    void flush() {
+      add(0, run.toString());
+      run.clear();
     }
+
+    for (final child in node.nodes) {
+      if (child is dom.Element &&
+          (blocks.contains(child) ||
+              around.contains(child) ||
+              child.localName == 'script' ||
+              child.localName == 'style')) {
+        flush();
+        walk(child);
+      } else if (child is dom.Element || child is dom.Text) {
+        run.write(child.text);
+      }
+    }
+    flush();
   }
 
   // What has a paragraph or heading somewhere inside, found once: looking
   // again in each of a page's nested tags took seconds.
-  for (final block
-      in root?.querySelectorAll(_anyBlock) ?? const <dom.Element>[]) {
+  for (final block in blocks) {
     for (var e = block.parent; e != null && around.add(e); e = e.parent) {}
   }
   if (root != null) walk(root);

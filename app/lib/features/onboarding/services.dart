@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/music.dart';
 import '../../core/session/profiles.dart';
@@ -50,6 +51,7 @@ class HonuServices extends InheritedWidget {
   void goHome(BuildContext context, Jellyfin jellyfin) {
     settings.activeUser = jellyfin.userId;
     signInTyped = (server: '', user: '');
+    downloads.signedIn(jellyfin.userId, only: store.profiles.length == 1);
     // Its name or picture may have changed on the server.
     unawaited(store.refresh(jellyfin));
     // Someone else's music doesn't carry over to this profile.

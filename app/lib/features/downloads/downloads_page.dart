@@ -60,6 +60,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   static String _comingLine(_Saved g) => g.saved.length == 1
       ? downloadState(g.saved.single)
+      // What holds up all of it, else how many are left.
+      : g.saved.every((d) => d.problem != null)
+      ? g.saved.first.problem!
       : '${g.saved.length} to go';
 
   static String _line(_Saved g) {

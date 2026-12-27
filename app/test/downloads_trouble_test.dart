@@ -207,6 +207,101 @@ void main() {
     expect(asked.any((r) => r.uri.path.contains('s1')), isFalse);
   });
 
+  test(
+    'each person sees their own; a file two saved goes with the last',
+    () async {
+      final jf = await serve(hello);
+      Jellyfin by(String id) =>
+          Jellyfin(jf.baseUrl, deviceId: 'd', token: id, userId: id);
+      MediaItem seen(int n, int at) => MediaItem({
+        ...song(n).raw,
+        'UserData': {'PlaybackPositionTicks': at},
+      });
+      int at(Downloads s) =>
+          (s.of('s2')!.item.raw['UserData'] as Map)['PlaybackPositionTicks']
+              as int;
+      var store = Downloads(dir.path)..signedIn('ann');
+      store.add(by('ann'), [song(1), seen(2, 7)]);
+      await until(
+        () => store.all.length == 2 && store.all.every((d) => d.done),
+      );
+
+      store.signedIn('ben');
+      expect(store.all, isEmpty);
+      expect(store.usedBytes, 0);
+      expect(store.fileOf('s1'), isNull);
+      expect(store.shelf('music'), isEmpty);
+      store.remove('s1'); // not theirs to delete
+      final before = files;
+      store.add(by('ben'), [seen(2, 9)]);
+      expect(store.fileOf('s2'), isNotNull); // here at once
+      expect(files, before);
+      expect(at(store), 9);
+
+      // Honu opened again: the same.
+      store = Downloads(dir.path)..signedIn('ann');
+      expect(store.all.length, 2);
+      expect(at(store), 7);
+      store.remove('s2');
+      expect(store.of('s2'), isNull);
+      store.signedIn('ben');
+      expect(store.fileOf('s2'), isNotNull);
+      store.forget(); // Ben's profile leaves
+      expect(File('${dir.path}/s2').existsSync(), isFalse);
+      store.signedIn('ann');
+      expect(store.all.single.item.id, 's1');
+    },
+  );
+
+  test('a saved album is called what the library calls it', () async {
+    final jf = await serve(hello);
+    final store = Downloads(dir.path)
+      ..add(jf, [
+        MediaItem({...song(1).raw, 'AlbumId': 'al', 'Album': 'Tag'}),
+      ], from: MediaItem({'Id': 'al', 'Type': 'MusicAlbum', 'Name': 'Album'}));
+    await until(() => store.of('s1')!.done);
+    expect(Downloads(dir.path).shelf('music').single.item.name, 'Album');
+  });
+
+  test('one person\'s unfinished ones aren\'t fetched as another', () async {
+    final jf = await serve(hello)
+      ..userId = 'ben';
+    File('${dir.path}/downloads.json').writeAsStringSync(
+      jsonEncode([
+        {'item': song(1).raw, 'user': 'ann'},
+        {'item': song(2).raw, 'user': 'ben'},
+      ]),
+    );
+    final store = Downloads(dir.path)
+      ..signedIn('ben')
+      ..resume(jf);
+    await until(() => store.of('s2')!.done);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(files, 1);
+    // Ben wants Ann's unfinished one too: now it's fetched, for both.
+    store.add(jf, [song(1)]);
+    await until(() => store.of('s1')!.done);
+    store.signedIn('ann');
+    expect(store.fileOf('s1'), isNotNull);
+  });
+
+  test('those saved before: everyone\'s, or the only profile\'s', () {
+    File('${dir.path}/downloads.json').writeAsStringSync(
+      jsonEncode([
+        {'item': song(1).raw, 'done': true, 'bytes': 5},
+      ]),
+    );
+    final store = Downloads(dir.path)..signedIn('ann');
+    expect(store.all, hasLength(1));
+    store.signedIn('ben');
+    expect(store.all, hasLength(1));
+    Downloads(dir.path).signedIn('ann', only: true);
+    final later = Downloads(dir.path)..signedIn('ben');
+    expect(later.all, isEmpty);
+    later.signedIn('ann');
+    expect(later.all, hasLength(1));
+  });
+
   test('a damaged entry costs only itself, and the list is kept', () {
     final list = File('${dir.path}/downloads.json')
       ..writeAsStringSync(

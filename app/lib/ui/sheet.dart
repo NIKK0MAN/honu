@@ -963,7 +963,13 @@ class _Row extends StatelessWidget {
                     // rest, and a long one scrolls while the row is focused.
                     ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxWidth: box.maxWidth - (compact ? 64 : 140),
+                        maxWidth:
+                            box.maxWidth -
+                            (compact
+                                ? 64
+                                : value == null && trailing == null
+                                ? 72
+                                : 140),
                       ),
                       child: Text(
                         label,

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/desktop_bridge.dart';
+import 'package:honu/core/downloads.dart';
 import 'package:honu/core/updates.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/session/profiles.dart';
@@ -80,6 +81,75 @@ void main() {
     expect(settingsMenu, isNotNull);
     setSettingsMenu(next, null);
     expect(settingsMenu, isNull);
+  });
+
+  testWidgets('removing a profile asks first, then deletes its downloads', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final dir = Directory.systemTemp.createTempSync('honu');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = ProfileStore(dir, _MemoryVault());
+    final server = (await t.runAsync(_fakeServer))!;
+    Jellyfin by(String id, String name) => Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: id,
+      userId: id,
+    )..userName = name;
+    final jf = by('u', 'Mika');
+    await t.runAsync(() => store.save(jf, serverName: 'Living Room'));
+    await t.runAsync(
+      () => store.save(by('v', 'Jo'), serverName: 'Living Room'),
+    );
+    final kept = Directory('${dir.path}/films')..createSync();
+    File('${kept.path}/downloads.json').writeAsStringSync(
+      jsonEncode([
+        for (final (id, user) in [('f1', 'u'), ('f2', 'v')])
+          {
+            'item': {'Id': id, 'Type': 'Movie', 'Name': id},
+            'user': user,
+            'done': true,
+          },
+      ]),
+    );
+    for (final id in ['f1', 'f2']) {
+      File('${kept.path}/$id').writeAsStringSync('film');
+    }
+    final before = downloads;
+    downloads = Downloads(kept.path)..signedIn('u');
+    addTearDown(() => downloads = before);
+    await t.pumpWidget(
+      HonuServices(
+        store: store,
+        settings: HonuSettings(dir),
+        homeBuilder: (_) => const SizedBox(),
+        child: MaterialApp(
+          theme: honuTheme(),
+          home: SettingsPage(jellyfin: jf),
+        ),
+      ),
+    );
+    await _settle(t);
+
+    await t.tap(find.text('Remove profile from this device'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Keep it'));
+    await _settle(t);
+    expect(store.profiles, hasLength(2));
+    expect(File('${kept.path}/f1').existsSync(), isTrue);
+
+    await t.tap(find.text('Remove profile from this device'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Remove profile'));
+    await _settle(t);
+    expect(store.profiles.single.userName, 'Jo');
+    expect(File('${kept.path}/f1').existsSync(), isFalse);
+    expect(File('${kept.path}/f2').existsSync(), isTrue, reason: 'Jo\'s');
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 20)); // idle connections close
   });
 
   testWidgets('audio language and sign out', (t) async {

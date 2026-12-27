@@ -11,6 +11,7 @@ import '../../core/jellyfin/find_server.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../ui/controls.dart';
 import '../../ui/focusable.dart';
+import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import 'server_problem_page.dart';
@@ -173,81 +174,97 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: HonuSpace.safe,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Image.asset(
-                'assets/logo.png',
-                width: 132,
-                height: 132,
-                semanticLabel: 'Honu',
-              ),
-              const SizedBox(height: 28),
-              Text(
-                'Pick a server',
-                style: HonuText.title.copyWith(color: c.textPrimary),
-              ),
-              const SizedBox(height: 48),
-              for (final (i, s) in _found.indexed)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: _ServerRow(
-                    server: s,
-                    autofocus: i == 0,
-                    onSelect: () => _connect(s.address),
-                  ),
-                ),
-              const SizedBox(height: 28),
-              HonuButton(
-                label: 'Add address',
-                size: HonuButtonSize.small,
-                autofocus: _found.isEmpty,
-                onPressed: _enterAddress,
-              ),
-              if (!_looking && _found.isEmpty) ...[
-                const SizedBox(height: 28),
-                SizedBox(
-                  width: 760,
-                  child: Text(
-                    'Honu needs a Jellyfin server. Ask the person who runs '
-                    'yours for its address.',
-                    textAlign: TextAlign.center,
-                    style: HonuText.body.copyWith(color: c.textSecondary),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 28),
-              Row(
+      body: Stack(
+        children: [
+          Center(
+            child: SingleChildScrollView(
+              padding: HonuSpace.safe,
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
-                spacing: 10,
                 children: [
-                  if (_looking)
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: c.accentSage,
+                  Image.asset(
+                    'assets/logo.png',
+                    width: 132,
+                    height: 132,
+                    semanticLabel: 'Honu',
+                  ),
+                  const SizedBox(height: 28),
+                  Text(
+                    'Pick a server',
+                    style: HonuText.title.copyWith(color: c.textPrimary),
+                  ),
+                  const SizedBox(height: 48),
+                  for (final (i, s) in _found.indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: _ServerRow(
+                        server: s,
+                        autofocus: i == 0,
+                        onSelect: () => _connect(s.address),
                       ),
                     ),
-                  Text(
-                    HonuText.label(
-                      _looking
-                          ? 'Searching'
-                          : _found.isEmpty
-                          ? 'No server found'
-                          : '${_found.length} found',
+                  const SizedBox(height: 28),
+                  HonuButton(
+                    label: 'Add address',
+                    size: HonuButtonSize.small,
+                    autofocus: _found.isEmpty,
+                    onPressed: _enterAddress,
+                  ),
+                  if (!_looking && _found.isEmpty) ...[
+                    const SizedBox(height: 28),
+                    SizedBox(
+                      width: 760,
+                      child: Text(
+                        'Honu needs a Jellyfin server. Ask the person who runs '
+                        'yours for its address.',
+                        textAlign: TextAlign.center,
+                        style: HonuText.body.copyWith(color: c.textSecondary),
+                      ),
                     ),
-                    style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+                  ],
+                  const SizedBox(height: 28),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 10,
+                    children: [
+                      if (_looking)
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: c.accentSage,
+                          ),
+                        ),
+                      Text(
+                        HonuText.label(
+                          _looking
+                              ? 'Searching'
+                              : _found.isEmpty
+                              ? 'No server found'
+                              : '${_found.length} found',
+                        ),
+                        style: HonuText.labelStyle.copyWith(
+                          color: c.textTertiary,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
           ),
-        ),
+          // Opened from Who's watching (Add): a way back without a keyboard.
+          if (Navigator.of(context).canPop())
+            Padding(
+              padding: HonuSpace.safe,
+              child: HonuIconButton(
+                icon: HonuIcons.back,
+                semanticLabel: 'Back',
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+        ],
       ),
     );
   }

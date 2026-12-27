@@ -106,6 +106,32 @@ void main() {
     },
   );
 
+  test('line breaks part words; nested paragraphs stay apart', () {
+    final files = {
+      'META-INF/container.xml':
+          '<container><rootfile full-path="c.opf"/></container>',
+      'c.opf':
+          '<package><manifest><item id="a" href="a"/></manifest>'
+          '<spine><itemref idref="a"/></spine></package>',
+      'a':
+          '<p>all readers<br/>who dream<BR>on</p>'
+          '<blockquote><p>One.</p><p>Two.</p></blockquote>'
+          '<ol><li><a>Part <i>1</i></a>, bridges<!-- no --><ol>'
+          '<li>Arch</li><li>Span</li></ol></li></ol>',
+    };
+    expect(
+      epubChapters((name) => files[name]).single.blocks.map((b) => b.text),
+      [
+        'all readers who dream on',
+        'One.',
+        'Two.',
+        'Part 1, bridges',
+        'Arch',
+        'Span',
+      ],
+    );
+  });
+
   test('a book made to stall Honu', () async {
     // Reading that never ends is stopped.
     await expectLater(

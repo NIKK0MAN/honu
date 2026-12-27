@@ -81,9 +81,11 @@ class _PhoneWhosWatchingPageState extends State<PhoneWhosWatchingPage> {
     final jf = await services.store.open(p);
     if (!context.mounted) return;
     if (jf != null) return services.goHome(context, jf);
-    _opening = false;
     // Token missing (e.g. a new keyring): sign in again on that server.
-    await _signIn(context, address: p.addresses.first, username: p.userName);
+    final url = await services.store.firstReachable(p) ?? p.addresses.first;
+    _opening = false;
+    if (!context.mounted) return;
+    await _signIn(context, address: url, username: p.userName);
   }
 
   Future<void> _signIn(

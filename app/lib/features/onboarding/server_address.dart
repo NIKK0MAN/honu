@@ -8,6 +8,7 @@ import '../../ui/layout.dart' show phoneLayout;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/session/profiles.dart';
 import '../../ui/sheet.dart';
+import 'server_problem_page.dart';
 import 'services.dart';
 import 'sign_in_page.dart';
 
@@ -48,12 +49,15 @@ Future<String?> pickAddress(
 /// in again on its server, at the first address that answers (home first).
 Future<void> signInAgain(BuildContext context, Profile profile) async {
   final services = HonuServices.of(context);
-  final urls = await services.store.reachable(profile);
+  final url =
+      await services.store.firstReachable(profile) ?? profile.addresses.first;
   if (!context.mounted) return;
-  final url = urls.firstOrNull ?? profile.addresses.first;
   final fresh = Jellyfin(url, deviceId: services.store.deviceId);
   try {
-    final info = await fresh.publicInfo();
+    final info = await fresh.publicInfo().timeout(
+      const Duration(seconds: 5),
+      onTimeout: () => throw JellyfinException(JellyfinError.unreachable),
+    );
     if (!context.mounted) return;
     signInTyped = (server: '', user: ''); // someone else's, left unfinished
     await Navigator.of(context).push<void>(
@@ -67,8 +71,20 @@ Future<void> signInAgain(BuildContext context, Profile profile) async {
               ),
       ),
     );
-  } on JellyfinException {
+  } on JellyfinException catch (e) {
     if (!context.mounted) return;
+    final choice = await Navigator.of(context).push<ServerProblemChoice>(
+      MaterialPageRoute(
+        builder: (_) => ServerProblemPage.unreachable(
+          address: url,
+          badCertificate: e.badCertificate,
+        ),
+      ),
+    );
+    if (!context.mounted || choice == null) return;
+    if (choice == ServerProblemChoice.retry) {
+      return signInAgain(context, profile);
+    }
     await Navigator.of(
       context,
     ).push<void>(MaterialPageRoute(builder: (_) => startPage(signedOut: true)));

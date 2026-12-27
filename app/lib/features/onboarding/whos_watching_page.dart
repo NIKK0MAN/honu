@@ -1,6 +1,8 @@
 // Who's watching? (Figma 03): the profiles signed in on this device as
 // 220 px circles, plus Add profile. Picking a profile opens it; if its token
 // is gone, it goes back through sign-in for that server.
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'server_address.dart';
@@ -50,18 +52,27 @@ class _WhosWatchingPageState extends State<WhosWatchingPage> {
   }
 
   bool _opening = false;
+  String? _slow; // whose server takes a while to answer
 
   Future<void> _open(BuildContext context, Profile p) async {
     // A second press while it opens would open Home twice.
     if (_opening) return;
     _opening = true;
+    final slow = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) setState(() => _slow = p.key);
+    });
     final services = HonuServices.of(context);
-    final jf = await services.store.open(p);
-    if (!context.mounted) return;
-    if (jf != null) return services.goHome(context, jf);
-    _opening = false;
-    // Token missing (e.g. a new keyring): sign in again on that server.
-    await signInAgain(context, p);
+    try {
+      final jf = await services.store.open(p);
+      if (!context.mounted) return;
+      if (jf != null) return services.goHome(context, jf);
+      // Token missing (e.g. a new keyring): sign in again on that server.
+      await signInAgain(context, p);
+    } finally {
+      slow.cancel();
+      _opening = false;
+      if (mounted) setState(() => _slow = null);
+    }
   }
 
   @override
@@ -95,6 +106,7 @@ class _WhosWatchingPageState extends State<WhosWatchingPage> {
                 for (final (i, p) in profiles.indexed)
                   _ProfileCircle(
                     name: p.userName,
+                    connecting: _slow == p.key,
                     // Profiles on more than one server: which is
                     // whose.
                     server:
@@ -137,12 +149,14 @@ class _ProfileCircle extends StatelessWidget {
     this.autofocus = false,
     this.focusNode,
     this.server,
+    this.connecting = false,
   });
 
   final String name;
 
   /// The profile's server, shown under the name when there are several.
   final String? server;
+  final bool connecting;
   final VoidCallback onSelect;
   final String? picture;
   final bool add;
@@ -219,7 +233,7 @@ class _ProfileCircle extends StatelessWidget {
               spacing: 6,
               children: [
                 Text(
-                  name,
+                  connecting ? 'Connecting…' : name,
                   style: (focused ? HonuText.button : HonuText.body).copyWith(
                     color: focused ? c.textPrimary : c.textSecondary,
                   ),

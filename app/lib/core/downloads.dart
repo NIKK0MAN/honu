@@ -17,9 +17,24 @@ import 'layout_mode.dart' show isPhone;
 import 'log.dart';
 
 class Download {
-  Download(this.item, {this.bytes = 0, this.done = false, this.server});
-  final MediaItem item;
-  final String? server; // whose it is; null: saved before that was kept
+  Download(
+    this.item, {
+    this.bytes = 0,
+    this.done = false,
+    this.server,
+    String? user,
+  }) : of = {user ?? '': item};
+
+  /// As the person signed in saved it.
+  MediaItem item;
+
+  /// Who saved it (their id), each with the item as it was for them: how far
+  /// they'd watched, their playlists. The file is shared. '': saved before
+  /// that was kept, so it's everyone's.
+  final Map<String, MediaItem> of;
+  bool isFor(String? user) =>
+      user == null || of.containsKey('') || of.containsKey(user);
+  String? server; // whose it is; null: saved before that was kept
   int bytes; // the file's size (while downloading: so far)
   int? total; // while downloading, if the server says
   bool done;
@@ -64,7 +79,45 @@ class Downloads extends ChangeNotifier {
   File get _index => File('${dir.path}/downloads.json');
   File fileFor(String id) => File('${dir.path}/${fileName(id)}');
 
+  /// Everyone's; [all] and [of] give only what's for [user].
   final _all = <String, Download>{};
+
+  /// Who's signed in. (Null, in tests of one person: everything.)
+  String? user;
+
+  /// [id] signed in: they see their own downloads. The [only] profile here
+  /// takes over those saved before Honu kept whose they are.
+  void signedIn(String? id, {bool only = false}) {
+    _load();
+    user = id;
+    if (only &&
+        id != null &&
+        _all.values.any((d) => d.of.containsKey('')) &&
+        _mine) {
+      for (final d in _all.values) {
+        if (d.of.remove('') case final i?) d.of.putIfAbsent(id, () => i);
+      }
+      _save();
+    }
+    _show();
+    notifyListeners();
+  }
+
+  /// Each as [user] saved it.
+  void _show() {
+    for (final d in _all.values) {
+      d.item = d.of[user] ?? d.of[''] ?? d.of.values.first;
+    }
+  }
+
+  /// This profile leaves the device: its downloads go with it.
+  void forget() {
+    _load();
+    for (final d in _all.values.toList()) {
+      if (d.of.containsKey(user)) remove(d.item.id);
+    }
+  }
+
   bool _loaded = false;
 
   /// May use cellular data (Settings); off, downloads wait for Wi-Fi.
@@ -93,7 +146,12 @@ class Downloads extends ChangeNotifier {
               bytes: e['bytes'] as int? ?? 0,
               done: e['done'] == true,
               server: e['server'] as String?,
+              user: e['user'] as String?,
             );
+            for (final MapEntry(:key, :value)
+                in (e['others'] as Map? ?? const {}).entries) {
+              d.of['$key'] = MediaItem((value as Map).cast<String, dynamic>());
+            }
             if (isFileName(d.item.id)) _all[d.item.id] = d;
           } on Object {
             damaged = true; // this one only: the rest still load
@@ -112,6 +170,7 @@ class Downloads extends ChangeNotifier {
         }
       }
     }
+    _show();
     // Ones that arrived while Honu wasn't running (iOS finished them).
     for (final d in _all.values.where((d) => !d.done)) {
       final f = fileFor(d.item.id);
@@ -166,7 +225,10 @@ class Downloads extends ChangeNotifier {
   /// No other Honu can have these files open (a phone, or a test's folder).
   @visibleForTesting
   late bool alone = isPhone || _folder != null;
-  // ignore: unused_field, held open: closing it gives up the lock
+  // Held open: closing it gives up the lock. The pragma keeps it in a release
+  // build, which otherwise drops a field nothing reads, and the lock with it.
+  @pragma('vm:entry-point')
+  // ignore: unused_field
   RandomAccessFile? _lock;
   static const _twice = 'Honu is open twice';
 
@@ -178,7 +240,12 @@ class Downloads extends ChangeNotifier {
         jsonEncode([
           for (final d in _all.values)
             {
-              'item': d.item.raw,
+              'item': d.of.values.first.raw,
+              if (d.of.keys.first != '') 'user': d.of.keys.first,
+              if (d.of.length > 1)
+                'others': {
+                  for (final e in d.of.entries.skip(1)) e.key: e.value.raw,
+                },
               'bytes': d.bytes,
               'done': d.done,
               'server': ?d.server,
@@ -193,12 +260,13 @@ class Downloads extends ChangeNotifier {
   /// Everything saved or on its way, newest first.
   List<Download> get all {
     _load();
-    return _all.values.toList().reversed.toList();
+    return _all.values.where((d) => d.isFor(user)).toList().reversed.toList();
   }
 
   Download? of(String id) {
     _load();
-    return _all[id];
+    final d = _all[id];
+    return d != null && d.isFor(user) ? d : null;
   }
 
   /// Whether [item] is on this device: itself, or (an album, series,
@@ -330,14 +398,18 @@ class Downloads extends ChangeNotifier {
 
   /// Saves [items] (films, episodes, songs or books) to this device, one at
   /// a time in the order given. An album or a season: pass its tracks or
-  /// episodes. From a playlist ([from]): its songs remember it, so it
-  /// shows offline as saved.
+  /// episodes, and the album as [from]. From a playlist ([from]): its songs
+  /// remember it, so it shows offline as saved.
   void add(Jellyfin jf, List<MediaItem> items, {MediaItem? from}) {
     _load();
     final mine = _mine;
     for (final item in items) {
+      if (from != null && !from.isPlaylist && item.albumId == from.id) {
+        // The library's name for it: a file's own tag may say another.
+        item.raw['Album'] = from.name;
+      }
       if (from != null && from.isPlaylist) {
-        final song = _all[item.id]?.item ?? item;
+        final song = of(item.id)?.item ?? item;
         final kept = playlistsOf(song);
         if (!kept.any((p) => p['Id'] == from.id)) {
           song.raw['HonuPlaylists'] = [
@@ -355,8 +427,19 @@ class Downloads extends ChangeNotifier {
           }
         }
       }
-      if (_all.containsKey(item.id) || !isFileName(item.id)) continue;
-      _all[item.id] = Download(item, server: jf.serverId);
+      if (of(item.id) != null || !isFileName(item.id)) continue;
+      if (_all[item.id] case final theirs?) {
+        if (!mine) continue;
+        // Someone else here has it: the one file does for both.
+        theirs.of[jf.userId ?? ''] = theirs.item = item;
+        if (theirs.done && fileFor(item.id).existsSync()) continue;
+        if (_going(item.id)) continue;
+        theirs
+          ..done = false
+          ..server = jf.serverId;
+      } else {
+        _all[item.id] = Download(item, server: jf.serverId, user: jf.userId);
+      }
       if (!mine) {
         _all[item.id]!.problem = _twice;
         _again?.cancel();
@@ -381,6 +464,10 @@ class Downloads extends ChangeNotifier {
     notifyListeners();
     _next();
   }
+
+  /// On its way already, or waiting its turn.
+  bool _going(String id) =>
+      id == _running || _sent.contains(id) || _queue.any((q) => q.$2 == id);
 
   static const _none = <({Duration? at, String text})>[];
 
@@ -449,15 +536,15 @@ class Downloads extends ChangeNotifier {
     }
     for (final d in _all.values) {
       final id = d.item.id;
-      if (_tooMuch.contains(id)) continue;
+      if (_tooMuch.contains(id) || !d.isFor(jf.userId)) continue;
       // Another server's: it wouldn't know it.
       if (d.server != null && jf.serverId != null && d.server != jf.serverId) {
         continue;
       }
-      if (d.done || id == _running || _queue.any((q) => q.$2 == id)) continue;
+      if (d.done || _going(id)) continue;
       if (_iosChannel != null) {
         // iOS keeps the ones it has (and their progress) and starts the rest.
-        if (!_sent.contains(id)) _toIos(jf, d);
+        _toIos(jf, d);
         continue;
       }
       d
@@ -542,7 +629,16 @@ class Downloads extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (_all[id]?.done == true) {
+    final d = _all[id];
+    if (d == null || !d.isFor(user)) return;
+    if (user != null && d.of.length > 1 && d.of.remove(user) != null) {
+      // Someone else here saved it too: it stays for them.
+      _show();
+      _save();
+      notifyListeners();
+      return;
+    }
+    if (d.done) {
       try {
         if (fileFor(id).existsSync()) fileFor(id).deleteSync();
       } on FileSystemException catch (e) {
@@ -552,14 +648,17 @@ class Downloads extends ChangeNotifier {
         return;
       }
     }
-    final gone = _all.remove(id);
+    _all.remove(id);
     _tooMuch.remove(id);
     // Its pictures, unless another download shows them (an album's songs).
-    if (gone != null && ImageStore.used) {
-      final still = {for (final d in _all.values) ..._art(d.item)};
+    if (ImageStore.used) {
+      final still = {
+        for (final d in _all.values)
+          for (final i in d.of.values) ..._art(i),
+      };
       try {
         imageStore.forget([
-          for (final a in _art(gone.item))
+          for (final a in {for (final i in d.of.values) ..._art(i)})
             if (!still.contains(a)) '/Items/${a.$1}/Images/${a.$2}?tag=${a.$3}',
         ]);
       } on FileSystemException {
@@ -571,7 +670,7 @@ class Downloads extends ChangeNotifier {
       _http?.close(force: true); // the transfer stops and cleans up
     }
     // (Asked for before Honu last closed counts too.)
-    if (_sent.remove(id) || (gone != null && !gone.done)) {
+    if (_sent.remove(id) || !d.done) {
       _iosChannel?.invokeMethod<void>('cancel', {'id': id});
     }
     for (final f in [

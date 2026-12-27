@@ -1,4 +1,5 @@
-// A short message that needs no answer, in the sheet each layout uses.
+// A short message, or a question before something can't be undone, in the
+// sheet each layout uses.
 import 'package:material_ui/material_ui.dart';
 
 import '../phone/phone_sort_sheet.dart';
@@ -36,3 +37,75 @@ Future<void> showNote(
         context,
         HonuMessage(icon: icon, compact: true, title: title, body: body),
       );
+
+/// Asks before something that can't be undone: true for [yes].
+Future<bool> askFirst(
+  BuildContext context, {
+  required String eyebrow,
+  required String title,
+  required String body,
+  required String yes,
+}) async {
+  final sure = phoneLayout
+      ? await showPhoneSheet<bool>(
+          context,
+          (sheet) => PhoneSheet(
+            eyebrow: eyebrow,
+            title: title,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  body,
+                  style: HonuPhoneText.body.copyWith(
+                    color: sheet.colors.textSecondary,
+                  ),
+                ),
+              ),
+              PhoneMenuRow(
+                icon: HonuIcons.del,
+                label: yes,
+                danger: true,
+                onTap: () => Navigator.of(sheet).pop(true),
+              ),
+              PhoneMenuRow(
+                icon: HonuIcons.back,
+                label: 'Keep it',
+                onTap: () => Navigator.of(sheet).pop(false),
+              ),
+            ],
+          ),
+        )
+      : await showHonuSheet<bool>(
+          context,
+          Builder(
+            builder: (sheet) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                HonuSheetHeader(eyebrow: eyebrow, title: title),
+                Text(
+                  body,
+                  style: HonuText.bodySmall.copyWith(
+                    color: sheet.colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                HonuSheetRow(
+                  label: yes,
+                  icon: HonuIcons.del,
+                  onSelect: () => Navigator.of(sheet).pop(true),
+                ),
+                // A remote's first stop is the safe one.
+                HonuSheetRow(
+                  label: 'Keep it',
+                  icon: HonuIcons.back,
+                  autofocus: true,
+                  onSelect: () => Navigator.of(sheet).pop(false),
+                ),
+              ],
+            ),
+          ),
+        );
+  return sure == true;
+}

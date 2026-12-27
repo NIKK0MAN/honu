@@ -88,7 +88,7 @@ void main() {
     await t.tap(find.text('Tide'));
     await t.pumpAndSettle();
     final tops = [
-      for (final n in [1, 2, 3]) t.getTopLeft(find.text('S1 E$n · Part $n')).dy,
+      for (final n in [1, 2, 3]) t.getTopLeft(find.text('E$n · Part $n')).dy,
     ];
     expect(tops, [...tops]..sort());
   });

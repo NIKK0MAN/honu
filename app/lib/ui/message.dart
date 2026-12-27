@@ -40,46 +40,51 @@ class HonuMessage extends StatelessWidget {
     return Center(
       child: SizedBox(
         width: 900,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: compact ? 16 : 28,
-          children: [
-            SizedBox.square(
-              dimension: compact ? 88 : 140,
-              child: PlasticPill.soft(
-                base: c.surfaceFloat,
-                blur: false,
-                child: Center(
-                  child: HonuIcon(
-                    icon,
-                    size: compact ? 34 : 56,
-                    color: iconColor ?? c.textPrimary,
+        // Taller than a small window: it scrolls.
+        child: SingleChildScrollView(
+          primary: false,
+          clipBehavior: Clip.none,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: compact ? 16 : 28,
+            children: [
+              SizedBox.square(
+                dimension: compact ? 88 : 140,
+                child: PlasticPill.soft(
+                  base: c.surfaceFloat,
+                  blur: false,
+                  child: Center(
+                    child: HonuIcon(
+                      icon,
+                      size: compact ? 34 : 56,
+                      color: iconColor ?? c.textPrimary,
+                    ),
                   ),
                 ),
               ),
-            ),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: (compact ? HonuText.heading : HonuText.title).copyWith(
-                color: c.textPrimary,
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: (compact ? HonuText.heading : HonuText.title).copyWith(
+                  color: c.textPrimary,
+                ),
               ),
-            ),
-            Text(
-              body,
-              textAlign: TextAlign.center,
-              style: (compact ? HonuText.bodySmall : HonuText.body).copyWith(
-                color: c.textSecondary,
+              Text(
+                body,
+                textAlign: TextAlign.center,
+                style: (compact ? HonuText.bodySmall : HonuText.body).copyWith(
+                  color: c.textSecondary,
+                ),
               ),
-            ),
-            if (actions.isNotEmpty)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 16,
-                children: actions,
-              ),
-            ?footnote,
-          ],
+              if (actions.isNotEmpty)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 16,
+                  children: actions,
+                ),
+              ?footnote,
+            ],
+          ),
         ),
       ),
     );

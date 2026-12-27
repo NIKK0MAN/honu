@@ -148,10 +148,22 @@ class _SettingsPageState extends State<SettingsPage> {
   /// and picking it asks for the password again.
   Future<void> _signOut({bool remove = false}) async {
     final services = HonuServices.of(context);
-    services.music?.stop();
     final profile = profileOf(context, _jf);
+    if (remove &&
+        downloads.all.any((d) => d.of.containsKey(_jf.userId)) &&
+        !await askFirst(
+          context,
+          eyebrow: 'Remove profile',
+          title: profile?.userName ?? 'This profile',
+          body: 'What it downloaded to this $deviceWord is deleted too.',
+          yes: 'Remove profile',
+        )) {
+      return;
+    }
+    services.music?.stop();
     var ended = true;
     downloads.stop(_jf);
+    if (remove) downloads.forget();
     try {
       await _jf.logout();
     } on JellyfinException catch (e) {

@@ -256,6 +256,67 @@ void main() {
         serverId: 'srv',
       );
       expect(store.profiles, hasLength(2));
+
+      // One who signed in only at home still finds it away from home.
+      final other = store.profiles.firstWhere((p) => p.userId == 'u2');
+      expect(other.addresses, contains('http://100.64.0.7:8096'));
     },
   );
+
+  testWidgets('signed out, and the server is off: says so, not a new start', (
+    t,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('honu');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final vault = _MemoryVault();
+    final store = ProfileStore(dir, vault);
+    late Profile p;
+    await t.runAsync(() async {
+      p = await store.save(
+        Jellyfin(
+          'http://127.0.0.1:9', // nothing answers
+          deviceId: 'd',
+          token: 't',
+          userId: 'u1',
+        )..userName = 'Alex',
+        serverName: 'Living Room',
+      );
+      await vault.delete(p.key);
+    });
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      HonuServices(
+        store: store,
+        settings: HonuSettings(dir),
+        homeBuilder: (_) => const SizedBox(),
+        child: MaterialApp(theme: honuTheme(), home: const WhosWatchingPage()),
+      ),
+    );
+    await t.pump();
+    await t.tap(find.text('Alex'));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Connecting…'), findsOneWidget);
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Can’t reach 127.0.0.1:9'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Back'));
+    await t.pumpAndSettle();
+    expect(find.text('Alex'), findsOneWidget);
+    // Add someone else: a mouse finds the way back too.
+    await t.tap(find.text('Add'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Pick a server'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Back'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Pick a server'), findsNothing);
+    await t.pump(const Duration(seconds: 20));
+  });
 }

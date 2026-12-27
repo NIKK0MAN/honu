@@ -44,11 +44,6 @@ class ServerProblemPage extends StatelessWidget {
         padding: HonuSpace.safe,
         child: Stack(
           children: [
-            HonuIconButton(
-              icon: HonuIcons.back,
-              semanticLabel: 'Back',
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
             HonuMessage(
               icon: old == null ? HonuIcons.server : HonuIcons.alert,
               iconColor: c.error,
@@ -89,6 +84,11 @@ class ServerProblemPage extends StatelessWidget {
                 ),
                 style: HonuText.labelStyle.copyWith(color: c.textTertiary),
               ),
+            ),
+            HonuIconButton(
+              icon: HonuIcons.back,
+              semanticLabel: 'Back',
+              onPressed: () => Navigator.of(context).maybePop(),
             ),
           ],
         ),

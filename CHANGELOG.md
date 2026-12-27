@@ -15,10 +15,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
 
 ### Changed
+- Downloads are each profile's own: someone else on the same device doesn't see or play yours. Two people saving the same thing share one file. Those from before stay visible to everyone, unless the device has only one profile. Removing a profile deletes its downloads, and asks first.
 - iPhone: films and shows play with mpv, so the app holds only open-source video parts there. Styled (ASS) subtitles now show with their own fonts, colours and places. Every other system plays as before.
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
+- Switching to a profile that was signed out away from home opens its sign-in page at once, at whichever address of the server answers. If the server is off, it says so.
+- "Pick a server" has a Back button when it was opened from "Who's watching?".
+- Home stays where you scrolled to when a film or page closes.
+- Books: words either side of a line break no longer run together, and quotes and lists keep their separate paragraphs.
+- Desktop: a second Honu open at once can't write over the first one's downloads.
+- Downloads name an album as your library does, not as the file does.
 - iPhone: other devices see it as "iPhone", not "localhost".
 - Home's Recently added rows follow the tabs' order for everyone: Movies, TV, Music, Books. They used each account's order on the server.
 - Finding servers and nearby jams works on a Mac with a VPN on.

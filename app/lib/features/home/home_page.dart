@@ -609,8 +609,12 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  /// Back to the top when focus returns to the hero from the rows.
+  /// Back to the top when focus returns to the hero from the rows (not when
+  /// the page on top closes and gives focus back: Home stays where it was).
   void _scrollTop() {
+    if (ModalRoute.of(context)?.secondaryAnimation?.isDismissed == false) {
+      return;
+    }
     if (_scroll.hasClients && _scroll.offset != 0) {
       _scroll.animateTo(
         0,
