@@ -15,7 +15,7 @@ import 'focusable.dart';
 import 'icons.dart';
 import 'layout.dart';
 import 'nav.dart';
-import 'sheet.dart' show RowBleed, SheetSurface, sheetSurface;
+import 'sheet.dart' show RowBleed, RowReach, SheetSurface, sheetSurface;
 import 'theme.dart';
 import 'tokens.dart';
 
@@ -162,7 +162,7 @@ class _KeyboardHostState extends State<KeyboardHost> {
                 // While the keyboard is up, focus stays on its keys.
                 child: ExcludeFocus(
                   excluding: open,
-                  child: RowStart(child: widget.child),
+                  child: RowReach(child: RowStart(child: widget.child)),
                 ),
               ),
             ),

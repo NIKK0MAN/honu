@@ -179,7 +179,11 @@ class ImageStore {
       rethrow;
     }
     if (res.statusCode >= 400) {
-      throw NoSuchPicture('image -> ${res.statusCode}', uri: Uri.parse(url));
+      final what = 'image -> ${res.statusCode}', uri = Uri.parse(url);
+      // Busy or down (perhaps a proxy's answer) says nothing of the picture.
+      throw res.statusCode >= 500 || res.statusCode == 429
+          ? HttpException(what, uri: uri)
+          : NoSuchPicture(what, uri: uri);
     }
     final data = b.takeBytes();
     await _refuseHuge(data);

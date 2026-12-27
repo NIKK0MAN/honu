@@ -113,7 +113,7 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
               HonuSheetRow(
                 label: label,
                 icon: icon,
-                danger: icon == HonuIcons.del,
+                danger: keep.danger && icon == keep.icon,
                 autofocus: icon == keep.icon,
                 onSelect: () {
                   Navigator.of(sheet).pop();

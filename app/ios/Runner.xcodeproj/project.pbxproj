@@ -342,7 +342,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" embed_and_thin\n# Apple asks each library that reads file dates to say why; PDFium doesn't.\nPDF=\"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/PDFium.framework\"\nif [ -d \"$PDF\" ]; then\n  cp \"$SRCROOT/PDFium.xcprivacy\" \"$PDF/PrivacyInfo.xcprivacy\"\n  [ -z \"$EXPANDED_CODE_SIGN_IDENTITY\" ] || codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --preserve-metadata=identifier \"$PDF\"\nfi\n";
+			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" embed_and_thin || exit 1\n# Apple asks each library that reads file dates to say why; PDFium doesn't.\nPDF=\"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/PDFium.framework\"\nif [ -d \"$PDF\" ]; then\n  cp \"$SRCROOT/PDFium.xcprivacy\" \"$PDF/PrivacyInfo.xcprivacy\" || exit 1\n  [ -z \"$EXPANDED_CODE_SIGN_IDENTITY\" ] || codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --preserve-metadata=identifier \"$PDF\"\nfi\n";
 		};
 		9740EEB61CF901F6004384FC /* Run Script */ = {
 			isa = PBXShellScriptBuildPhase;

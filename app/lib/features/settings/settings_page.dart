@@ -421,56 +421,58 @@ class _SettingsPageState extends State<SettingsPage> {
                                 72,
                                 54,
                               ),
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 180),
-                                layoutBuilder: (current, previous) => Stack(
-                                  alignment: Alignment.topLeft,
-                                  children: [...previous, ?current],
-                                ),
-                                child: level == null
-                                    ? Column(
-                                        key: ValueKey(_section),
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          PanelHeading(
-                                            eyebrow: 'Settings',
-                                            title: _section.label,
-                                            onBack: () => FocusManager
-                                                .instance
-                                                .primaryFocus
-                                                ?.focusInDirection(
-                                                  TraversalDirection.left,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 24),
-                                          ..._rows(context, settings),
-                                        ],
-                                      )
-                                    : _notes(
-                                        level.text != null,
-                                        Column(
-                                          key: ValueKey(level.title),
+                              child: RowReach(
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 180),
+                                  layoutBuilder: (current, previous) => Stack(
+                                    alignment: Alignment.topLeft,
+                                    children: [...previous, ?current],
+                                  ),
+                                  child: level == null
+                                      ? Column(
+                                          key: ValueKey(_section),
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            PodMenuPanel(
-                                              eyebrow: _section.label,
-                                              title: level.title,
-                                              onBack: _closeLevel,
-                                              onDownFromLast: () {},
-                                              rows: level.rows(),
+                                            PanelHeading(
+                                              eyebrow: 'Settings',
+                                              title: _section.label,
+                                              onBack: () => FocusManager
+                                                  .instance
+                                                  .primaryFocus
+                                                  ?.focusInDirection(
+                                                    TraversalDirection.left,
+                                                  ),
                                             ),
-                                            if (level.text case final text?)
-                                              Text(
-                                                text,
-                                                style: HonuText.body.copyWith(
-                                                  color: c.textPrimary,
-                                                ),
-                                              ),
+                                            const SizedBox(height: 24),
+                                            ..._rows(context, settings),
                                           ],
+                                        )
+                                      : _notes(
+                                          level.text != null,
+                                          Column(
+                                            key: ValueKey(level.title),
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              PodMenuPanel(
+                                                eyebrow: _section.label,
+                                                title: level.title,
+                                                onBack: _closeLevel,
+                                                onDownFromLast: () {},
+                                                rows: level.rows(),
+                                              ),
+                                              if (level.text case final text?)
+                                                Text(
+                                                  text,
+                                                  style: HonuText.body.copyWith(
+                                                    color: c.textPrimary,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
                                         ),
-                                      ),
+                                ),
                               ),
                             ),
                           ),

@@ -99,4 +99,21 @@ void main() {
     expect(left(t, 'Year'), left(t, 'Name'));
     expect(left(t, 'Year'), left(t, 'Sort and filter'));
   });
+
+  testWidgets('a row takes clicks right to its edge', (t) async {
+    var picked = 0;
+    await show(
+      t,
+      SheetSurface.glass,
+      RowReach(
+        child: HonuSheetRow(label: 'Low', onSelect: () => picked++),
+      ),
+    );
+    final row = t.getRect(find.byType(HonuFocusable));
+    await t.tapAt(row.centerLeft + const Offset(6, 0));
+    await t.tapAt(row.centerRight - const Offset(6, 0));
+    expect(picked, 2);
+    await t.tapAt(row.centerLeft - const Offset(6, 0));
+    expect(picked, 2);
+  });
 }

@@ -360,13 +360,13 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       textAlign: TextAlign.center,
       style: HonuPhoneText.meta.copyWith(color: c.textSecondary),
     ),
-    Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    Wrap(
+      alignment: WrapAlignment.center,
       spacing: 32,
       children: [
         for (final (name, page) in const [
-          ('Help', helpPage),
-          ('Privacy', privacyPage),
+          ('Help and contact', helpPage),
+          ('Privacy policy', privacyPage),
         ])
           PhoneTap(
             label: name,

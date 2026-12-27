@@ -554,7 +554,16 @@ class _PhoneDetailsState extends State<PhoneDetails>
                             : screen - phoneFloor(context) + _read,
                       ),
                       child: beside
-                          ? _besideArt(context, left, about, pod)
+                          ? _besideArt(
+                              context,
+                              left,
+                              about,
+                              // Under the picking's own button.
+                              IgnorePointer(
+                                ignoring: picks != null,
+                                child: pod,
+                              ),
+                            )
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -622,17 +631,18 @@ class _PhoneDetailsState extends State<PhoneDetails>
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    PhoneChip(
-                                      label:
-                                          _episodes.any(canPick) &&
-                                              picked.hasAll(_episodes)
-                                          ? 'Select none'
-                                          : 'Select all',
-                                      control: true,
-                                      onPressed: () => setState(
-                                        () => picked.toggleAll(_episodes),
-                                      ),
-                                    ),
+                                    if (_episodes.any(canPick))
+                                      PhoneChip(
+                                        label: picked.hasAll(_episodes)
+                                            ? 'Select none'
+                                            : 'Select all',
+                                        control: true,
+                                        onPressed: () => setState(
+                                          () => picked.toggleAll(_episodes),
+                                        ),
+                                      )
+                                    else
+                                      const SizedBox(),
                                     PhoneChip(
                                       label: 'Cancel',
                                       control: true,

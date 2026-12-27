@@ -231,8 +231,8 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// Where the spread is: its chapter and how far into it.
   ({int chapter, double at}) get _place {
+    if (_isPdf) return (chapter: _left, at: 0); // each page is a chapter
     final page = _anchor, chapter = _chapterOf(page);
-    if (_isPdf) return (chapter: chapter, at: 0);
     final first = _firstOf(chapter);
     final count = _laid.where((p) => p.chapter == chapter).length;
     return (chapter: chapter, at: count == 0 ? 0 : (page - first) / count);
@@ -247,6 +247,12 @@ class _ReaderPageState extends State<ReaderPage>
     if (_chapters == null || _pageCount == 0) return;
     final p = _at ?? _place;
     _settings?.setBookPlace(widget.book.id, p.chapter, p.at, _done);
+  }
+
+  /// Chosen: the place is this chapter's, even if it's on the spread already.
+  void _showChapter(int chapter, {bool animate = true}) {
+    _at = null;
+    _show(_firstOf(chapter), animate: animate);
   }
 
   /// The spread holding [page].
@@ -296,7 +302,7 @@ class _ReaderPageState extends State<ReaderPage>
     final here = _chapterOf(_anchor);
     final start = _firstOf(here);
     final to = way < 0 && start < _anchor ? here : here + way;
-    if (to >= 0 && to < chapters.length) _show(_firstOf(to));
+    if (to >= 0 && to < chapters.length) _showChapter(to);
   }
 
   /// The contents: a PDF's bookmarks, otherwise every chapter (or page).
@@ -317,7 +323,7 @@ class _ReaderPageState extends State<ReaderPage>
               chosen: _here(i),
               onTap: () {
                 Navigator.of(sheet).pop();
-                _show(_firstOf(entry.page), animate: false);
+                _showChapter(entry.page, animate: false);
               },
             ),
         ],
@@ -343,7 +349,7 @@ class _ReaderPageState extends State<ReaderPage>
                 autofocus: _here(i),
                 onSelect: () {
                   Navigator.of(sheet).pop();
-                  _show(_firstOf(entry.page), animate: false);
+                  _showChapter(entry.page, animate: false);
                 },
               ),
           ],

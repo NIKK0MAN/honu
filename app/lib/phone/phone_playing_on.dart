@@ -180,6 +180,7 @@ class _JamState extends State<_Jam> {
               ),
             const SizedBox(height: 16),
             PhoneButton(
+              lit: true,
               label: _starting ? 'Starting…' : 'Start',
               onPressed: _start,
             ),

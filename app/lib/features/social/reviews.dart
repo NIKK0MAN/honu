@@ -784,6 +784,17 @@ class _YourReviewState extends State<_YourReview>
       }
       return;
     }
+    if (_stars <= 0 &&
+        !await askFirst(
+          context,
+          eyebrow: 'Your review',
+          title: 'Delete your review?',
+          body: 'Its stars and words go for everyone.',
+          yes: 'Delete it',
+        )) {
+      return;
+    }
+    if (!mounted) return;
     final words = _words.text.trim();
     if (await _save(_stars, words.isEmpty ? null : words)) widget.onClose();
   }

@@ -514,7 +514,7 @@ class _EditDetailsState extends State<_EditDetails> {
                 icon: HonuIcons.plus,
                 semanticLabel: 'Add a genre',
                 focusNode: _plusNode,
-                diameter: 56,
+                diameter: phoneLayout ? 68 : 56, // 44 on a phone
                 onPressed: _startGenre,
               ),
             ],
@@ -530,7 +530,7 @@ class _EditDetailsState extends State<_EditDetails> {
         if (_record == null && _problem == null)
           Text(
             HonuText.label('Loading…'),
-            style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+            style: HonuText.labelStyle.copyWith(color: c.textOnPlastic),
           ),
         if (_record != null && _song) ...[
           field('Title', _title),
@@ -841,11 +841,14 @@ class _ImagesState extends State<_Images> {
                     )
                   else
                     RowBleed(
-                      child: HonuSegmented<String>(
-                        options: _types,
-                        selected: _type,
-                        tint: blurHashColour(widget.item.artBlurHash),
-                        onChanged: choose,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: HonuSegmented<String>(
+                          options: _types,
+                          selected: _type,
+                          tint: blurHashColour(widget.item.artBlurHash),
+                          onChanged: choose,
+                        ),
                       ),
                     ),
                 const SheetLabel('Current'),

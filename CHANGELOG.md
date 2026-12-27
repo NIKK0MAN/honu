@@ -12,11 +12,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPad: the phone app, laid out for the window it's in, held either way or beside other apps. Upright, big square art over the page; sideways, art on the left and the page beside it. Films and shows sideways are the desktop's two screens: art, description and pod, then one swipe to the rest; Now Playing sideways is the desktop's too, and the click wheel upright. Episodes show what they're about.
 - Mac: a narrow window shows the phone app's layout, down to phone size, and the desktop's again as it widens. Your page, search and what's playing stay as they are. Right-click, the mouse wheel and the keyboard work in it. What you typed to sign in stays, too.
 - Desktop: downloads, as on the phone. Films, episodes, a show's season, albums, songs and books have a download button or a row in their menu, and play or open with no server. A Downloads page (in the bar at the top once something is saved, in Settings, and on the "Can't reach" screen) shows what's saved and what's on its way. One cut off starts again by itself, also after the computer sleeps, and one too big for the disk says so (Mac and Linux). A book can still be saved as a file of its own.
-- The sign-in page says what Honu needs, with links to help and the privacy policy.
+- The first page says what Honu needs, with links to help and the privacy policy.
 - App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
 
 ### Changed
-- Trays (jams, watch parties, sort, settings, editing): highlights, pills, fields and buttons share one edge, and all their text lines up with the heading. Deleting is always in red.
+- Trays on desktop and TV (jams, watch parties, sort, settings, editing): highlights, pills, fields and buttons share one edge, and all their text lines up with the heading. Deleting is always in red.
 - Choosing episodes: the download button is in the middle at the bottom, over a fade, so nothing shows through behind it.
 - Honu asks before deleting a review, your profile picture or a picture on the server.
 - Faster pages: a show's seasons and similar titles load together, long albums draw only what's on screen, and Honu asks the server less while music plays.

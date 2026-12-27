@@ -95,7 +95,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
               HonuSheetRow(
                 label: label,
                 icon: icon,
-                danger: icon == HonuIcons.del,
+                danger: choice.danger && icon == choice.icon,
                 autofocus: icon != choice.icon,
                 onSelect: () {
                   Navigator.of(sheet).pop();

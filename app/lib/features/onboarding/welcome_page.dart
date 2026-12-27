@@ -263,8 +263,8 @@ class _WelcomePageState extends State<WelcomePage> {
                       spacing: 12,
                       children: [
                         for (final (name, page) in const [
-                          ('Help', helpPage),
-                          ('Privacy', privacyPage),
+                          ('Help and contact', helpPage),
+                          ('Privacy policy', privacyPage),
                         ])
                           HonuButton(
                             label: name,

@@ -9,10 +9,11 @@ void main() {
   late HttpServer server;
   late Directory tmp;
   late ImageStore store;
-  var served = 0;
+  var served = 0, status = 200;
 
   setUp(() async {
     served = 0;
+    status = 200;
     tmp = await Directory.systemTemp.createTemp('images');
     store = ImageStore(
       cacheFolder: '${tmp.path}/cache',
@@ -23,6 +24,7 @@ void main() {
       served++;
       expect(r.headers.value('authorization'), isNull, reason: 'no key');
       r.response
+        ..statusCode = status
         ..add([1, 2, 3, r.uri.queryParameters['maxWidth']!.length])
         ..close();
     });
@@ -57,6 +59,18 @@ void main() {
       expect(store.bytes(big, {}), throwsA(anything));
     },
   );
+
+  test('a server that is down keeps the pictures; 404 means none', () async {
+    await store.bytes(url(300), {});
+    await Future<void>.delayed(const Duration(milliseconds: 50)); // written
+    status = 503;
+    expect(await store.bytes(url(1200), {}), [1, 2, 3, 3]);
+    status = 404;
+    await expectLater(
+      store.bytes(url(1200), {}),
+      throwsA(isA<NoSuchPicture>()),
+    );
+  });
 
   test('a bigger size already here does for a smaller one', () async {
     await store.bytes(url(900), {});

@@ -141,7 +141,7 @@ class _SignInPageState extends State<SignInPage> {
             : 'Can’t reach ${widget.server.name}.';
       });
     } finally {
-      releaseLayout(this);
+      if (!_quick) releaseLayout(this); // a code showing keeps it
       if (mounted) setState(() => _busy = false);
     }
   }

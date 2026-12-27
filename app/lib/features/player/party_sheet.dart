@@ -204,10 +204,11 @@ class _PartySheetState extends State<PartySheet> {
   Widget _phone(HonuColors c, Party? party, List<Friend> friends) {
     Widget note(String text) =>
         Text(text, style: HonuPhoneText.body.copyWith(color: c.textOnPlastic));
-    Widget button(String text, VoidCallback onPressed) => Padding(
-      padding: const EdgeInsets.only(top: 20),
-      child: PhoneButton(label: text, onPressed: onPressed),
-    );
+    Widget button(String text, VoidCallback onPressed, {bool lit = false}) =>
+        Padding(
+          padding: const EdgeInsets.only(top: 20),
+          child: PhoneButton(label: text, lit: lit, onPressed: onPressed),
+        );
 
     if (party == null) {
       return PhoneSheet(
@@ -244,7 +245,7 @@ class _PartySheetState extends State<PartySheet> {
                 style: HonuPhoneText.body.copyWith(color: c.error),
               ),
             ),
-          button(_starting ? 'Starting…' : 'Start', _start),
+          button(_starting ? 'Starting…' : 'Start', _start, lit: true),
         ],
       );
     }

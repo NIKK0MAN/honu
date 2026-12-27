@@ -5,7 +5,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/rendering.dart' show OverflowBoxFit;
+import 'package:flutter/rendering.dart'
+    show BoxHitTestResult, OverflowBoxFit, RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -671,6 +672,34 @@ class RowBleed extends StatelessWidget {
           )
         : child,
   );
+}
+
+/// Round a sheet's content: what [RowBleed] draws outside it takes clicks and
+/// taps too (Flutter looks for none outside the content's own box).
+class RowReach extends SingleChildRenderObjectWidget {
+  const RowReach({super.key, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderRowReach();
+}
+
+class _RenderRowReach extends RenderProxyBox {
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final x = position.dx;
+    if (size.contains(position) ||
+        x < -RowBleed.by ||
+        x > size.width + RowBleed.by) {
+      return super.hitTest(result, position: position);
+    }
+    // Beside it: as a tap on its edge.
+    final edge = x < 0 ? 0.0 : size.width - 1;
+    return result.addWithPaintOffset(
+      offset: Offset(x - edge, 0),
+      position: position,
+      hitTest: (result, at) => super.hitTest(result, position: at),
+    );
+  }
 }
 
 class _Bled extends InheritedWidget {
