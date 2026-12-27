@@ -363,7 +363,12 @@ void main() {
       r.response
         ..headers.contentType = ContentType.json
         ..write(
-          jsonEncode({'Id': 's', 'ServerName': 'Home', 'Version': '12.0.0'}),
+          jsonEncode({
+            'Id': 's',
+            'ServerName': 'Home',
+            'Version': '12.0.0',
+            'Items': <Object>[],
+          }),
         )
         ..close();
     });
@@ -377,6 +382,18 @@ void main() {
     // Nowhere else to go.
     jf.addresses = [live];
     expect(await jf.moveToAnswering(), isFalse);
+
+    // Opened offline, then the network's back: a page asking again gets
+    // through by itself, at the address that answers.
+    final again = Jellyfin('http://127.0.0.1:1', deviceId: 'd', token: 't')
+      ..serverId = 's'
+      ..addresses = ['http://127.0.0.1:1'];
+    await expectLater(again.libraries(), throwsA(isA<JellyfinException>()));
+    expect(again.reachable.value, isFalse);
+    again.addresses = ['http://127.0.0.1:1', live];
+    await again.libraries();
+    expect(again.baseUrl, live);
+    expect(again.reachable.value, isTrue);
   });
 
   test('deleting several tells the pages once', () async {

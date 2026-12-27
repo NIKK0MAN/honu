@@ -42,6 +42,7 @@ import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/blurhash.dart';
 import 'package:honu/ui/nav.dart';
 import 'package:honu/ui/pod.dart';
+import 'package:honu/ui/tokens.dart';
 import 'package:honu/ui/sheet.dart';
 import 'package:honu/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -273,11 +274,11 @@ void main() {
   }
 
   test('the layout changes at one width going down, another going up', () {
-    expect(fitWindow(810), isFalse, reason: 'still the desktop');
-    expect(fitWindow(790), isTrue);
+    expect(fitWindow(830), isFalse, reason: 'still the desktop');
+    expect(fitWindow(810), isTrue);
     expect(phoneLayout && phoneWindow, isTrue);
-    expect(fitWindow(810), isFalse, reason: 'no flicking back');
-    expect(fitWindow(824), isTrue);
+    expect(fitWindow(830), isFalse, reason: 'no flicking back');
+    expect(fitWindow(844), isTrue);
     expect(phoneLayout || phoneWindow, isFalse);
     desktopLayout = false;
     expect(fitWindow(400), isFalse, reason: 'the TV layout has its own');
@@ -676,7 +677,7 @@ void main() {
     for (final size in const [
       Size(1512, 949),
       Size(1000, 760),
-      Size(830, 700),
+      Size(850, 700),
     ]) {
       await resize(t, size);
       final pod = t.getRect(
@@ -708,7 +709,10 @@ void main() {
 
   testWidgets('friends stay clear of the nav in any desktop window', (t) async {
     await open(t);
-    for (final width in [830.0, 900.0, 990.0, 1100.0]) {
+    // The bar at its longest: Downloads, one on its way.
+    downloads.add(jf, [MediaItem(_item('s2'))]);
+    addTearDown(() => downloads.remove('s2'));
+    for (final width in [846.0, 900.0, 990.0, 1100.0]) {
       await resize(t, Size(width, 700));
       final social = Social.current!
         ..available = true
@@ -742,30 +746,21 @@ void main() {
     openItem(nav(t).overlay!.context, jf, MediaItem(_item('a1')));
     await settle(t);
     final song = find.text('Number s1').first;
-    Color? lit() =>
-        (t
-                    .widget<DecoratedBox>(
-                      find
-                          .descendant(
-                            of: find
-                                .ancestor(
-                                  of: song,
-                                  matching: find.byType(PhoneKeys),
-                                )
-                                .first,
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
-                    )
-                    .decoration
-                as BoxDecoration)
-            .color;
-    expect(lit(), isNull);
+    final face = find.descendant(
+      of: find.ancestor(of: song, matching: find.byType(PhoneRowFace)).first,
+      matching: find.byType(PhoneFace),
+    );
+    expect(face, findsNothing);
     final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     await mouse.moveTo(t.getCenter(song));
     await settle(t);
-    expect(lit(), isNotNull);
+    // As the desktop's rows: a cream face, dark text.
+    expect(face, findsOneWidget);
+    expect(t.widget<Text>(song).style!.color, HonuColors.dark.focusOn);
+    await mouse.moveTo(Offset.zero);
+    await settle(t);
+    expect(face, findsNothing);
     await mouse.removePointer();
     await close(t);
   });

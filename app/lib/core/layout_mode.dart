@@ -35,7 +35,7 @@ bool get onPhone => phoneLayout && !phoneWindow;
 /// beside a page, so a page changes its arrangement only here. Below it the phone's screens take
 /// over; a little further down, so the edge of a window being dragged doesn't
 /// flick between the two.
-const _desktopLeast = 824.0, _phoneMost = 800.0;
+const _desktopLeast = 844.0, _phoneMost = 820.0;
 
 /// Switched on at launch where [fitWindow] applies.
 // shortcut: the Mac only; Windows and Linux once tried on those machines.

@@ -875,6 +875,7 @@ class _PhoneMusicState extends State<PhoneMusic>
   }
 
   Widget _newPlaylist(HonuColors c, double w) => PhoneTap(
+    look: PhoneLook.art,
     label: 'New playlist',
     onTap: () async {
       final id = await showNewPlaylist(context, _jf);
@@ -890,12 +891,14 @@ class _PhoneMusicState extends State<PhoneMusic>
     },
     child: Column(
       children: [
-        Container(
-          width: w,
-          height: w,
-          decoration: BoxDecoration(color: c.surfaceGlass),
-          child: Center(
-            child: HonuIcon(HonuIcons.plus, size: 28, color: c.textPrimary),
+        PhoneArtRim(
+          child: Container(
+            width: w,
+            height: w,
+            decoration: BoxDecoration(color: c.surfaceGlass),
+            child: Center(
+              child: HonuIcon(HonuIcons.plus, size: 28, color: c.textPrimary),
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -991,6 +994,7 @@ class PhoneMusicTile extends StatelessWidget {
 
   Widget _body(HonuColors c, Widget art) {
     return PhoneTap(
+      look: PhoneLook.art,
       label: spokenItem(item),
       onTap: onTap,
       onHold: onHold,
@@ -1001,7 +1005,9 @@ class PhoneMusicTile extends StatelessWidget {
           children: [
             SizedBox.square(
               dimension: width,
-              child: round ? ClipOval(child: art) : art,
+              child: round
+                  ? PhoneArtRim(round: true, child: ClipOval(child: art))
+                  : art,
             ),
             const SizedBox(height: 6),
             Text(

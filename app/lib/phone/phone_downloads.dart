@@ -273,6 +273,7 @@ class _Row extends StatelessWidget {
       ],
     );
     return PhoneTap(
+      look: PhoneLook.art,
       label: '$title, ${state.replaceAll(' · ', ', ')}',
       // Nothing to play yet: its menu, to try again or stop it.
       onTap: arriving ? menu : onTap,

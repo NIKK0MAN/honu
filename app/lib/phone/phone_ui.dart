@@ -43,11 +43,31 @@ class PhoneHalf extends StatelessWidget {
   );
 }
 
+/// How something shows it's under the mouse or the keyboard in a computer's
+/// narrow window: as the desktop's own.
+enum PhoneLook {
+  /// Nothing for the mouse, a ring for the keyboard (a line of text).
+  plain,
+
+  /// Its art is rimmed in cream ([PhoneArtRim]).
+  art,
+
+  /// A cream face behind it and its text dark: what's in it draws that,
+  /// asking [OnFocusFill].
+  face,
+}
+
 /// A computer's narrow window: Tab and the arrows reach [child], Return does
-/// [onTap], and a ring shows where you are; under the mouse it lights up.
+/// [onTap], and there or under the mouse it lights up as [look] says.
 class PhoneKeys extends StatefulWidget {
-  const PhoneKeys({super.key, required this.onTap, required this.child});
+  const PhoneKeys({
+    super.key,
+    required this.onTap,
+    this.look = PhoneLook.plain,
+    required this.child,
+  });
   final VoidCallback? onTap;
+  final PhoneLook look;
   final Widget child;
 
   @override
@@ -82,16 +102,88 @@ class _PhoneKeysState extends State<PhoneKeys> {
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
-              color: _over
-                  ? context.colors.focusFill.withValues(alpha: 0.1)
-                  : null,
-              border: _on
+              border: _on && widget.look == PhoneLook.plain
                   ? Border.all(color: context.colors.focusFill, width: 2)
                   : null,
             ),
-            child: widget.child,
+            child: _ArtLit(
+              on: widget.look == PhoneLook.art && (_on || _over),
+              child: OnFocusFill(
+                active:
+                    OnFocusFill.of(context) ||
+                    widget.look == PhoneLook.face && (_on || _over),
+                child: widget.child,
+              ),
+            ),
           ),
         );
+}
+
+class _ArtLit extends InheritedWidget {
+  const _ArtLit({required this.on, required super.child});
+  final bool on;
+
+  @override
+  bool updateShouldNotify(_ArtLit old) => old.on != on;
+}
+
+/// Art's cream rim, as the desktop's, while what it's in is lit.
+class PhoneArtRim extends StatelessWidget {
+  const PhoneArtRim({super.key, this.round = false, required this.child});
+  final bool round;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => !phoneWindow
+      ? child
+      : DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            shape: round ? BoxShape.circle : BoxShape.rectangle,
+            border:
+                context.dependOnInheritedWidgetOfExactType<_ArtLit>()?.on ??
+                    false
+                ? Border.all(color: context.colors.focusFill, width: 2)
+                : null,
+          ),
+          child: child,
+        );
+}
+
+/// A row's insides over its cream face while it's lit, the face [reach]
+/// past each end as the desktop's rows have it.
+class PhoneRowFace extends StatelessWidget {
+  const PhoneRowFace({
+    super.key,
+    this.reach = 12,
+    this.pressed = false,
+    required this.builder,
+  });
+  final double reach;
+
+  /// Lit by a finger too.
+  final bool pressed;
+  final Widget Function(BuildContext context, bool lit) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final lit = pressed || OnFocusFill.of(context);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: -reach,
+          right: -reach,
+          top: 4,
+          bottom: 4,
+          child: lit
+              ? const PhoneFace(lit: true, child: SizedBox.expand())
+              : const SizedBox.shrink(),
+        ),
+        OnFocusFill(active: lit, child: builder(context, lit)),
+      ],
+    );
+  }
 }
 
 /// Something to tap, said out loud as one button: [label], in place of
@@ -105,9 +197,11 @@ class PhoneTap extends StatelessWidget {
     this.onHold,
     this.actions = const {},
     this.selected,
+    this.look = PhoneLook.plain,
     required this.child,
   });
   final String label;
+  final PhoneLook look;
   final VoidCallback? onTap, onHold;
   final Map<String, VoidCallback> actions;
   static const _more = 'More options';
@@ -131,6 +225,7 @@ class PhoneTap extends StatelessWidget {
       customSemanticsActions: more.isEmpty ? null : more,
       child: PhoneKeys(
         onTap: onTap,
+        look: look,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
@@ -183,13 +278,17 @@ class _PhonePressState extends State<PhonePress> {
     final on = widget.onTap != null;
     return PhoneKeys(
       onTap: widget.onTap,
+      look: PhoneLook.face,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         onTapDown: on ? (_) => _press(true) : null,
         onTapUp: on ? (_) => _press(false) : null,
         onTapCancel: on ? () => _press(false) : null,
-        child: widget.builder(context, _down),
+        child: Builder(
+          builder: (context) =>
+              widget.builder(context, _down || OnFocusFill.of(context)),
+        ),
       ),
     );
   }
@@ -228,7 +327,9 @@ class PhoneSaved extends StatelessWidget {
     dimension: 11,
     child: DownloadMark(
       progress: saved.done ? 1 : saved.progress ?? 0,
-      color: accent ?? context.colors.accentSage,
+      color: OnFocusFill.of(context)
+          ? context.colors.focusOn
+          : accent ?? context.colors.accentSage,
     ),
   );
 }
@@ -269,7 +370,9 @@ class PhoneSongEnd extends StatelessWidget {
                     height: 3.5,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: context.colors.textSecondary,
+                      color: OnFocusFill.of(context)
+                          ? context.colors.focusOn
+                          : context.colors.textSecondary,
                     ),
                   ),
               ],
@@ -992,6 +1095,25 @@ class PhoneFace extends StatelessWidget {
   );
 }
 
+/// A tab's icon or name, on a cream face of [size] while it's lit.
+class PhoneTabFace extends StatelessWidget {
+  const PhoneTabFace({super.key, required this.size, required this.builder});
+  final Size size;
+  final Widget Function(bool lit) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final lit = OnFocusFill.of(context);
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        if (lit) PhoneFace(lit: true, child: SizedBox.fromSize(size: size)),
+        builder(lit),
+      ],
+    );
+  }
+}
+
 /// A plastic chip (Figma M02 "Sort · Recently added", M17 genres): 36
 /// tall, rimmed in cream when [lit] (chosen), cream under a finger.
 class PhoneChip extends StatelessWidget {
@@ -1141,15 +1263,17 @@ class PhoneArt extends StatelessWidget {
 
   @override
   // Square corners, as the live build's art.
-  Widget build(BuildContext context) => ClipRect(
-    child: image == null
-        ? ColoredBox(color: context.colors.surfaceGlass)
-        : HonuImage(
-            url: jellyfin.imageUrl(image!, maxWidth: _pixels),
-            headers: jellyfin.headers,
-            width: _pixels,
-            blurHash: item.blurHash(image),
-          ),
+  Widget build(BuildContext context) => PhoneArtRim(
+    child: ClipRect(
+      child: image == null
+          ? ColoredBox(color: context.colors.surfaceGlass)
+          : HonuImage(
+              url: jellyfin.imageUrl(image!, maxWidth: _pixels),
+              headers: jellyfin.headers,
+              width: _pixels,
+              blurHash: item.blurHash(image),
+            ),
+    ),
   );
 }
 

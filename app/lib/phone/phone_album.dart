@@ -686,49 +686,53 @@ class _Song extends StatelessWidget {
         saved: saved,
       );
     }
-    final bars = MusicEqualiser(
+    Widget bars(bool lit) => MusicEqualiser(
       moving: !paused,
-      color: accent ?? c.accentSage,
+      color: lit ? c.focusOn : accent ?? c.accentSage,
       fps: 30,
     );
     return PhoneTap(
+      look: PhoneLook.face,
       label: spokenSong(track, playing: playing, paused: paused),
       onTap: onTap,
       onHold: onHold,
       actions: {if (onHold == null) 'More options': onMore, ...actions},
-      child: SizedBox(
-        height: math.max(52, textRoom(context, 28)),
-        child: Row(
-          spacing: 12,
-          children: [
-            SizedBox(
-              width: 20,
-              child: playing
-                  ? bars
-                  : Text(
-                      '${track.indexNumber ?? index + 1}',
-                      textAlign: TextAlign.center,
-                      style: HonuPhoneText.label.copyWith(
-                        color: c.textSecondary,
+      child: PhoneRowFace(
+        builder: (context, lit) => SizedBox(
+          height: math.max(52, textRoom(context, 28)),
+          child: Row(
+            spacing: 12,
+            children: [
+              SizedBox(
+                width: 20,
+                child: playing
+                    ? bars(lit)
+                    : Text(
+                        '${track.indexNumber ?? index + 1}',
+                        textAlign: TextAlign.center,
+                        style: HonuPhoneText.label.copyWith(
+                          color: lit ? c.focusOn : c.textSecondary,
+                        ),
                       ),
-                    ),
-            ),
-            Expanded(
-              child: Text(
-                track.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: (playing ? HonuPhoneText.bodyMedium : HonuPhoneText.body)
-                    .copyWith(color: c.textPrimary),
               ),
-            ),
-            if (saved case final d?) PhoneSaved(d, accent: accent),
-            PhoneSongEnd(
-              length: track.runtime,
-              color: c.textSecondary,
-              onMore: onMore,
-            ),
-          ],
+              Expanded(
+                child: Text(
+                  track.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      (playing ? HonuPhoneText.bodyMedium : HonuPhoneText.body)
+                          .copyWith(color: lit ? c.focusOn : c.textPrimary),
+                ),
+              ),
+              if (saved case final d?) PhoneSaved(d, accent: accent),
+              PhoneSongEnd(
+                length: track.runtime,
+                color: lit ? c.focusOn : c.textSecondary,
+                onMore: onMore,
+              ),
+            ],
+          ),
         ),
       ),
     );

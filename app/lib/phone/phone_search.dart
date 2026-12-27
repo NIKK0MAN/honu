@@ -418,8 +418,11 @@ class _Result extends StatelessWidget {
               width: width,
             ),
     );
-    if (item.isArtist) art = ClipOval(child: art);
+    if (item.isArtist) {
+      art = PhoneArtRim(round: true, child: ClipOval(child: art));
+    }
     return PhoneTap(
+      look: PhoneLook.art,
       label: spokenItem(item, item.isBook ? item.author : null),
       onTap: onTap,
       onHold: onHold,

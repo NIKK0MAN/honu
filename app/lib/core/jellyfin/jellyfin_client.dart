@@ -70,13 +70,24 @@ class Jellyfin {
   Future<void>? _asking;
 
   bool get _unsure => serverId != null && token != null && _known != baseUrl;
-  Future<void> _makeSure() =>
-      _asking ??= publicInfo().whenComplete(() => _asking = null);
+
+  /// Asked before anything else once the network has gone: with no answer
+  /// here, the server's other addresses are tried, so whatever asks next (a
+  /// try again) gets through wherever it's reached now.
+  Future<void> findServer() => _asking ??= () async {
+    try {
+      await publicInfo();
+    } on JellyfinException catch (e) {
+      if (e.error != JellyfinError.unreachable || !await moveToAnswering()) {
+        rethrow;
+      }
+    }
+  }().whenComplete(() => _asking = null);
 
   /// Throws when what answers at the server's address isn't it (someone
   /// else's network): for what the player opens by itself, with the key.
   Future<void> makeSure() async {
-    if (_unsure) await _makeSure();
+    if (_unsure) await findServer();
   }
 
   /// Not answering here: moves to another of [addresses] that answers.
@@ -92,6 +103,7 @@ class Jellyfin {
         continue;
       }
       baseUrl = a;
+      _known = a; // it said who it is
       lastAnswer = DateTime.now();
       reachable.value = true;
       return true;
@@ -220,7 +232,7 @@ class Jellyfin {
     bool page,
   ) async {
     final who = path == _whoPath;
-    if (!who && _unsure) await _makeSure();
+    if (!who && _unsure) await findServer();
     final at = baseUrl;
     final http = _http, changes = _changes;
     HttpClientRequest? req;

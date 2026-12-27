@@ -168,29 +168,34 @@ class _Profile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return PhoneTap(
+      look: PhoneLook.art,
+
       label: server == null ? name : '$name, $server',
       onTap: onTap,
       child: SizedBox(
         width: 146,
         child: Column(
           children: [
-            _add
-                ? PhonePlastic(
-                    size: const Size.square(124),
-                    blur: false,
-                    child: HonuIcon(
-                      HonuIcons.plus,
-                      size: 30,
-                      color: c.textSecondary,
+            PhoneArtRim(
+              round: true,
+              child: _add
+                  ? PhonePlastic(
+                      size: const Size.square(124),
+                      blur: false,
+                      child: HonuIcon(
+                        HonuIcons.plus,
+                        size: 30,
+                        color: c.textSecondary,
+                      ),
+                    )
+                  : SizedBox.square(
+                      dimension: 124,
+                      // Their tone while the picture loads, or without one.
+                      child: ClipOval(
+                        child: UserFace(url: picture!, name: name),
+                      ),
                     ),
-                  )
-                : SizedBox.square(
-                    dimension: 124,
-                    // Their tone while the picture loads, or without one.
-                    child: ClipOval(
-                      child: UserFace(url: picture!, name: name),
-                    ),
-                  ),
+            ),
             const SizedBox(height: 12),
             Text(
               name,

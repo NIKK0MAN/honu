@@ -75,6 +75,7 @@ class PhoneTabsPill extends StatelessWidget {
 
   Widget _tab(HonuColors c, String id, String name) {
     return PhoneTap(
+      look: PhoneLook.face,
       label: name,
       selected: id == chosen,
       onTap: () => onChoose(id),
@@ -193,11 +194,13 @@ class _SlidingTabsState extends State<_SlidingTabs> {
                     width: tab,
                     height: phoneControl,
                     child: PhoneTap(
+                      look: PhoneLook.face,
                       label: name,
                       selected: i == at,
                       onTap: () => widget.onChoose(id),
-                      child: Center(
-                        child: Text(
+                      child: PhoneTabFace(
+                        size: Size(tab, phoneControlFace),
+                        builder: (lit_) => Text(
                           name,
                           maxLines: 1,
                           softWrap: false,
@@ -207,7 +210,9 @@ class _SlidingTabsState extends State<_SlidingTabs> {
                                       : HonuPhoneText.body)
                                   .copyWith(
                                     fontSize: 13,
-                                    color: i == lit
+                                    color: lit_
+                                        ? c.focusOn
+                                        : i == lit
                                         ? c.textPrimary
                                         : c.textOnPlastic,
                                   ),

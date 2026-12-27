@@ -376,6 +376,8 @@ class _PhoneFriendState extends State<PhoneFriend> {
             );
           }
           return PhoneTap(
+            look: PhoneLook.art,
+
             label: spokenItem(item, switch (_stars[item.id]) {
               final s? => spokenStars(s),
               null => null,

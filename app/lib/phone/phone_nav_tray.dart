@@ -180,6 +180,7 @@ class _NavTrayState extends State<_NavTray> {
               ),
             _inset(
               PhoneMenuRow(
+                reach: _iconAt,
                 gap: _gap,
                 icon: _icons[i],
                 label: t,
@@ -195,6 +196,7 @@ class _NavTrayState extends State<_NavTray> {
       const PhoneMenuDivider(),
       _inset(
         PhoneMenuRow(
+          reach: _iconAt,
           gap: _gap,
           icon: HonuIcons.headphones,
           label: 'Music mode',
@@ -206,6 +208,7 @@ class _NavTrayState extends State<_NavTray> {
       const PhoneMenuDivider(),
       _inset(
         PhoneMenuRow(
+          reach: _iconAt,
           gap: _gap,
           icon: HonuIcons.download,
           label: 'Downloads',
@@ -218,6 +221,7 @@ class _NavTrayState extends State<_NavTray> {
       ),
       _inset(
         PhoneMenuRow(
+          reach: _iconAt,
           gap: _gap,
           icon: HonuIcons.settings,
           label: 'Settings',
@@ -229,6 +233,7 @@ class _NavTrayState extends State<_NavTray> {
       if (Social.current?.available ?? false)
         _inset(
           PhoneMenuRow(
+            reach: _iconAt,
             gap: _gap,
             icon: HonuIcons.user,
             label: 'Profile',
@@ -237,6 +242,7 @@ class _NavTrayState extends State<_NavTray> {
         ),
       _inset(
         PhoneMenuRow(
+          reach: _iconAt,
           gap: _gap,
           icon: HonuIcons.users,
           label: 'Switch profile',

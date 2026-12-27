@@ -415,7 +415,7 @@ extension JellyfinPlayback on Jellyfin {
   /// so a broken download never leaves half a book behind.
   Future<File> downloadTo(String itemId, File to) async {
     final part = File('${to.path}.part');
-    if (_unsure) await _makeSure();
+    if (_unsure) await findServer();
     try {
       final req = await _http.getUrl(
         Uri.parse('$baseUrl/Items/$itemId/Download'),
@@ -455,7 +455,7 @@ extension JellyfinPlayback on Jellyfin {
     int to,
   ) async {
     const wait = Duration(seconds: 20);
-    if (_unsure) await _makeSure();
+    if (_unsure) await findServer();
     final req = await _http.getUrl(
       Uri.parse('$baseUrl/Items/$itemId/Download'),
     );

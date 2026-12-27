@@ -228,7 +228,11 @@ class PhoneMenuRow extends StatefulWidget {
     this.gap = 14,
     this.chosen,
     this.on,
+    this.reach = 12,
   });
+
+  /// How far its cream face goes past it on each side.
+  final double reach;
   final String label;
 
   /// Out loud: the one chosen of several; a switch, on or off (its
@@ -264,11 +268,6 @@ class _PhoneMenuRowState extends State<PhoneMenuRow> {
     final c = context.colors;
     // Large text needs the room to finish.
     final lines = MediaQuery.textScalerOf(context).scale(10) > 14 ? 2 : 1;
-    final ink = _down
-        ? c.focusOn
-        : widget.danger
-        ? c.error
-        : c.textPrimary;
     return Semantics(
       container: true,
       button: widget.onTap != null,
@@ -282,61 +281,56 @@ class _PhoneMenuRowState extends State<PhoneMenuRow> {
       onTap: widget.onTap,
       child: PhoneKeys(
         onTap: widget.onTap,
+        look: PhoneLook.face,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown: widget.onTap == null ? null : (_) => _press(true),
           onTapUp: (_) => _press(false),
           onTapCancel: () => _press(false),
           onTap: widget.onTap,
-          child: SizedBox(
-            height: math.max(52, textRoom(context, 30.0 * lines)),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                if (_down)
-                  const Positioned(
-                    left: -12,
-                    right: -12,
-                    top: 4,
-                    bottom: 4,
-                    child: PhoneFace(lit: true, child: SizedBox.expand()),
-                  ),
-                Positioned.fill(
-                  child: Row(
-                    spacing: widget.gap,
-                    children: [
-                      if (widget.leading case final leading?)
-                        leading
-                      else if (widget.icon case final icon?)
-                        HonuIcon(icon, size: 20, color: ink),
-                      Expanded(
-                        child: Text(
-                          widget.label,
-                          maxLines: lines,
-                          overflow: TextOverflow.ellipsis,
-                          style: HonuPhoneText.body.copyWith(color: ink),
-                        ),
+          child: PhoneRowFace(
+            reach: widget.reach,
+            pressed: _down,
+            builder: (context, lit) {
+              final ink = lit
+                  ? c.focusOn
+                  : widget.danger
+                  ? c.error
+                  : c.textPrimary;
+              return SizedBox(
+                height: math.max(52, textRoom(context, 30.0 * lines)),
+                child: Row(
+                  spacing: widget.gap,
+                  children: [
+                    if (widget.leading case final leading?)
+                      leading
+                    else if (widget.icon case final icon?)
+                      HonuIcon(icon, size: 20, color: ink),
+                    Expanded(
+                      child: Text(
+                        widget.label,
+                        maxLines: lines,
+                        overflow: TextOverflow.ellipsis,
+                        style: HonuPhoneText.body.copyWith(color: ink),
                       ),
-                      if (widget.value case final value?)
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 140),
-                          child: Text(
-                            HonuText.label(value),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: HonuPhoneText.label.copyWith(
-                              color: _down || widget.danger
-                                  ? ink
-                                  : c.textOnPlastic,
-                            ),
+                    ),
+                    if (widget.value case final value?)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 140),
+                        child: Text(
+                          HonuText.label(value),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: HonuPhoneText.label.copyWith(
+                            color: lit || widget.danger ? ink : c.textOnPlastic,
                           ),
                         ),
-                      ?widget.trailing,
-                    ],
-                  ),
+                      ),
+                    ?widget.trailing,
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
         ),
       ),

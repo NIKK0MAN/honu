@@ -346,6 +346,7 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
                       jellyfin: _jf,
                       item: row.items[i],
                       child: PhoneTap(
+                        look: PhoneLook.art,
                         label: spokenItem(row.items[i]),
                         onTap: () => row.items[i].isAlbum
                             ? openPhoneAlbum(context, _jf, row.items[i])

@@ -207,6 +207,8 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
   /// As the library grid's: poster, title, year.
   Widget _tile(MediaItem item, double w) {
     return PhoneTap(
+      look: PhoneLook.art,
+
       label: spokenItem(item, item.years),
       onTap: () => openPhoneItem(context, _jf, item),
       onHold: () => showPhoneHoldMenu(context, _jf, item),

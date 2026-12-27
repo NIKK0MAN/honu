@@ -374,6 +374,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> with ReloadOnSave {
     VoidCallback? onTap,
   }) {
     return PhoneTap(
+      look: PhoneLook.art,
       label: spokenItem(item, sub),
       onTap: onTap ?? () => openPhoneItem(context, _jf, item),
       onHold: () => showPhoneHoldMenu(

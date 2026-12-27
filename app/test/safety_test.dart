@@ -132,7 +132,7 @@ void main() {
     await jf.me();
     await jf.me();
     expect(mine.asked.where(_hasKey), hasLength(2));
-    expect(mine.asked, hasLength(4)); // moving, making sure, then the two
+    expect(mine.asked, hasLength(3)); // moving, then the two
   });
 
   test('jams heard on the Wi-Fi: only real ids, and only a few', () async {

@@ -143,17 +143,23 @@ class _PhoneTabBarState extends State<PhoneTabBar> {
                       ? 1
                       : (1 - small * 2).clamp(0.0, 1.0),
                   child: PhoneTap(
+                    look: PhoneLook.face,
                     label: tab,
                     selected: i == widget.chosen,
                     onTap: folded ? null : () => widget.onChoose(i),
                     child: SizedBox(
                       width: 64,
                       height: h,
-                      child: Center(
-                        child: HonuIcon(
+                      child: PhoneTabFace(
+                        size: Size(faceW, faceH),
+                        builder: (over) => HonuIcon(
                           widget.icons[i],
                           size: 22,
-                          color: i == lit ? c.textPrimary : c.textOnPlastic,
+                          color: over
+                              ? c.focusOn
+                              : i == lit
+                              ? c.textPrimary
+                              : c.textOnPlastic,
                           filled: i == lit,
                         ),
                       ),

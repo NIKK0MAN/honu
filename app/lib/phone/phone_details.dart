@@ -684,6 +684,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
                                 separatorBuilder: (_, _) =>
                                     const SizedBox(width: 12),
                                 itemBuilder: (_, i) => PhoneTap(
+                                  look: PhoneLook.art,
                                   label: [
                                     cast[i].name,
                                     ?cast[i].role,
@@ -716,6 +717,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
                                 itemBuilder: (_, i) {
                                   final s = _similar[i];
                                   return PhoneTap(
+                                    look: PhoneLook.art,
                                     label: spokenItem(s, s.years),
                                     onTap: () => openPhoneItem(context, _jf, s),
                                     onHold: () =>
@@ -918,6 +920,7 @@ class _EpisodeRow extends StatelessWidget {
     final c = context.colors;
     final progress = episode.progress;
     return PhoneTap(
+      look: PhoneLook.art,
       label: spokenTile(
         'Episode ${episode.indexNumber ?? 'unknown'}, ${episode.name}',
         subtitle: [
@@ -1035,18 +1038,20 @@ class PhoneCastTile extends StatelessWidget {
         children: [
           SizedBox.square(
             dimension: phoneTile(context, 110),
-            child: person.imageTag == null
-                ? ColoredBox(color: c.surfaceGlass)
-                : HonuImage(
-                    url: jellyfin.personImageUrl(
-                      person.id,
-                      person.imageTag!,
-                      maxWidth: 450,
+            child: PhoneArtRim(
+              child: person.imageTag == null
+                  ? ColoredBox(color: c.surfaceGlass)
+                  : HonuImage(
+                      url: jellyfin.personImageUrl(
+                        person.id,
+                        person.imageTag!,
+                        maxWidth: 450,
+                      ),
+                      headers: jellyfin.headers,
+                      width: 450,
+                      alignment: const Alignment(0, -0.6),
                     ),
-                    headers: jellyfin.headers,
-                    width: 450,
-                    alignment: const Alignment(0, -0.6),
-                  ),
+            ),
           ),
           const SizedBox(height: 8),
           Text(

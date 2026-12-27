@@ -38,7 +38,6 @@ import '../../ui/logo.dart';
 import '../../ui/media.dart';
 import '../../ui/motion.dart';
 import '../../ui/nav.dart';
-import '../../ui/plastic.dart';
 import '../../ui/pod.dart';
 import '../../ui/pod_lane.dart';
 import '../../ui/reload_on_save.dart' show userDataChanged;
@@ -344,7 +343,21 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// On its way ("Try again" pressed, or the countdown's end).
+  bool _trying = false;
+
   Future<void> _load() async {
+    if (_trying) return;
+    _retry?.cancel();
+    setState(() => _trying = true);
+    try {
+      await _loadPage();
+    } finally {
+      if (mounted) setState(() => _trying = false);
+    }
+  }
+
+  Future<void> _loadPage() async {
     // What's seen first (the hero, Continue watching, Next up) shows as
     // soon as it's here, so the first row takes focus at once; Recently
     // added follows as it comes.
@@ -381,7 +394,6 @@ class _HomePageState extends State<HomePage> {
       _loadFriendsWatching();
       // The server answers: downloads cut off carry on.
       if (canDownload) downloads.resume(_jf);
-      _retry?.cancel();
     } on JellyfinException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -462,7 +474,9 @@ class _HomePageState extends State<HomePage> {
         ],
         footnote: offline
             ? Text(
-                HonuText.label('Trying again in $_retryIn'),
+                HonuText.label(
+                  _trying ? 'Trying now' : 'Trying again in $_retryIn',
+                ),
                 style: HonuText.labelStyle.copyWith(color: c.textTertiary),
               )
             : null,
@@ -970,7 +984,7 @@ class _HomePageState extends State<HomePage> {
                           tabNodes: _tabNodes,
                           onSearch: () => _selectTab(_searchTab),
                           extra: canDownload
-                              ? _DownloadsButton(
+                              ? _DownloadsTab(
                                   jellyfin: _jf,
                                   node: _downloadsNode,
                                 )
@@ -1045,9 +1059,10 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-/// The nav's way to Downloads: the ring of what's on its way, else the mark.
-class _DownloadsButton extends StatelessWidget {
-  const _DownloadsButton({required this.jellyfin, required this.node});
+/// The nav's way to Downloads, once something's saved here: a tab like the
+/// others, with the ring of what's on its way before the word.
+class _DownloadsTab extends StatelessWidget {
+  const _DownloadsTab({required this.jellyfin, required this.node});
   final Jellyfin jellyfin;
   final FocusNode node;
 
@@ -1058,34 +1073,23 @@ class _DownloadsButton extends StatelessWidget {
       final all = downloads.all;
       if (all.isEmpty) return const SizedBox.shrink();
       final coming = all.where((d) => !d.done).toList();
-      return HonuFocusable(
-        focusNode: node,
+      return HonuNavTab(
+        label: 'Downloads',
         semanticLabel: coming.isEmpty
-            ? 'Downloads'
+            ? null
             : 'Downloads, ${coming.length} on the way',
+        node: node,
         onSelect: () => openDownloads(context, jellyfin),
-        builder: (context, focused) {
-          final c = context.colors;
-          final ink = focused ? c.focusOn : c.textOnPlastic;
-          final icon = SizedBox.square(
-            dimension: 56,
-            child: Center(
-              child: coming.isEmpty
-                  ? HonuIcon(HonuIcons.download, size: 22, color: ink)
-                  : SizedBox.square(
-                      dimension: 28,
-                      child: DownloadMark(
-                        progress: coming
-                            .map((d) => d.progress ?? 0)
-                            .reduce(math.max),
-                        color: ink,
-                        arrow: true,
-                      ),
-                    ),
-            ),
-          );
-          return focused ? PlasticFace(focused: true, child: icon) : icon;
-        },
+        mark: coming.isEmpty
+            ? null
+            : (ink) => SizedBox.square(
+                dimension: 22,
+                child: DownloadMark(
+                  progress: coming.map((d) => d.progress ?? 0).reduce(math.max),
+                  color: ink,
+                  arrow: true,
+                ),
+              ),
       );
     },
   );

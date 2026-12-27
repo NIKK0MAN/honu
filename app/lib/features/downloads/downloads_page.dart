@@ -42,7 +42,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   /// Asks the server for a sign of life: `reachable` follows, and what didn't
   /// finish carries on.
-  void _check() => _jf.publicInfo().then(
+  void _check() => _jf.findServer().then(
     (_) => downloads.resume(_jf),
     onError: (Object _) {},
   );

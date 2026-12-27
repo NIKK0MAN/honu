@@ -227,9 +227,9 @@ class PresenceState extends State<Presence> {
   int get _max {
     if (phoneLayout) return 3;
     if (!narrowDesktop(context)) return 5;
-    // What's left right of the nav, open to type in and with Downloads (866
+    // What's left right of the nav, open to type in and with Downloads (912
     // in all), but for your bead and the "+N".
-    final room = MediaQuery.sizeOf(context).width - 96 - _meBead - 866;
+    final room = MediaQuery.sizeOf(context).width - 96 - _meBead - 912;
     return (room ~/ _beadStep - 1).clamp(1, 5);
   }
 
