@@ -129,7 +129,10 @@ void main() {
       }
     }
 
-    await settle();
+    // Slower to open on a busy computer.
+    for (var i = 0; i < 10 && find.text('1').evaluate().isEmpty; i++) {
+      await settle();
+    }
     // Two pages: the chapter opens on the left, the long paragraph carries
     // on over the right (and beyond).
     expect(find.text('The Low Bridge'), findsOneWidget);

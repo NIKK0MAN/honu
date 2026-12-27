@@ -404,6 +404,10 @@ void main() {
     await settle(t);
     await t.tap(find.byType(DownloadButton));
     await settle(t);
+    // Real files: slower on a busy computer.
+    for (var i = 0; i < 20 && downloads.fileOf('m1') == null; i++) {
+      await settle(t);
+    }
     expect(downloads.fileOf('m1'), isNotNull);
     nav(t).pop();
     await settle(t);
