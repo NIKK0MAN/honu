@@ -584,4 +584,30 @@ void main() {
     await t.runAsync(music.stop);
     await close(t);
   });
+
+  testWidgets('a typed server and username stay as the window changes', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = narrow;
+    addTearDown(t.view.reset);
+    addTearDown(() => signInTyped = (server: '', user: ''));
+    await t.pumpWidget(
+      HonuApp(
+        store: ProfileStore(dir, SecureTokenVault(dir)),
+        settings: HonuSettings(dir),
+        homeBuilder: (_) => const SizedBox(),
+      ),
+    );
+    await settle(t);
+    await t.enterText(find.byType(TextField).at(0), 'media.example:8096');
+    await t.enterText(find.byType(TextField).at(1), 'ada');
+    await resize(t, wide);
+    expect(find.text('Pick a server'), findsOneWidget);
+    await resize(t, narrow);
+    expect(find.text('media.example:8096'), findsOneWidget);
+    expect(find.text('ada'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 1));
+  });
 }

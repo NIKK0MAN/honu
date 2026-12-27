@@ -149,9 +149,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     final target = mode == LaneMode.nested ? _nestedNow : _full;
     if (mode == LaneMode.hidden) {
       _pill = false; // the disc fades where it is
-    } else if (was == LaneMode.hidden ||
-        _spot == target ||
-        layoutJustChanged) {
+    } else if (was == LaneMode.hidden || _spot == target || layoutJustChanged) {
       // Appearing (or already in place): no journey, show it as it is.
       _spot = target;
       _pill = mode == LaneMode.full;

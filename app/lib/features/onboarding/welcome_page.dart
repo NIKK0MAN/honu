@@ -5,7 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../phone/phone_sign_in.dart';
-import '../../ui/layout.dart' show phoneLayout;
+import '../../ui/layout.dart' show layoutFollowsWindow, phoneLayout;
 import '../../core/jellyfin/discovery.dart';
 import '../../core/jellyfin/find_server.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -100,7 +100,12 @@ class _WelcomePageState extends State<WelcomePage> {
                 title: 'Add a server',
                 label: 'Address',
                 action: 'Connect',
-                initial: initial,
+                initial: initial.isEmpty ? signInTyped.server : initial,
+                onTyped: (v) {
+                  if (layoutFollowsWindow) {
+                    signInTyped = (server: v, user: signInTyped.user);
+                  }
+                },
                 symbols: true,
               ),
       ),

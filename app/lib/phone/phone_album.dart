@@ -733,6 +733,8 @@ class PhoneCoverHead extends StatelessWidget {
       : phoneWide(context)
       // A cover shows whole: its lettering often runs to its edges.
       ? PhoneArtPage.topArt(context, under: 320)
+      : phoneWindow // no camera to keep clear of: to the window's edges
+      ? MediaQuery.sizeOf(context).width
       : _above(context) + MediaQuery.sizeOf(context).width - 2 * phoneArtSide;
 
   @override
@@ -744,7 +746,7 @@ class PhoneCoverHead extends StatelessWidget {
       children: [
         if (beside)
           SizedBox(height: bottom(context))
-        else if (wide)
+        else if (wide || phoneWindow)
           SizedBox(height: bottom(context), child: cover)
         else ...[
           SizedBox(height: _above(context)),

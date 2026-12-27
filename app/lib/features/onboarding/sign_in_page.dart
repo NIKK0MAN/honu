@@ -35,7 +35,9 @@ class SignInPage extends StatefulWidget {
 }
 
 class _SignInPageState extends State<SignInPage> {
-  late String _username = widget.username;
+  late String _username = signInTyped.user.isEmpty
+      ? widget.username
+      : signInTyped.user;
   // A remembered username goes straight to the password.
   late bool _onPassword = widget.username.isNotEmpty;
   bool _reveal = false;
@@ -90,7 +92,7 @@ class _SignInPageState extends State<SignInPage> {
   }
 
   // Desktop: real text fields instead of the on-screen keyboard.
-  late final _user = TextEditingController(text: widget.username);
+  late final _user = TextEditingController(text: _username);
   final _pass = TextEditingController();
   final _passNode = FocusNode();
 
@@ -301,6 +303,9 @@ class _SignInPageState extends State<SignInPage> {
       onChanged: (v) => setState(() {
         _username = v;
         _wrongPassword = false;
+        if (layoutFollowsWindow) {
+          signInTyped = (server: signInTyped.server, user: v);
+        }
       }),
       onSubmitted: (_) => _passNode.requestFocus(),
     ),

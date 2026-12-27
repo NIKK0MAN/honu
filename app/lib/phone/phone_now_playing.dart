@@ -27,7 +27,7 @@ import '../core/playback/remote_film.dart';
 import '../ui/baked_paint.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
-import '../ui/layout.dart' show closeOwnPage, podScale;
+import '../ui/layout.dart' show closeOwnPage, phoneWindow, podScale;
 import '../ui/paced_ticker.dart';
 import '../ui/plastic.dart';
 import '../ui/pod.dart';
@@ -479,7 +479,8 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                         final art = beside
                             ? 0.0
                             : math.min(
-                                w - 2 * phoneArtSide,
+                                // Beside a window's Back button, not under it.
+                                w - 2 * (phoneWindow ? 76 : phoneArtSide),
                                 // (Never less than nothing, sideways for a moment.)
                                 math.max(
                                   120.0,

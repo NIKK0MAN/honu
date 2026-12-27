@@ -579,10 +579,14 @@ class BesideArt extends InheritedWidget {
   bool updateShouldNotify(BesideArt old) => left != old.left;
 }
 
-/// Home's hero, under the clock.
+/// Home's hero and a film's art, under the clock: less on a short screen (an
+/// SE, a low window), so the title and story under it clear the pod.
 double phoneArtHeight(BuildContext context) {
-  if (!phoneWide(context)) return 420;
   final size = MediaQuery.sizeOf(context);
+  if (!phoneWide(context)) {
+    final room = size.height - MediaQuery.paddingOf(context).vertical - 320;
+    return room.clamp(240, 420);
+  }
   return math.min(size.width * 0.75, size.height * 0.52);
 }
 

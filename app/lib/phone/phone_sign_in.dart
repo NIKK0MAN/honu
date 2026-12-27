@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/find_server.dart';
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/layout_mode.dart' show layoutFollowsWindow;
 import '../core/log.dart';
 import '../features/onboarding/services.dart';
 import '../ui/icons.dart';
@@ -31,7 +32,8 @@ class PhoneSignInPage extends StatefulWidget {
 class _PhoneSignInPageState extends State<PhoneSignInPage> {
   late final _server = TextEditingController(
     text: _shortAddress(
-      widget.address ??
+      (signInTyped.server.isEmpty ? null : signInTyped.server) ??
+          widget.address ??
           HonuServices.of(context)
               .store
               .servers
@@ -41,7 +43,9 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
           '',
     ),
   );
-  late final _user = TextEditingController(text: widget.username);
+  late final _user = TextEditingController(
+    text: signInTyped.user.isEmpty ? widget.username : signInTyped.user,
+  );
   final _pass = TextEditingController();
   final _userNode = FocusNode();
   final _passNode = FocusNode();
@@ -107,6 +111,13 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       );
       return null;
     }
+  }
+
+  void _typed() {
+    if (layoutFollowsWindow) {
+      signInTyped = (server: _server.text, user: _user.text);
+    }
+    setState(() => _problem = null);
   }
 
   void _say(String problem) {
@@ -270,7 +281,7 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       keyboardType: TextInputType.url,
       textInputAction: TextInputAction.next,
       autofillHints: const [AutofillHints.url],
-      onChanged: (_) => setState(() => _problem = null),
+      onChanged: (_) => _typed(),
       onSubmitted: (_) => _userNode.requestFocus(),
     ),
     const SizedBox(height: 16),
@@ -281,7 +292,7 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       semanticLabel: 'Username',
       textInputAction: TextInputAction.next,
       autofillHints: const [AutofillHints.username],
-      onChanged: (_) => setState(() => _problem = null),
+      onChanged: (_) => _typed(),
       onSubmitted: (_) => _passNode.requestFocus(),
     ),
     const SizedBox(height: 16),
