@@ -31,6 +31,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
+- Mac: many films, 1080p ones included, had a thin streaky strip along the bottom and thin black bars at the sides.
 - A pod no longer keeps a stale picture of itself after the window grows.
 - Mac: resizing the window keeps the episodes, audio and subtitles you chose, a review you're writing, and your exact place in a book. It waits while you're signing in.
 - The heart in an album's menu showed the old state the second time it was opened.

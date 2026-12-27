@@ -26,7 +26,9 @@ void setUpPlayer({bool hardwareDecoding = true}) {
       // VAAPI is Linux's: asked for on Windows it crashed the first frame.
       'video.decoders': [
         if (hardwareDecoding && Platform.isLinux) 'VAAPI',
-        if (hardwareDecoding && Platform.isMacOS) 'VT',
+        // Not 'VT', libmdk's own: it shows the filler lines H.264 pads films
+        // with (8 under every 1080p one).
+        if (hardwareDecoding && Platform.isMacOS) 'VideoToolbox',
         if (Platform.isAndroid) 'AMediaCodec',
         'FFmpeg',
       ],
