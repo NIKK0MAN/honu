@@ -10,6 +10,8 @@ Anyone can report a review or a person in Honu. You'll find reports in Jellyfin'
 
 People can block each other. Neither then sees the other's status, reviews or invites. An administrator still sees the reviews of someone who blocked them, to be able to delete them.
 
+Watch parties run on Jellyfin's own SyncPlay. Honu's invites and blocks don't cover it: someone using another Jellyfin app can see and join a group there, if the server lets them use SyncPlay.
+
 ## Install
 
 You need Jellyfin 12.4 or newer.

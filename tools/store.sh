@@ -16,6 +16,8 @@ rsync -a --delete --exclude .git --exclude /app/build --exclude .dart_tool \
 cd "$copy/app"
 set -- "$1" --release --build-name="$2" --build-number="$3" \
   --dart-define=HONU_VERSION="$2" --dart-define=HONU_STORE=true
+# Debug notes hold the path of Xcode's own folder, in your home too.
+export FLUTTER_XCODE_DEPLOYMENT_POSTPROCESSING=YES FLUTTER_XCODE_STRIP_STYLE=debugging
 case $1 in
   mac)
     shift
@@ -32,6 +34,8 @@ case $1 in
     ;;
   *) echo "mac or iphone?"; exit 1 ;;
 esac
-find "$app" -type f -exec strings -a {} + | grep -qF "$HOME" &&
-  { echo "Your folder's name is in the app: don't upload this"; exit 1; }
+if LC_ALL=C grep -rqF "$HOME" "$app"; then
+  echo "Your folder's name is in the app: don't upload this"
+  exit 1
+fi
 echo "$app"
