@@ -963,12 +963,13 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   }
 
   /// A tap on the picture. A phone: the controls go, or come back; not
-  /// when it closed a menu (that tap's job), nor over Up next.
+  /// when it closed a menu (that tap's job), nor over Up next. With a
+  /// pointer they only come: moving it has just shown them.
   void _tapped() {
     final closedMenu =
         DateTime.now().difference(_menuDismissed) <
         const Duration(milliseconds: 500);
-    phoneLayout && _controls && _countdown == null && !closedMenu
+    onPhone && _controls && _countdown == null && !closedMenu
         ? _hideControls()
         : _showControls();
   }
@@ -1680,6 +1681,11 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                                                   // and focus each time.
                                                   key: ValueKey(_menu),
                                                   title: _menuTitle,
+                                                  onBack: _menu == _Menu.root
+                                                      ? null
+                                                      : () => _openMenu(
+                                                          _Menu.root,
+                                                        ),
                                                   rows: _menuRows(),
                                                   fit: _fit(context),
                                                   onDownFromLast:

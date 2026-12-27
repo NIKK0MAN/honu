@@ -26,6 +26,7 @@ import 'package:honu/features/open_page.dart';
 import 'package:honu/features/settings/settings_page.dart';
 import 'package:honu/features/playback/open_item.dart';
 import 'package:honu/features/player/player_page.dart';
+import 'package:honu/features/player/video_parts.dart';
 import 'package:honu/features/search/search_view.dart';
 import 'package:honu/features/social/social.dart';
 import 'package:honu/phone/phone_details.dart';
@@ -360,6 +361,13 @@ void main() {
     await settle(t);
     expect(video.opened, 1);
     await resize(t, narrow);
+    // A click on the picture leaves the controls up, as it does when wide.
+    await t.tapAt(t.getCenter(find.byType(PlayerPage)));
+    await settle(t);
+    bool hidden() => t
+        .widget<ShowControls>(find.byType(ShowControls, skipOffstage: false))
+        .hidden;
+    expect(hidden(), isFalse);
     await resize(t, wide);
     expect(find.byType(PlayerPage), findsOneWidget);
     expect(video.opened, 1, reason: 'not opened again');

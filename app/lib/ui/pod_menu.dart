@@ -32,7 +32,7 @@ class PodMenuPanel extends StatefulWidget {
   /// On a side panel: the small line above [title] (the item's name).
   final String? eyebrow;
 
-  /// On a side panel: the heading goes back a level (or closes the menu).
+  /// The heading goes back a level (on a side panel it may close the menu).
   final VoidCallback? onBack;
 
   final String title;
@@ -116,17 +116,30 @@ class PodMenuPanelState extends State<PodMenuPanel> {
   }
 
   Widget _pod(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(22, 38, 22, 0),
+    padding: const EdgeInsets.fromLTRB(22, 10, 22, 0),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 22, bottom: 8),
-          child: Text(
-            HonuText.label(widget.title),
-            style: HonuText.labelStyle.copyWith(
-              color: context.colors.textOnPlastic,
+        // Clicks and taps only: keys and the controller have Back.
+        MouseRegion(
+          cursor: widget.onBack == null
+              ? MouseCursor.defer
+              : SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onBack,
+            child: Semantics(
+              button: widget.onBack != null,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 28, 0, 8),
+                child: Text(
+                  HonuText.label(widget.title),
+                  style: HonuText.labelStyle.copyWith(
+                    color: context.colors.textOnPlastic,
+                  ),
+                ),
+              ),
             ),
           ),
         ),

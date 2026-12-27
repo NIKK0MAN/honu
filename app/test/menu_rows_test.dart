@@ -35,12 +35,14 @@ void main() {
 
   for (final surface in [SheetSurface.panel, SheetSurface.glass]) {
     testWidgets('menu names line up on ${surface.name}', (t) async {
+      var back = 0;
       await show(
         t,
         surface,
         PodMenuPanel(
           eyebrow: 'Low Tide',
           title: 'Quality',
+          onBack: () => back++,
           onDownFromLast: () {},
           rows: [row('Low', checked: false), row('High', checked: true)],
         ),
@@ -49,6 +51,8 @@ void main() {
       expect(left(t, 'High'), left(t, 'Low'));
       expect(left(t, 'High'), left(t, heading));
       expect(find.byType(SheetRadio), findsNWidgets(2));
+      await t.tap(find.text(heading));
+      expect(back, 1, reason: 'the heading goes back a level');
     });
   }
 
