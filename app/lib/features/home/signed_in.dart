@@ -3,6 +3,7 @@
 // computer's window getting narrow or wide swaps the home, not these.
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/jellyfin/live.dart';
 import '../../core/playback/devices.dart';
@@ -12,7 +13,7 @@ import '../../core/playback/remote.dart';
 import '../../core/playback/remote_film.dart';
 import '../../core/playback/remote_music.dart';
 import '../../phone/phone_shell.dart';
-import '../../ui/layout.dart' show phoneLayout;
+import '../../ui/layout.dart' show canDownload, onPhone, phoneLayout;
 import '../onboarding/services.dart';
 import '../player/player_page.dart';
 import '../social/social.dart';
@@ -67,6 +68,7 @@ class _SignedInState extends State<SignedIn> {
     _social.start();
     _live.start();
     devices.attach(jf);
+    jf.reachable.addListener(_carryOn);
     final music = HonuServices.of(context).music;
     if (music == null) return;
     // Songs started here go to the device with the music, if another.
@@ -85,8 +87,17 @@ class _SignedInState extends State<SignedIn> {
       );
   }
 
+  /// The server's back: a computer's downloads cut off carry on (a phone's
+  /// page does it, once it's sure).
+  void _carryOn() {
+    if (!onPhone && canDownload && widget.jellyfin.reachable.value) {
+      downloads.resume(widget.jellyfin);
+    }
+  }
+
   @override
   void dispose() {
+    widget.jellyfin.reachable.removeListener(_carryOn);
     _social.dispose();
     _live.close();
     devices.detach();

@@ -45,6 +45,9 @@ void main() {
     expect(again.all, isEmpty);
     expect(File('${dir.path}/film1').existsSync(), isFalse);
   });
+  test('a computer\'s own Downloads folder is left alone', () {
+    expect(Downloads().dir.path, endsWith('.local/share/honu/downloads'));
+  });
   test('a server error is never saved as the film', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     var asked = false;
@@ -75,6 +78,7 @@ void main() {
     ]);
     await settled.future.timeout(const Duration(seconds: 5));
     expect(store.fileOf('film1'), isNull);
+    expect(store.all.single.failed, isTrue);
     expect(File('${dir.path}/film1').existsSync(), isFalse);
   });
   test('a download cut off leaves nothing on the disk', () async {

@@ -8,6 +8,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/downloads/download_parts.dart';
+
 import '../app.dart' show startPage;
 import '../core/desktop_bridge.dart' show setSettingsMenu;
 import '../core/downloads.dart';
@@ -349,7 +351,7 @@ class _PhoneShellState extends State<PhoneShell>
             musicMode: _musicMode,
             onMusicMode: () => _setMusicMode(!_musicMode),
             onSearch: () => openPhoneSearch(context, jf, place: _place),
-            onDownloads: () => openPhoneDownloads(context, jf),
+            onDownloads: () => openDownloads(context, jf),
             onSettings: () => push(SettingsPage(jellyfin: jf)),
             onProfile: () => openPhoneProfile(context, jf, jf.userId!),
             onSwitch: () {

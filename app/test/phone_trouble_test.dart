@@ -10,7 +10,7 @@ import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/playback/music.dart';
 import 'package:honu/core/playback/native_song.dart';
 import 'package:honu/phone/phone_details.dart';
-import 'package:honu/phone/phone_downloads.dart';
+import 'package:honu/features/downloads/download_parts.dart';
 import 'package:honu/phone/phone_menu.dart';
 import 'package:honu/phone/phone_search.dart';
 import 'package:honu/ui/layout.dart';

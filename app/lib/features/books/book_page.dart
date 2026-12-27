@@ -5,6 +5,7 @@
 // Read opens EPUBs and PDFs in the skim reader.
 import 'package:material_ui/material_ui.dart';
 
+import '../downloads/download_parts.dart';
 import '../open_page.dart';
 import '../playback/play.dart';
 
@@ -91,6 +92,37 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
     await Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => readerPage(_jf, _book)));
     if (mounted) setState(() {}); // your new place, in the pod
+  }
+
+  /// The desktop: kept in Honu to read offline, or a file of your own.
+  void _pickDownload() {
+    final keep = downloadChoice(_jf, [_book]);
+    showHonuSheet<void>(
+      context,
+      Builder(
+        builder: (sheet) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            HonuSheetHeader(eyebrow: _book.name, title: 'Download'),
+            const SizedBox(height: 16),
+            for (final (icon, label, act) in [
+              (keep.icon, keep.label, keep.act),
+              (HonuIcons.book, 'Save a copy as a file', _download),
+            ])
+              HonuSheetRow(
+                label: label,
+                icon: icon,
+                autofocus: icon == keep.icon,
+                onSelect: () {
+                  Navigator.of(sheet).pop();
+                  act();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Download: a copy to keep.
@@ -268,11 +300,18 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
                     content: Row(
                       spacing: 8,
                       children: [
-                        PodButton(
-                          icon: HonuIcons.download,
-                          semanticLabel: 'Download',
-                          onPressed: _download,
-                        ),
+                        if (canDownload)
+                          DownloadButton(
+                            jellyfin: _jf,
+                            items: [_book],
+                            onPressed: _pickDownload,
+                          )
+                        else
+                          PodButton(
+                            icon: HonuIcons.download,
+                            semanticLabel: 'Download',
+                            onPressed: _download,
+                          ),
                         PodButton(
                           icon: HonuIcons.heart,
                           semanticLabel: book.isFavorite

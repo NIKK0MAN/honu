@@ -24,7 +24,7 @@ Set your status to **Invisible** to hide all of it, except ratings and reviews o
 
 ## On your device
 
-Honu keeps your settings, pictures it has already loaded, and anything you download. [SECURITY.md](../SECURITY.md) explains where it keeps your sign-in. Removing a profile signs it out. On a phone, deleting the app deletes the rest; sign out first, to end the sign-in too.
+Honu keeps your settings, pictures it has already loaded, and anything you download. [SECURITY.md](../SECURITY.md) explains where it keeps your sign-in. Removing a profile signs it out. What you download stays until you delete it in Downloads, and every profile on the device sees it. On a phone, deleting the app deletes the rest; sign out first, to end the sign-in too.
 
 If you pick a photo for your profile or a playlist, Honu sends that one to your server and nowhere else. It doesn't use the camera, the microphone or your location.
 

@@ -28,9 +28,13 @@ class HonuNavBar extends StatelessWidget {
     required this.onSearch,
     this.tabNodes,
     this.searchField,
+    this.extra,
   });
 
   final List<String> tabs;
+
+  /// Between the tabs and search (the desktop's Downloads).
+  final Widget? extra;
 
   /// Desktop: a typed search field in place of the search button.
   final Widget? searchField;
@@ -90,6 +94,7 @@ class HonuNavBar extends StatelessWidget {
                       : tab;
                 },
               ),
+            ?extra,
             if (searchField case final field?)
               field
             else

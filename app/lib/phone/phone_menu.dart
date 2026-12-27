@@ -16,8 +16,9 @@ import '../ui/reload_on_save.dart' show userDataChanged;
 import '../features/playback/play.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
-import '../ui/layout.dart' show deviceWord, phoneWindow, refreshPages;
+import '../ui/layout.dart' show deviceWord, refreshPages;
 import '../ui/pod.dart' show formatTime;
+import '../features/downloads/download_parts.dart' show downloadChoice;
 import 'phone_artist.dart';
 import 'phone_details.dart';
 import 'phone_sort_sheet.dart';
@@ -91,32 +92,10 @@ Future<void> showPhoneMenu(
   );
 }
 
-/// This phone's copy of [items]: save them, or (saved or on their way)
-/// delete them again.
+/// [downloadChoice], as a row.
 PhoneMenuItem phoneDownloadRow(Jellyfin jf, List<MediaItem> items) {
-  final saved = [for (final i in items) downloads.of(i.id)];
-  final here = items.isNotEmpty && saved.every((d) => d?.done == true);
-  final coming = saved.any((d) => d != null && !d.done);
-  void remove() {
-    for (final i in items) {
-      downloads.remove(i.id);
-    }
-  }
-
-  return here
-      ? PhoneMenuItem(
-          HonuIcons.del,
-          'Delete from this $deviceWord',
-          remove,
-          danger: true,
-        )
-      : coming
-      ? PhoneMenuItem(HonuIcons.del, 'Stop downloading', remove)
-      : PhoneMenuItem(
-          HonuIcons.download,
-          'Download to this $deviceWord',
-          () => downloads.add(jf, items),
-        );
+  final c = downloadChoice(jf, items);
+  return PhoneMenuItem(c.icon, c.label, c.act, danger: c.danger);
 }
 
 /// An album's or playlist's menu, as the desktop's: edit it (a playlist you
@@ -141,13 +120,7 @@ Future<void> showPhoneAlbumMenu(
 
   final count = album.childCount;
   // Its songs saved here, or on their way.
-  final kept = [
-    for (final d in downloads.all)
-      if (album.isPlaylist
-          ? Downloads.playlistsOf(d.item).any((p) => p['Id'] == album.id)
-          : d.item.albumId == album.id)
-        d,
-  ];
+  final kept = downloads.songsOf(album);
   return showPhoneMenu(
     context,
     eyebrow: [
@@ -204,17 +177,16 @@ Future<void> showPhoneAlbumMenu(
           album.setUserData(favorite: on);
         },
       ),
-      if (!phoneWindow)
-        if (kept.any((d) => !d.done) ||
-            (kept.isNotEmpty && kept.length >= (count ?? 1)))
-          phoneDownloadRow(jf, [for (final d in kept) d.item])
-        else
-          PhoneMenuItem(
-            HonuIcons.download,
-            'Download to this $deviceWord',
-            () async => downloads.add(jf, await songs(), from: album),
-            value: count == null ? null : '$count song${count == 1 ? '' : 's'}',
-          ),
+      if (kept.any((d) => !d.done) ||
+          (kept.isNotEmpty && kept.length >= (count ?? 1)))
+        phoneDownloadRow(jf, [for (final d in kept) d.item])
+      else
+        PhoneMenuItem(
+          HonuIcons.download,
+          'Download to this $deviceWord',
+          () async => downloads.add(jf, await songs(), from: album),
+          value: count == null ? null : '$count song${count == 1 ? '' : 's'}',
+        ),
       null,
       if (album.artistRef case final artist? when !album.isPlaylist)
         PhoneMenuItem(
@@ -326,8 +298,7 @@ Future<void> showPhoneItemMenu(
         item.isFavorite ? 'Remove from favourites' : 'Add to favourites',
         () => flip(favorite: !item.isFavorite),
       ),
-      if (!item.isSeries && !item.isCollection && !phoneWindow)
-        phoneDownloadRow(jf, [item]),
+      if (!item.isSeries && !item.isCollection) phoneDownloadRow(jf, [item]),
       null,
       PhoneMenuItem(
         HonuIcons.info,

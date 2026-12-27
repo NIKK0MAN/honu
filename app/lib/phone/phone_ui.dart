@@ -6,6 +6,9 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
+
+import '../features/downloads/download_parts.dart';
+
 import 'package:flutter/semantics.dart';
 
 import '../core/downloads.dart' show Download;
@@ -21,7 +24,6 @@ import '../ui/plastic.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
-import 'phone_downloads.dart' show DownloadMark;
 import 'phone_mini_player.dart';
 import 'phone_now_playing.dart' show openPhoneNowPlaying;
 

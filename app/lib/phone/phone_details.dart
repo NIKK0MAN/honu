@@ -7,6 +7,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/downloads/download_parts.dart';
+
 import '../core/updates.dart' show storeBuild;
 import '../features/open_page.dart';
 import '../features/details/details_settings.dart';
@@ -24,14 +26,13 @@ import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_friend.dart';
 import '../core/downloads.dart';
-import 'phone_downloads.dart';
 import 'phone_menu.dart';
 import 'phone_settings_panel.dart';
 import '../ui/sheet.dart' show PanelHost, SidePanel;
 import '../features/social/reviews.dart';
 import '../features/social/social.dart';
 import 'phone_person.dart';
-import '../core/layout_mode.dart' show isTablet, phoneWindow;
+import '../core/layout_mode.dart' show isTablet;
 import 'phone_ui.dart';
 import '../ui/media.dart';
 
@@ -476,8 +477,8 @@ class _PhoneDetailsState extends State<PhoneDetails>
                   ),
                 ),
               ),
-              if (!phoneWindow)
-                PhoneDownloadButton(
+              if (!item.isCollection)
+                DownloadButton(
                   jellyfin: _jf,
                   items: item.isSeries ? const [] : [item],
                   // A series: choose the episodes first.

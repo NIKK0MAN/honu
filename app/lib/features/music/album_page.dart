@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import '../open_page.dart';
 import '../../core/image_store.dart' show serverImage;
 import '../../core/downloads.dart';
+import '../downloads/download_parts.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
 import '../../core/playback/jams.dart';
@@ -490,8 +491,18 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
         });
       }
     } on Object {
-      // Keep what we have; the page still shows the album.
-      if (mounted && !_loaded) setState(() => _failed = true);
+      // Keep what we have; the page still shows the album, with its songs
+      // saved on this computer when there's no server.
+      if (!mounted || _loaded) return;
+      final saved = [
+        if (canDownload)
+          for (final d in downloads.songsOf(widget.album))
+            if (d.done) d.item,
+      ];
+      setState(() {
+        _tracks = saved;
+        _failed = saved.isEmpty;
+      });
     }
   }
 
@@ -1202,6 +1213,12 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                               _load();
                                             },
                                           ),
+                                          if (canDownload)
+                                            DownloadButton(
+                                              jellyfin: _jf,
+                                              items: _tracks,
+                                              from: album,
+                                            ),
                                           Expanded(
                                             child: Center(
                                               // An album's: its format

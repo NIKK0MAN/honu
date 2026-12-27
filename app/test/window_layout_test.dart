@@ -7,11 +7,14 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/app.dart';
+import 'package:honu/core/downloads.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/playback/music.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
 import 'package:honu/features/details/details_page.dart';
+import 'package:honu/features/downloads/download_parts.dart';
+import 'package:honu/features/downloads/downloads_page.dart';
 import 'package:honu/features/home/home_page.dart';
 import 'package:honu/features/home/signed_in.dart';
 import 'package:honu/features/library/explore_page.dart';
@@ -25,6 +28,7 @@ import 'package:honu/features/player/player_page.dart';
 import 'package:honu/features/search/search_view.dart';
 import 'package:honu/features/social/social.dart';
 import 'package:honu/phone/phone_details.dart';
+import 'package:honu/phone/phone_downloads.dart';
 import 'package:honu/phone/phone_library.dart';
 import 'package:honu/phone/phone_mini_player.dart' show phoneMiniMusic;
 import 'package:honu/phone/phone_search.dart';
@@ -204,6 +208,7 @@ void main() {
     VideoPlayerPlatform.instance = video = _Video();
     desktopLayout = layoutFollowsWindow = true;
     dir = Directory.systemTemp.createTempSync('honu_window');
+    downloads = Downloads('${dir.path}/downloads');
   });
   tearDown(() {
     phoneMiniMusic.value = null;
@@ -227,8 +232,8 @@ void main() {
 
   NavigatorState nav(WidgetTester t) => t.state(find.byType(Navigator).first);
 
-  /// Honu, signed in, in a wide window.
-  Future<void> open(WidgetTester t) async {
+  /// Honu, signed in, in a wide window ([before] Home asks the server).
+  Future<void> open(WidgetTester t, {Future<void> Function()? before}) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = wide;
     addTearDown(t.view.reset);
@@ -246,6 +251,7 @@ void main() {
         homeBuilder: (jf) => SignedIn(jellyfin: jf),
       ),
     );
+    await before?.call();
     final context = nav(t).context;
     HonuServices.of(context).goHome(nav(t).overlay!.context, jf);
     await settle(t);
@@ -387,13 +393,103 @@ void main() {
     await close(t);
   });
 
+  testWidgets('a film saved on the computer: its button, the nav\'s, the '
+      'Downloads page, and playing with no server', (t) async {
+    await open(t);
+    final button = find.bySemanticsLabel(RegExp('^Downloads'));
+    expect(button, findsNothing, reason: 'nothing saved yet');
+    openItem(nav(t).context, jf, MediaItem(_item('m1').cast()));
+    await settle(t);
+    await t.tap(find.byType(DownloadButton));
+    await settle(t);
+    expect(downloads.fileOf('m1'), isNotNull);
+    nav(t).pop();
+    await settle(t);
+
+    await t.tap(button);
+    await settle(t);
+    expect(find.byType(DownloadsPage), findsOneWidget);
+    await resize(t, narrow);
+    expect(find.byType(PhoneDownloads), findsOneWidget, reason: 'the phone\'s');
+    await resize(t, wide);
+
+    // The server goes: it plays from here.
+    await t.runAsync(() => server.close(force: true));
+    jf.reachable.value = false;
+    await settle(t);
+    expect(find.text('Offline'), findsOneWidget);
+    await t.tap(find.text('Film 1'));
+    await settle(t);
+    expect(find.byType(PlayerPage), findsOneWidget);
+    expect(video.opened, 1);
+    nav(t).pop();
+    await settle(t);
+
+    // Right-click deletes it, and the nav's button goes.
+    await t.tap(find.text('Film 1'), buttons: kSecondaryButton);
+    await settle(t);
+    await t.tap(find.textContaining('Delete from this'));
+    await settle(t);
+    expect(downloads.all, isEmpty);
+    nav(t).popUntil((r) => r is! PageRoute || r.isFirst);
+    await close(t);
+  });
+
+  testWidgets('opened with no server: what\'s saved is one click away', (
+    t,
+  ) async {
+    await open(
+      t,
+      before: () async {
+        downloads.add(jf, [MediaItem(_item('m1').cast())]);
+        await settle(t);
+        await t.runAsync(() => server.close(force: true));
+      },
+    );
+    await t.tap(find.text('Downloads'));
+    await settle(t);
+    expect(find.byType(DownloadsPage), findsOneWidget);
+    expect(find.text('Film 1'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('an album saved on the computer lists its songs offline', (
+    t,
+  ) async {
+    await open(t);
+    downloads.add(jf, [
+      for (final n in [2, 1])
+        MediaItem({
+          'Id': 's$n',
+          'Type': 'Audio',
+          'Name': 'Song $n',
+          'Album': 'Reef',
+          'AlbumId': 'a1',
+          'IndexNumber': n,
+        }),
+    ]);
+    await settle(t);
+    await t.runAsync(() => server.close(force: true));
+    jf.reachable.value = false;
+    openDownloads(nav(t).context, jf);
+    await settle(t);
+    await t.tap(find.text('Reef'));
+    await settle(t);
+    expect(find.text('Song 1'), findsWidgets);
+    expect(
+      t.getTopLeft(find.text('Song 1').last).dy,
+      lessThan(t.getTopLeft(find.text('Song 2').last).dy),
+    );
+    await close(t);
+  });
+
   testWidgets('an open menu is kept: the layout waits for it', (t) async {
     await open(t);
     await resize(t, narrow);
     await t.tap(find.bySemanticsLabel('Menu').first);
     await settle(t);
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Downloads'), findsNothing, reason: 'a phone\'s');
+    expect(find.text('Downloads'), findsOneWidget);
     await resize(t, wide);
     expect(find.text('Settings'), findsOneWidget);
     expect(phoneWindow, isTrue);
@@ -505,7 +601,7 @@ void main() {
     );
     await settle(t);
     expect(find.text('Mark as watched'), findsOneWidget);
-    expect(find.textContaining('Download'), findsNothing);
+    expect(find.textContaining('Download to this'), findsOneWidget);
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(t);
     await t.sendKeyEvent(LogicalKeyboardKey.slash);

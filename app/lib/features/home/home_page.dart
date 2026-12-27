@@ -11,10 +11,12 @@ import 'package:flutter/gestures.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart' show startPage;
+import '../downloads/download_parts.dart';
 import '../open_page.dart';
 import 'signed_in.dart';
 import '../../core/image_store.dart' show serverImage;
 import '../../core/desktop_bridge.dart';
+import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/parties.dart';
 import '../../ui/blurhash.dart';
@@ -36,6 +38,7 @@ import '../../ui/logo.dart';
 import '../../ui/media.dart';
 import '../../ui/motion.dart';
 import '../../ui/nav.dart';
+import '../../ui/plastic.dart';
 import '../../ui/pod.dart';
 import '../../ui/pod_lane.dart';
 import '../../ui/reload_on_save.dart' show userDataChanged;
@@ -140,7 +143,11 @@ class _HomePageState extends State<HomePage> {
     final from = _lastFocus;
     _lastFocus = now;
     if (now == null || from == null || !mounted) return;
-    if (!_tabNodes.contains(now) || _tabNodes.contains(from)) return;
+    if (!_tabNodes.contains(now) ||
+        _tabNodes.contains(from) ||
+        from == _downloadsNode) {
+      return;
+    }
     // Clicking into the desktop search field is meant: it stays there.
     if (desktopLayout && _tabNodes.indexOf(now) == _searchTab) return;
     if (_tab < _tabNodes.length && now != _tabNodes[_tab]) {
@@ -256,6 +263,7 @@ class _HomePageState extends State<HomePage> {
     _libraryEntry.dispose();
     _tabScroll.dispose();
     _heroNode.dispose();
+    _downloadsNode.dispose();
     for (final n in _tabNodes) {
       n.dispose();
     }
@@ -310,7 +318,8 @@ class _HomePageState extends State<HomePage> {
           ...latest,
         ].where((r) => r.$2.isNotEmpty).toList();
       });
-    } on JellyfinException {
+    } on Object {
+      // (Three at once fail as a ParallelWaitError, not a JellyfinException.)
       // Keep the rows as they are; the next full load catches up.
     }
   }
@@ -364,6 +373,8 @@ class _HomePageState extends State<HomePage> {
         _toPlace();
       });
       _loadFriendsWatching();
+      // The server answers: downloads cut off carry on.
+      if (canDownload) downloads.resume(_jf);
       _retry?.cancel();
     } on JellyfinException catch (e) {
       if (!mounted) return;
@@ -429,6 +440,12 @@ class _HomePageState extends State<HomePage> {
             : 'Something went wrong talking to $_serverName.',
         actions: [
           HonuButton(label: 'Try again', autofocus: true, onPressed: _load),
+          // What's saved here plays without the server.
+          if (offline && canDownload && downloads.all.isNotEmpty)
+            HonuButton(
+              label: 'Downloads',
+              onPressed: () => openDownloads(context, _jf),
+            ),
           HonuButton(
             label: 'Switch profile',
             onPressed: () => Navigator.of(context).pushAndRemoveUntil(
@@ -491,6 +508,10 @@ class _HomePageState extends State<HomePage> {
   /// 0 is Home; then one tab per library type in [_tabNames].
   int _tab = 0;
   final _tabNodes = <FocusNode>[];
+
+  /// The nav's Downloads button, after the tabs (there once something's
+  /// saved).
+  final _downloadsNode = FocusNode();
 
   /// Desktop: what's typed in the nav's search field. Typing opens the
   /// search tab; leaving the tab clears it.
@@ -932,6 +953,12 @@ class _HomePageState extends State<HomePage> {
                       onSelect: _selectTab,
                       tabNodes: _tabNodes,
                       onSearch: () => _selectTab(_searchTab),
+                      extra: canDownload
+                          ? _DownloadsButton(
+                              jellyfin: _jf,
+                              node: _downloadsNode,
+                            )
+                          : null,
                       // Its focus node is the search tab's: "/" and the
                       // bumpers reach it like the TV's search button.
                       searchField: desktopLayout
@@ -997,6 +1024,51 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
+
+/// The nav's way to Downloads: the ring of what's on its way, else the mark.
+class _DownloadsButton extends StatelessWidget {
+  const _DownloadsButton({required this.jellyfin, required this.node});
+  final Jellyfin jellyfin;
+  final FocusNode node;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: downloads,
+    builder: (context, _) {
+      final all = downloads.all;
+      if (all.isEmpty) return const SizedBox.shrink();
+      final coming = all.where((d) => !d.done).toList();
+      return HonuFocusable(
+        focusNode: node,
+        semanticLabel: coming.isEmpty
+            ? 'Downloads'
+            : 'Downloads, ${coming.length} on the way',
+        onSelect: () => openDownloads(context, jellyfin),
+        builder: (context, focused) {
+          final c = context.colors;
+          final ink = focused ? c.focusOn : c.textOnPlastic;
+          final icon = SizedBox.square(
+            dimension: 56,
+            child: Center(
+              child: coming.isEmpty
+                  ? HonuIcon(HonuIcons.download, size: 22, color: ink)
+                  : SizedBox.square(
+                      dimension: 24,
+                      child: DownloadMark(
+                        progress: coming
+                            .map((d) => d.progress ?? 0)
+                            .reduce(math.max),
+                        color: ink,
+                      ),
+                    ),
+            ),
+          );
+          return focused ? PlasticFace(focused: true, child: icon) : icon;
+        },
+      );
+    },
+  );
 }
 
 /// Figma 18d: Home's shape in placeholders while it loads.

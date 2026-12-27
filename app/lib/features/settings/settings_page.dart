@@ -12,6 +12,7 @@ import '../../core/desktop_bridge.dart';
 import '../../core/downloads.dart' show byteSize, downloads;
 import '../../core/image_store.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../downloads/download_parts.dart' show openDownloads;
 import '../../core/updates.dart';
 import '../../core/session/settings.dart';
 import '../../ui/focusable.dart';
@@ -826,6 +827,13 @@ class _SettingsPageState extends State<SettingsPage> {
               settings.downloadOnCellular = !settings.downloadOnCellular;
               downloads.cellular = settings.downloadOnCellular;
             },
+          ),
+        if (canDownload)
+          _row(
+            'Downloads',
+            value: byteSize(downloads.usedBytes),
+            opens: true,
+            onSelect: () => openDownloads(context, _jf),
           ),
         // Pictures are kept (500 MB on a phone, 2 GB elsewhere, the least
         // used go first); downloads' own art stays.

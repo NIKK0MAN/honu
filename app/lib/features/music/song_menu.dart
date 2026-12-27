@@ -10,7 +10,9 @@ import '../../core/playback/jams.dart';
 import '../../core/playback/music.dart';
 import '../../ui/focusable.dart' show menuAt;
 import '../../ui/icons.dart';
+import '../../ui/layout.dart' show canDownload;
 import '../../ui/sheet.dart';
+import '../downloads/download_parts.dart' show downloadChoice;
 import '../library/edit_item.dart';
 import 'add_to_playlist.dart';
 
@@ -148,6 +150,13 @@ Future<void> showSongMenu(
                 onChanged?.call();
               }),
             ),
+            if (canDownload)
+              if (downloadChoice(jf, [track]) case final c)
+                HonuSheetRow(
+                  label: c.label,
+                  icon: c.icon,
+                  onSelect: () => run(c.act),
+                ),
             // Its details (title, artists, track number…): the sheet opens
             // over this menu, so Back returns here; saved, the menu closes.
             if (admin)

@@ -6,12 +6,14 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../playback/open_item.dart';
+import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
-import '../../ui/layout.dart' show refreshPages;
+import '../../ui/layout.dart' show canDownload, deviceWord, refreshPages;
 import '../../ui/sheet.dart';
+import '../downloads/download_parts.dart' show downloadChoice;
 import '../onboarding/services.dart';
 import 'delete_playlist.dart';
 import 'new_playlist.dart';
@@ -67,6 +69,9 @@ Future<void> showAlbumMenu(
     }
   }
 
+  // Its songs saved here, or on their way.
+  final kept = downloads.songsOf(album);
+  final keptChoice = downloadChoice(jf, [for (final d in kept) d.item]);
   final shown = showHonuSheet<void>(
     context,
     Builder(
@@ -174,6 +179,22 @@ Future<void> showAlbumMenu(
                 }
               }),
             ),
+            if (canDownload)
+              if (kept.any((d) => !d.done) ||
+                  (kept.isNotEmpty && kept.length >= (album.childCount ?? 1)))
+                HonuSheetRow(
+                  label: keptChoice.label,
+                  icon: keptChoice.icon,
+                  onSelect: () => run(() async => keptChoice.act()),
+                )
+              else
+                HonuSheetRow(
+                  label: 'Download to this $deviceWord',
+                  icon: HonuIcons.download,
+                  onSelect: () => run(
+                    () async => downloads.add(jf, await songs(), from: album),
+                  ),
+                ),
             if (rights.own)
               HonuSheetRow(
                 label: 'Delete playlist',

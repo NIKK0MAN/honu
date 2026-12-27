@@ -13,6 +13,7 @@ import 'files.dart';
 import 'home_dir.dart';
 import 'image_store.dart';
 import 'jellyfin/jellyfin_client.dart';
+import 'layout_mode.dart' show isPhone;
 import 'log.dart';
 
 class Download {
@@ -21,6 +22,10 @@ class Download {
   int bytes; // the file's size (while downloading: so far)
   int? total; // while downloading, if the server says
   bool done;
+
+  /// The last try stopped (the disk is full, the server said no…); it's
+  /// tried again by [Downloads.resume].
+  bool failed = false;
 
   double? get progress =>
       done ? 1 : (total == null || total == 0 ? null : bytes / total!);
@@ -32,7 +37,14 @@ class Downloads extends ChangeNotifier {
           ios ?? (Platform.isIOS ? const MethodChannel('honu/download') : null);
   final String? _folder; // tests: a temporary folder
 
-  Directory get dir => Directory(_folder ?? '$homeDir/Downloads');
+  /// A phone's app has a home of its own. A computer's is the person's:
+  /// their Downloads folder isn't for these.
+  Directory get dir => Directory(
+    _folder ??
+        (isPhone
+            ? '$homeDir/Downloads'
+            : '$homeDir/.local/share/honu/downloads'),
+  );
   File get _index => File('${dir.path}/downloads.json');
   File fileFor(String id) => File('${dir.path}/${fileName(id)}');
 
@@ -109,7 +121,7 @@ class Downloads extends ChangeNotifier {
     return _all[id];
   }
 
-  /// Whether [item] is on this phone: itself, or (an album, series,
+  /// Whether [item] is on this device: itself, or (an album, series,
   /// season or artist) any of its songs or episodes.
   bool has(MediaItem item) {
     final id = item.id;
@@ -132,6 +144,21 @@ class Downloads extends ChangeNotifier {
   /// The playlists [song] was downloaded from (their page or menu).
   static List<Map> playlistsOf(MediaItem song) =>
       (song.raw['HonuPlaylists'] as List? ?? const []).cast<Map>();
+
+  /// [album]'s (or playlist's) songs saved here or on their way, in its
+  /// order (a playlist's: as they came).
+  List<Download> songsOf(MediaItem album) {
+    if (album.isPlaylist) {
+      return [
+        for (final d in all.reversed)
+          if (playlistsOf(d.item).any((p) => p['Id'] == album.id)) d,
+      ];
+    }
+    int place(Download d) =>
+        (d.item.parentIndexNumber ?? 0) * 1000 + (d.item.indexNumber ?? 0);
+    return all.where((d) => d.item.albumId == album.id).toList()
+      ..sort((a, b) => place(a).compareTo(place(b)));
+  }
 
   /// A song's album, from the song's own record (no server needed).
   static MediaItem albumOf(MediaItem song) => MediaItem({
@@ -311,9 +338,10 @@ class Downloads extends ChangeNotifier {
     for (final p in playlistsOf(i)) ?MediaItem(p.cast<String, dynamic>()).cover,
   }.toList();
 
-  /// Kept art is saved this wide (sharp anywhere on a phone).
+  /// Kept art is saved this wide: sharp anywhere on a phone, or across a
+  /// computer's window.
   static String _artUrl(Jellyfin jf, (String, String, String) a) =>
-      jf.imageUrl(a, maxWidth: 1200);
+      jf.imageUrl(a, maxWidth: isPhone ? 1200 : 2560);
 
   /// Starts again what didn't finish: cut off when the app closed, or by
   /// the network going (called when the server answers again).
@@ -328,7 +356,9 @@ class Downloads extends ChangeNotifier {
         if (!_sent.contains(id)) _toIos(jf, d);
         continue;
       }
-      d.bytes = 0;
+      d
+        ..bytes = 0
+        ..failed = false;
       _queue.add((jf, id));
     }
     _next();
@@ -438,7 +468,8 @@ class Downloads extends ChangeNotifier {
       }
     } on Object catch (e) {
       log('[downloads] ${d.item.name} failed: $e');
-      // Left in the list, not done: the page offers to try again.
+      // Left in the list, not done: [resume] tries again.
+      d.failed = true;
       d.total = null;
       d.bytes = 0;
       if (e is TooMuch) _tooMuch.add(id);
@@ -489,8 +520,8 @@ class Downloads extends ChangeNotifier {
   }
 }
 
-/// This device's downloads.
-final downloads = Downloads();
+/// This device's downloads. (Tests put one in a temporary folder here.)
+Downloads downloads = Downloads();
 
 /// "4.2 GB", "140 MB", "312 KB".
 String byteSize(int bytes) => bytes >= 1e9

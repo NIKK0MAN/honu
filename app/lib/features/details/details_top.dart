@@ -120,6 +120,7 @@ class _Top extends StatelessWidget {
     required this.next,
     required this.onPlay,
     required this.onFavorite,
+    this.onDownload,
     this.onTrailer,
     required this.playNode,
     required this.settingsNode,
@@ -160,6 +161,9 @@ class _Top extends StatelessWidget {
   final MediaItem? next;
   final VoidCallback onPlay;
   final VoidCallback onFavorite;
+
+  /// A show's download button.
+  final VoidCallback? onDownload;
 
   /// The trailer, when there is one.
   final VoidCallback? onTrailer;
@@ -336,6 +340,13 @@ class _Top extends StatelessWidget {
                   selected: item.isFavorite,
                   onPressed: onFavorite,
                 ),
+                // A show: choose the season first.
+                if (canDownload && !item.isCollection)
+                  DownloadButton(
+                    jellyfin: jellyfin,
+                    items: item.isSeries ? const [] : [item],
+                    onPressed: item.isSeries ? onDownload : null,
+                  ),
                 Expanded(
                   // Long lines ("Play · Fantastic Beasts and Where to Find
                   // Them") scroll gently instead of cutting off, with room

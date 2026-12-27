@@ -7,6 +7,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/downloads/download_parts.dart';
+
 import '../ui/reload_on_save.dart';
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
@@ -22,7 +24,7 @@ import 'phone_menu.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_shell.dart'
     show PhoneExploreButton, PhoneFilterButton, PhoneSectionTop;
-import 'phone_downloads.dart' show OfflineDim, PhoneOffline, openSaved;
+import 'phone_downloads.dart' show OfflineDim, PhoneOffline;
 import 'phone_ui.dart';
 
 typedef _Page = ({List<MediaItem> items, int total});

@@ -5,8 +5,10 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/downloads/download_parts.dart';
+
 import '../features/open_page.dart';
-import '../core/layout_mode.dart' show isTablet, phoneWindow;
+import '../core/layout_mode.dart' show isTablet;
 import '../features/playback/play.dart';
 
 import '../ui/reload_on_save.dart';
@@ -17,7 +19,6 @@ import '../ui/icons.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
-import 'phone_downloads.dart';
 import 'phone_ui.dart';
 
 class PhoneBookDetails extends StatefulWidget {
@@ -222,11 +223,7 @@ class _PhoneBookDetailsState extends State<PhoneBookDetails> with ReloadOnSave {
                           child: BookPodText(jellyfin: _jf, book: book),
                         ),
                       ),
-                      if (!phoneWindow)
-                        PhoneDownloadButton(
-                          jellyfin: widget.jellyfin,
-                          items: [book],
-                        ),
+                      DownloadButton(jellyfin: widget.jellyfin, items: [book]),
                     ],
                   ),
                 ),

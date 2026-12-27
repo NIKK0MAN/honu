@@ -10,9 +10,11 @@ import '../../core/jellyfin/jellyfin_client.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
+import '../../ui/layout.dart' show canDownload;
 import '../../ui/pod.dart';
 import '../../ui/reload_on_save.dart' show userDataChanged;
 import '../../ui/sheet.dart';
+import '../downloads/download_parts.dart' show downloadChoice;
 import 'play.dart';
 
 /// Gives [child] (a tile) the context menu for [item] on X.
@@ -219,6 +221,15 @@ class _ItemSheetState extends State<_ItemSheet> {
     then();
   }
 
+  Widget _download() {
+    final c = downloadChoice(widget.jf, [_item]);
+    return HonuSheetRow(
+      label: c.label,
+      icon: c.icon,
+      onSelect: () => _leave(c.act),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = _item;
@@ -252,6 +263,7 @@ class _ItemSheetState extends State<_ItemSheet> {
           value: item.isFavorite ? 'Favourite' : null,
           onSelect: () => _flip(favorite: !item.isFavorite),
         ),
+        if (canDownload && !item.isSeries && !item.isCollection) _download(),
         if (widget.onOpen case final open? when item.isEpisode)
           HonuSheetRow(
             label: 'Episode details',

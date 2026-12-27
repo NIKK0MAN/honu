@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Settings, under About: the privacy policy, and help and contact.
 - iPad: the phone app, laid out for the window it's in, held either way or beside other apps. Upright, big square art over the page; sideways, art on the left and the page beside it. Films and shows sideways are the desktop's two screens: art, description and pod, then one swipe to the rest; Now Playing sideways is the desktop's too, and the click wheel upright. Episodes show what they're about.
 - Mac: a narrow window shows the phone app's layout, down to phone size, and the desktop's again as it widens. Your page, search and what's playing stay as they are. Right-click, the mouse wheel and the keyboard work in it. What you typed to sign in stays, too.
+- Desktop: downloads, as on the phone. Films, episodes, a show's season, albums, songs and books have a download button or a row in their menu, and play or open with no server. A Downloads page (in the bar at the top once something is saved, in Settings, and on the "Can't reach" screen) shows what's saved and what's on its way. One cut off starts again when the server is back. A book can still be saved as a file of its own.
 - App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
 
 ### Changed
@@ -22,6 +23,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Home's Recently added rows follow the tabs' order for everyone: Movies, TV, Music, Books. They used each account's order on the server.
 - Finding servers and nearby jams works on a Mac with a VPN on.
 - Mac: Settings (⌘,) and Help are in the menu bar, and entries that did nothing (Find, Spelling and others) are gone.
+- Desktop: closing a film while the server is away no longer causes an error on Home.
 - A film or trailer closes by itself at the end while its controls show.
 - iPhone: past an hour, a film's time stays on one line, and the Dynamic Island no longer covers the end of the seek bar.
 - Subtitles made from TV captions show without the ">>" before a new speaker.

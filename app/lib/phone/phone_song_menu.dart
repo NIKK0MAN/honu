@@ -5,7 +5,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../ui/layout.dart' show phoneWindow;
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/playback/jams.dart';
 import '../features/music/add_to_playlist.dart';
@@ -91,7 +90,7 @@ Future<void> showPhoneSongMenu(
           onChanged?.call();
         },
       ),
-      if (!phoneWindow) phoneDownloadRow(jf, [track]),
+      phoneDownloadRow(jf, [track]),
       null,
       if (track.artistRef case final artist?)
         PhoneMenuItem(

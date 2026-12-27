@@ -10,6 +10,7 @@ import '../phone/phone_album.dart';
 import '../phone/phone_artist.dart';
 import '../phone/phone_books.dart';
 import '../phone/phone_details.dart';
+import '../phone/phone_downloads.dart';
 import '../phone/phone_friend.dart';
 import '../phone/phone_now_playing.dart';
 import '../phone/phone_person.dart';
@@ -20,6 +21,7 @@ import 'books/book_page.dart';
 import 'books/reader_page.dart';
 import 'details/details_page.dart';
 import 'details/person_page.dart';
+import 'downloads/downloads_page.dart';
 import 'music/album_page.dart';
 import 'music/artist_page.dart';
 import 'playback/open_item.dart';
@@ -95,6 +97,10 @@ Widget nowPlayingPage(
     queueOnly: true,
   );
 }
+
+/// What's saved on this device.
+Widget downloadsPage(Jellyfin jf) =>
+    phoneLayout ? PhoneDownloads(jellyfin: jf) : DownloadsPage(jellyfin: jf);
 
 /// The book reader: on the desktop and TV its two pages always whole,
 /// whatever the window (their text has a size setting of its own).

@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart' show KeyRepeatEvent;
 import 'package:material_ui/material_ui.dart';
 
+import '../downloads/download_parts.dart';
 import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/updates.dart' show storeBuild;
@@ -645,6 +646,12 @@ class _DetailsPageState extends State<DetailsPage>
                                         next: _next,
                                         onPlay: () => _play(item),
                                         onFavorite: _toggleFavorite,
+                                        onDownload: () => showSeasonDownloads(
+                                          context,
+                                          _jf,
+                                          item,
+                                          _seasons,
+                                        ),
                                         onTrailer:
                                             item.hasLocalTrailer ||
                                                 item.remoteTrailer != null

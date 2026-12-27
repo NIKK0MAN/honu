@@ -25,7 +25,7 @@ bool desktopLayout = false;
 bool phoneLayout = false;
 
 /// [phoneLayout] in a computer's narrow window: a mouse and keyboard, and
-/// nothing of a phone's own (its photos, downloads, turning sideways).
+/// nothing of a phone's own (its photos, turning sideways).
 bool phoneWindow = false;
 
 /// A real phone or tablet, not a computer's narrow window.
@@ -92,8 +92,13 @@ bool get isTablet {
       screen.size.shortestSide / screen.devicePixelRatio >= 600;
 }
 
+/// Films and music can be saved here: everywhere but the TV layout.
+bool get canDownload => desktopLayout;
+
 /// "On this …": what the device is called on screen.
-String get deviceWord => !isTablet
+String get deviceWord => !onPhone
+    ? (Platform.isMacOS ? 'Mac' : 'computer')
+    : !isTablet
     ? 'phone'
     : Platform.isIOS
     ? 'iPad'

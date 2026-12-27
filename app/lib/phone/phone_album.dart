@@ -8,6 +8,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/downloads/download_parts.dart';
+
 import '../ui/layout.dart' show phoneWindow;
 import '../features/open_page.dart';
 import '../features/playback/play.dart';
@@ -31,7 +33,6 @@ import '../ui/sheet.dart' show PanelHost;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_artist.dart';
-import 'phone_downloads.dart';
 import 'phone_now_playing.dart';
 import 'phone_playlist_settings.dart';
 import 'phone_settings_panel.dart';
@@ -153,26 +154,10 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
         );
   }
 
-  List<MediaItem> _saved() =>
-      _album.isPlaylist
-            // A playlist downloaded from its page: its songs, as they came.
-            ? [
-                for (final d in downloads.all.reversed)
-                  if (d.done &&
-                      Downloads.playlistsOf(d.item)
-                          .any((p) => p['Id'] == _album.id))
-                    d.item,
-              ]
-            : [
-                for (final d in downloads.all)
-                  if (d.done && d.item.albumId == _album.id) d.item,
-              ]
-        ..sort(
-          (a, b) => ((a.parentIndexNumber ?? 0) * 1000 + (a.indexNumber ?? 0))
-              .compareTo(
-                (b.parentIndexNumber ?? 0) * 1000 + (b.indexNumber ?? 0),
-              ),
-        );
+  List<MediaItem> _saved() => [
+    for (final d in downloads.songsOf(_album))
+      if (d.done) d.item,
+  ];
 
   MusicPlayer? get _music => HonuServices.maybeOf(context)?.music;
 
@@ -541,12 +526,11 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                                 ),
                               ),
                             ),
-                            if (!phoneWindow)
-                              PhoneDownloadButton(
-                                jellyfin: _jf,
-                                items: tracks,
-                                from: _album,
-                              ),
+                            DownloadButton(
+                              jellyfin: _jf,
+                              items: tracks,
+                              from: _album,
+                            ),
                             if (_settings)
                               PodButton(
                                 icon: HonuIcons.settings,
