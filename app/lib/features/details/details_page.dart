@@ -314,6 +314,7 @@ class _DetailsPageState extends State<DetailsPage>
     try {
       // Reviews are for films and shows, not single episodes.
       if (_item.isCollection || _item.isEpisode) return;
+      if (storeBuild) await Social.current?.ready;
       if (Social.current?.tooOld ?? false) return;
       final r = await _jf.socialReviews(_item.id);
       if (mounted) setState(() => _reviews = r);

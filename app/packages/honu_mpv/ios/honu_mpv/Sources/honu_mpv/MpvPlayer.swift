@@ -27,7 +27,7 @@ final class MpvPlayer {
   private var target: Double?  // where a jump goes, until it's there
   private var jumps = 0
   private var file: Int64?  // the subtitle file added last
-  private var addingFile = false
+  private var wantedFile: String?  // where the last one asked for is
   private var wantedSubtitle: String?
   private var bufferedSent = -1.0
   private var triedCopy = false
@@ -184,7 +184,7 @@ final class MpvPlayer {
     work.async {
       self.dropFile()
       self.wantedSubtitle = nil
-      self.addingFile = true
+      self.wantedFile = url
       // It comes over the network: the film plays on meanwhile.
       MpvPlayer.withArgs(["sub-add", url, "select"]) {
         _ = mpv_command_async(self.mpv, 1, $0)
@@ -409,15 +409,22 @@ final class MpvPlayer {
   }
 
   private func fileAdded(_ error: CInt) {
-    guard addingFile else { return }
-    addingFile = false
+    guard let url = wantedFile else { return }
     guard error >= 0 else {
       return tell("log", ["text": "subtitle file: \(String(cString: mpv_error_string(error)))"])
     }
     let count = Int(number("track-list/count") ?? 0)
-    file = (0..<count).last {
+    let added = (0..<count).filter {
       text("track-list/\($0)/type") == "sub" && text("track-list/\($0)/external") == "yes"
-    }.flatMap { number("track-list/\($0)/id") }.map { Int64($0) }
+    }
+    // Two picked quickly can come in either order: only the last one stays.
+    let wanted = added.last { text("track-list/\($0)/external-filename") == url } ?? added.last
+    file = wanted.flatMap { number("track-list/\($0)/id") }.map { Int64($0) }
+    let others = added.filter { $0 != wanted }.compactMap { number("track-list/\($0)/id") }
+    for other in others { MpvPlayer.run(mpv, ["sub-remove", "\(Int64(other))"]) }
+    if !others.isEmpty, let file = file {
+      mpv_set_property_string(mpv, "sid", "\(file)")
+    }
     // Another was picked while this one was on its way.
     if let wanted = wantedSubtitle {
       dropFile()

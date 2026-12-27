@@ -30,6 +30,6 @@ If you pick a photo for your profile or a playlist, Honu sends that one to your 
 
 ## Your account and your data
 
-Honu's makers have no servers and never receive your data. Your account, what you've played and your reviews are on the Jellyfin server you sign in to, and the person who runs it can see and delete them. Ask them to delete your account: Honu Social then deletes what it kept about you. You can delete your own reviews in Honu.
+Honu's makers have no servers and never receive your data. Your account, what you've played and your reviews are on the Jellyfin server you sign in to, and the person who runs it can see and delete them. Ask them to delete your account: Honu Social then deletes what it kept about you. Reports in the server's Alerts stay until the server clears them. You can delete your own reviews in Honu.
 
 Questions: see [Help and contact](help.md).

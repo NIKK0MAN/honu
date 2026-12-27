@@ -7,6 +7,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/updates.dart' show storeBuild;
 import '../features/open_page.dart';
 import '../features/details/details_settings.dart';
 import '../ui/focusable.dart';
@@ -172,8 +173,9 @@ class _PhoneDetailsState extends State<PhoneDetails>
 
   Future<void> _loadReviews() async {
     if (_item.isEpisode || _item.isCollection) return;
-    if (Social.current?.tooOld ?? false) return;
     try {
+      if (storeBuild) await Social.current?.ready;
+      if (Social.current?.tooOld ?? false) return;
       final r = await _jf.socialReviews(widget.item.id);
       if (mounted) setState(() => _reviews = r);
     } on JellyfinException {

@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:html/parser.dart' as html;
 
+import '../files.dart' show atMost;
 import '../layout_mode.dart'
     show isTablet, layoutFollowsWindow, layoutJustChanged;
 
@@ -149,6 +150,9 @@ class Jellyfin {
   final _answers = <String, String>{};
   static const _mostAnswers = 80;
 
+  /// Changes made so far: an answer asked for before one isn't kept after it.
+  int _changes = 0;
+
   void _remember(String path, String text) {
     _answers.remove(path);
     if (_answers.length >= _mostAnswers) _answers.remove(_answers.keys.first);
@@ -181,10 +185,10 @@ class Jellyfin {
     if (layoutFollowsWindow) {
       if (page && layoutJustChanged) {
         if (_answers[path] case final last?) return jsonDecode(last);
-      } else if (method != 'GET' && !path.startsWith(_chatter)) {
-        _answers.clear();
       }
     }
+    final change = method != 'GET' && !path.startsWith(_chatter);
+    if (change) _answers.clear(); // and again once it's made
     try {
       return await _ask(method, path, body, contentType, timeout, page);
     } on JellyfinException catch (e) {
@@ -196,6 +200,11 @@ class Jellyfin {
         // Never kept, or cut off while it was.
       }
       rethrow;
+    } finally {
+      if (change) {
+        _answers.clear();
+        _changes++;
+      }
     }
   }
 
@@ -210,7 +219,7 @@ class Jellyfin {
     final who = path == _whoPath;
     if (!who && _unsure) await _makeSure();
     final at = baseUrl;
-    final http = _http;
+    final http = _http, changes = _changes;
     HttpClientRequest? req;
     final HttpClientResponse res;
     final String text;
@@ -240,6 +249,11 @@ class Jellyfin {
     } on HttpException catch (e) {
       // A kept connection dropped (the network went): maybe just that one.
       _unreachable(e.message, sure: false, used: http);
+    } on FormatException catch (e) {
+      throw JellyfinException(JellyfinError.unreachable, e.message);
+    } on ArgumentError catch (e) {
+      // Not a web address: typed so, or where the server sent us on to.
+      throw JellyfinException(JellyfinError.unreachable, '${e.message}');
     }
     if (who && serverId != null && res.statusCode == 200) {
       if (!text.contains('"$serverId"')) _unreachable('another server');
@@ -263,7 +277,10 @@ class Jellyfin {
       // A web page from something in between (a proxy, a hotel's sign-in).
       throw JellyfinException(JellyfinError.other, '$path: not an answer');
     }
-    if (layoutFollowsWindow && page && text.length < 1000000) {
+    if (layoutFollowsWindow &&
+        page &&
+        text.length < 1000000 &&
+        changes == _changes) {
       _remember(path, text);
     }
     if (page && pageCache != null && text.isNotEmpty) {
@@ -280,20 +297,29 @@ class Jellyfin {
 
   /// All of [res], given up on when nothing more comes for [wait].
   static Future<String> _text(Stream<List<int>> res, Duration wait) =>
-      const Utf8Decoder(allowMalformed: true).bind(res.timeout(wait)).join();
+      const Utf8Decoder(allowMalformed: true)
+          .bind(atMost(res.timeout(wait), 100 << 20))
+          .join();
 
   static const _whoPath = '/System/Info/Public';
 
   /// Name, id and version, without signing in.
   Future<ServerInfo> publicInfo() async {
     final r = await _send('GET', _whoPath);
-    final info = ServerInfo(
-      address: baseUrl,
-      id: r['Id'] as String? ?? '',
-      name: r['ServerName'] as String? ?? 'Jellyfin',
-      version: r['Version'] as String? ?? '0',
-    );
-    return info;
+    if (r is! Map) throw JellyfinException(JellyfinError.other, 'not a server');
+    if ((r['Id'], r['ServerName'], r['Version']) case (
+      final String? id,
+      final String? name,
+      final String? version,
+    )) {
+      return ServerInfo(
+        address: baseUrl,
+        id: id ?? '',
+        name: name ?? 'Jellyfin',
+        version: version ?? '0',
+      );
+    }
+    throw JellyfinException(JellyfinError.other, 'not a server');
   }
 
   /// Password sign-in. A wrong password throws [JellyfinError.unauthorized].
@@ -310,22 +336,32 @@ class Jellyfin {
   /// Display name of the signed-in user (set by sign-in).
   String? userName;
 
-  void _takeSession(Map<String, dynamic> r) {
-    token = r['AccessToken'] as String;
-    final user = r['User'] as Map;
-    userId = user['Id'] as String;
-    userName = user['Name'] as String?;
+  void _takeSession(Object? r) {
+    if (r case {
+      'AccessToken': final String key,
+      'User': {'Id': final String id} && final Map user,
+    }) {
+      token = key;
+      userId = id;
+      final name = user['Name'];
+      userName = name is String ? name : null;
+    } else {
+      throw JellyfinException(JellyfinError.other, 'sign-in: not an answer');
+    }
   }
 
   /// Starts Quick Connect; returns (secret, code shown to the user).
   Future<({String secret, String code})> startQuickConnect() async {
     final r = await _send('POST', '/QuickConnect/Initiate');
-    return (secret: r['Secret'] as String, code: r['Code'] as String);
+    if (r case {'Secret': final String secret, 'Code': final String code}) {
+      return (secret: secret, code: code);
+    }
+    throw JellyfinException(JellyfinError.other, 'Quick Connect: no code');
   }
 
   Future<bool> quickConnectApproved(String secret) async {
     final r = await _send('GET', '/QuickConnect/Connect?secret=$secret');
-    return r['Authenticated'] == true;
+    return r is Map && r['Authenticated'] == true;
   }
 
   Future<void> finishQuickConnect(String secret) async {

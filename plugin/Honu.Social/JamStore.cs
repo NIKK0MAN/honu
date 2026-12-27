@@ -206,9 +206,10 @@ public sealed class JamStore
 
             if (!Kinds.Contains(command.Kind)
                 || (command.Kind == "Add" && !(command.ItemIds?.Length > 0))
-                || command.ItemIds?.Length > QueueStore.SongsMax
+                // With what's queued and waiting: the host gets it every few seconds.
+                || (command.Kind == "Add" ? jam.State.Items.Length : 0) + jam.Commands.Sum(c => c.ItemIds?.Length ?? 0) + (command.ItemIds?.Length ?? 0) > QueueStore.SongsMax
                 // The host's Honu asks the server for these by id: nothing else goes in.
-                || command.ItemIds?.All(i => Guid.TryParse(i, out _)) == false
+                || command.ItemIds?.All(QueueStore.IsId) == false
                 || jam.Commands.Count >= WaitingMax)
             {
                 return false;
@@ -313,10 +314,18 @@ public sealed class Jam
 public sealed class JamState
 {
     /// <summary>Gets or sets the queued songs, in order.</summary>
-    public JamSong[] Items { get; set; } = Array.Empty<JamSong>();
+    // shortcut: past the limit left out, not refused, so a long queue can
+    // still be a jam; guests don't see the rest.
+    public JamSong[] Items
+    {
+        get => _items;
+        set => _items = value?.Length > QueueStore.SongsMax ? value[..QueueStore.SongsMax] : value!;
+    }
+
+    private JamSong[] _items = Array.Empty<JamSong>();
 
     /// <summary>Gets a value indicating whether every song is there with a real id: guests' Honus ask for them.</summary>
-    internal bool Valid => Items?.All(s => Guid.TryParse(s?.ItemId, out _)) == true;
+    internal bool Valid => Items?.All(s => QueueStore.IsId(s?.ItemId)) == true;
 
     /// <summary>Gets or sets the playing song's place in <see cref="Items"/>.</summary>
     public int Index { get; set; }

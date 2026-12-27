@@ -6,7 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 - Report or block someone, from their page or their review (needs the new Honu Social). Reports show in the Jellyfin dashboard's Alerts. Unblock in Settings, under Profile.
-- Honu Social refuses reviews with slurs or calls to self-harm, and whoever runs the server can delete any review.
+- "Try again" when a film can't play.
+- Honu Social refuses reviews with slurs or calls to self-harm, and whoever runs the server can delete what anyone wrote.
 - Settings, under About: the privacy policy, and help and contact.
 - iPad: the phone app, laid out for the window it's in, held either way or beside other apps. Upright, big square art over the page; sideways, art on the left and the page beside it. Films and shows sideways are the desktop's two screens: art, description and pod, then one swipe to the rest; Now Playing sideways is the desktop's too, and the click wheel upright. Episodes show what they're about.
 - Mac: a narrow window shows the phone app's layout, down to phone size, and the desktop's again as it widens. Your page, search and what's playing stay as they are. Right-click, the mouse wheel and the keyboard work in it. What you typed to sign in stays, too.
@@ -29,6 +30,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Artist pages line up with their title, and a book's caption sits under the book you point at.
 - iPhone SE: a film's story no longer runs under its buttons.
 - Music pages scroll smoothly while a song plays, and downloading an album fetches its cover once.
+- Music carries on by itself after the connection drops.
+- iPhone: a download left from the last time Honu was open can be cancelled.
+- A server that sends an endless answer, picture or song can't fill Honu's memory, and odd answers and messages from one are ignored.
+- A book or description made to stall Honu or fill its memory can't, and a book with a % in a file's name opens.
+- A mistyped server address (`http://nas:x`) says it can't be reached, instead of doing nothing.
+- A volume or place in the queue that makes no sense, from another device, no longer means full volume or a stuck player.
+- Someone you blocked no longer shows in a friend's jam or watch party, and blocking whoever runs the server doesn't hide your reviews from them (needs the new Honu Social).
+- Honu Social limits what one person can make it hold, and takes reviews for films, shows and other videos only.
+- iPhone: of two downloaded subtitles picked quickly, the last one shows.
+- A narrow or widened window no longer shows a page from before a change you just made.
 - Mac: Honu plays with only the video files it comes with. If Homebrew's FFmpeg was installed, it loaded that too.
 
 ## [0.7.0] - 2026-12-24

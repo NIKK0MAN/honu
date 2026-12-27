@@ -130,7 +130,7 @@ extension JellyfinEditing on Jellyfin {
       );
       headers.forEach(req.headers.set);
       final res = await req.close().timeout(const Duration(seconds: 30));
-      final body = [for (final chunk in await res.toList()) ...chunk];
+      final body = [await for (final part in atMost(res, 64 << 20)) ...part];
       if (res.statusCode < 400) bytes = body;
     } on Object {
       // Unreadable: kept as it is below.

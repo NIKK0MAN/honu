@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../session/profiles.dart';
+import 'jellyfin_client.dart' show normalizeServerAddress;
 
 /// One reply to the discovery broadcast.
 typedef DiscoveredServer = ({String address, String id, String name});
@@ -16,6 +17,7 @@ DiscoveredServer? parseDiscoveryReply(String text) {
     final j = jsonDecode(text) as Map<String, dynamic>;
     final address = j['Address'] as String?;
     if (address == null) return null;
+    normalizeServerAddress(address); // throws: not an address
     return (
       address: address,
       id: j['Id'] as String? ?? '',
@@ -77,13 +79,19 @@ Stream<DiscoveredServer> discoverServers({
   }
   socket.broadcastEnabled = true;
   final seen = <String>{};
+  final from = <String, int>{};
   final out = StreamController<DiscoveredServer>();
   final sub = socket.listen((event) {
     if (event != RawSocketEvent.read) return;
     final dg = socket.receive();
     if (dg == null) return;
     final s = parseDiscoveryReply(utf8.decode(dg.data, allowMalformed: true));
-    if (s != null && seen.add(s.id.isEmpty ? s.address : s.id)) out.add(s);
+    // Anyone on the network can answer, as often as they like: a few each, so
+    // one machine can't fill the list.
+    if (s == null || seen.length >= 200) return;
+    final sender = dg.address.address;
+    if ((from[sender] = (from[sender] ?? 0) + 1) > 5) return;
+    if (seen.add(s.id.isEmpty ? s.address : s.id)) out.add(s);
   });
   try {
     await broadcast(socket, 'Who is JellyfinServer?', 7359);

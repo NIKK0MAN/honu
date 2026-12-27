@@ -256,7 +256,7 @@ Future<void> showPhoneAlbumMenu(
 }
 
 /// A film's, series', episode's or book's menu, as the desktop's: play (or
-/// resume); watched, favourite, this $deviceWord's copy; its page (an episode's
+/// resume); watched, favourite, this device's copy; its page (an episode's
 /// and its show's). [onChanged]: after watched or favourite changed.
 Future<void> showPhoneItemMenu(
   BuildContext context,

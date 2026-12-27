@@ -2,6 +2,7 @@
 // order, each as headings and paragraphs of plain text, with titles from
 // the book's table of contents. Not a full e-reader: pictures, tables and
 // styling are left out.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -12,6 +13,8 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
 
+import '../../core/jellyfin/jellyfin_client.dart' show withoutStyling;
+
 /// A heading (level 1–6) or a paragraph.
 typedef Block = ({int heading, String text});
 
@@ -19,7 +22,7 @@ typedef Chapter = ({String title, List<Block> blocks});
 
 /// The chapters of the EPUB at [path] (done off the main thread: big books
 /// take a moment). Throws for a file that isn't an EPUB.
-Future<List<Chapter>> readEpub(String path) => Isolate.run(() async {
+Future<List<Chapter>> readEpub(String path) => readWithin(() async {
   final file = await File(path).open();
   try {
     final files = unpack(await epubTexts(await partsOf(file)));
@@ -28,6 +31,32 @@ Future<List<Chapter>> readEpub(String path) => Isolate.run(() async {
     await file.close();
   }
 });
+
+/// [work] off the main thread, stopped after [most]: a book can be made so
+/// that reading it never ends.
+Future<T> readWithin<T>(
+  FutureOr<T> Function() work, {
+  Duration most = const Duration(minutes: 1),
+}) async {
+  final answer = ReceivePort();
+  final isolate = await Isolate.spawn(
+    _work<T>,
+    (work, answer.sendPort),
+    onError: answer.sendPort,
+    onExit: answer.sendPort,
+  );
+  try {
+    final got = await answer.first.timeout(most);
+    if (got case (final T done,)) return done;
+    throw FormatException('the book: ${got is List ? got.first : 'nothing'}');
+  } finally {
+    answer.close();
+    isolate.kill(priority: Isolate.immediate);
+  }
+}
+
+Future<void> _work<T>((FutureOr<T> Function(), SendPort) job) async =>
+    Isolate.exit(job.$2, (await job.$1(),));
 
 /// A file read in parts: its size, and the bytes from one place to another.
 typedef FileParts = ({int size, Future<Uint8List> Function(int, int) read});
@@ -161,20 +190,21 @@ List<Chapter> epubChapters(String? Function(String name) text) {
   final manifest = {
     for (final item in opf.findAllElements('item'))
       item.getAttribute('id')!: (
-        href: base + Uri.decodeFull(item.getAttribute('href')!),
+        href: base + _unescaped(item.getAttribute('href')!),
         type: item.getAttribute('media-type') ?? '',
         props: item.getAttribute('properties') ?? '',
       ),
   };
-  final spine = [
+  // Each once: a small book can list one thousands of times.
+  final spine = {
     for (final ref in opf.findAllElements('itemref'))
       ?manifest[ref.getAttribute('idref')]?.href,
-  ];
+  };
 
   // Chapter titles from the table of contents (EPUB 2 NCX or EPUB 3 nav).
   final titles = <String, String>{};
   void addTitle(String dir, String href, String label) {
-    final file = _resolve(dir, Uri.decodeFull(href.split('#').first));
+    final file = _resolve(dir, _unescaped(href.split('#').first));
     titles.putIfAbsent(file, () => label.trim());
   }
 
@@ -194,7 +224,10 @@ List<Chapter> epubChapters(String? Function(String name) text) {
         if (label != null && src != null) addTitle(dir, src, label);
       }
     } else if (item.props.contains('nav')) {
-      for (final a in html.parse(body).querySelectorAll('nav a')) {
+      for (final a
+          in html
+              .parse(withoutStyling(body, links: true))
+              .querySelectorAll('nav a')) {
         final href = a.attributes['href'];
         if (href != null) addTitle(dir, href, a.text);
       }
@@ -205,7 +238,9 @@ List<Chapter> epubChapters(String? Function(String name) text) {
   for (final href in spine) {
     final body = text(href);
     if (body == null) continue;
-    final blocks = _blocks(html.parse(_openSelfClosed(body)).body);
+    final blocks = _blocks(
+      html.parse(_openSelfClosed(withoutStyling(body))).body,
+    );
     if (blocks.isEmpty) continue; // covers, title pages with only a picture
     final title =
         titles[href] ??
@@ -220,7 +255,7 @@ List<Chapter> epubChapters(String? Function(String name) text) {
 /// as an opening tag, and an unclosed title swallows the whole chapter.
 /// Writes such tags open and closed, leaving HTML's empty tags (br, img…).
 String _openSelfClosed(String xhtml) => xhtml.replaceAllMapped(
-  RegExp(r'<([a-zA-Z][\w:-]*)(\s[^<>]*?)?\s*/>'),
+  RegExp(r'<([a-zA-Z][\w:-]*)(\s[^<>]*)?/>'),
   (m) => _empty.contains(m[1]!.toLowerCase())
       ? m[0]!
       : '<${m[1]}${m[2] ?? ''}></${m[1]}>',
@@ -230,6 +265,15 @@ const _empty = {
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', //
   'meta', 'source', 'track', 'wbr',
 };
+
+/// A file's name in the book's lists; some have a % that isn't an escape.
+String _unescaped(String href) {
+  try {
+    return Uri.decodeFull(href);
+  } on ArgumentError {
+    return href;
+  }
+}
 
 String _resolve(String dir, String href) {
   final parts = <String>[];
@@ -252,6 +296,7 @@ const _anyBlock =
 /// with no paragraphs) is a paragraph too.
 List<Block> _blocks(dom.Element? root) {
   final out = <Block>[];
+  final around = <dom.Element>{};
   void add(int heading, String raw) {
     final t = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (t.isNotEmpty) out.add((heading: heading, text: t));
@@ -271,13 +316,19 @@ List<Block> _blocks(dom.Element? root) {
     } else if (_blockTags.contains(tag) ||
         // A container with only inline content (spans, links) is one
         // paragraph, not a paragraph per span.
-        (tag != 'body' && node.querySelector(_anyBlock) == null)) {
+        (tag != 'body' && !around.contains(node))) {
       add(0, node.text);
     } else {
       node.nodes.forEach(walk);
     }
   }
 
+  // What has a paragraph or heading somewhere inside, found once: looking
+  // again in each of a page's nested tags took seconds.
+  for (final block
+      in root?.querySelectorAll(_anyBlock) ?? const <dom.Element>[]) {
+    for (var e = block.parent; e != null && around.add(e); e = e.parent) {}
+  }
   if (root != null) walk(root);
   return out;
 }

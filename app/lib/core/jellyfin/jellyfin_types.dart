@@ -97,6 +97,22 @@ class Trickplay {
   }
 }
 
+const _tags = 'b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u';
+final _styling = RegExp('(</?)(?:$_tags|a)(?=[\\s/>])', caseSensitive: false);
+final _notLinks = RegExp('(</?)(?:$_tags)(?=[\\s/>])', caseSensitive: false);
+
+/// [html] with its bold, italics and links as plain spans: Honu shows none,
+/// and left open the parser copies each into every paragraph after, which can
+/// turn a few KB into gigabytes. Renamed, as taking them out could put a new
+/// one together from what's left. [links]: those stay.
+String withoutStyling(String html, {bool links = false}) =>
+    html.replaceAllMapped(links ? _notLinks : _styling, (m) => '${m[1]}span');
+
+/// Ticks (100 ns, Jellyfin's unit) as a duration.
+Duration fromTicks(Object? ticks) => ticks is num && ticks.isFinite
+    ? Duration(microseconds: ticks ~/ 10)
+    : Duration.zero;
+
 /// One movie, series or episode, as the screens need it.
 class MediaItem {
   MediaItem(this.raw);
@@ -177,10 +193,12 @@ class MediaItem {
     // The parser decodes every entity (&rsquo;, &#160;, …).
     return html
         .parseFragment(
-          text.replaceAll(
-            RegExp(r'<br\s*/?>|</p>|</div>|</li>', caseSensitive: false),
-            '\n',
-          ),
+          // No description is that long, and pages read it as they're drawn.
+          withoutStyling(text.length > 10000 ? text.substring(0, 10000) : text)
+              .replaceAll(
+                RegExp(r'<br\s*/?>|</p>|</div>|</li>', caseSensitive: false),
+                '\n',
+              ),
         )
         .text!
         .replaceAll('\u00a0', ' ')
@@ -207,11 +225,8 @@ class MediaItem {
   Map get _user => raw['UserData'] as Map? ?? const {};
 
   // Jellyfin ticks are 100 ns.
-  static Duration _ticks(Object? t) =>
-      Duration(microseconds: ((t as num?) ?? 0) ~/ 10);
-
-  Duration get runtime => _ticks(raw['RunTimeTicks']);
-  Duration get position => _ticks(_user['PlaybackPositionTicks']);
+  Duration get runtime => fromTicks(raw['RunTimeTicks']);
+  Duration get position => fromTicks(_user['PlaybackPositionTicks']);
 
   /// 0..1 watched, or null when not started.
   double? get progress {
@@ -502,7 +517,7 @@ class MediaItem {
     for (final (i, c)
         in (raw['Chapters'] as List? ?? const []).cast<Map>().indexed)
       (
-        start: _ticks(c['StartPositionTicks']),
+        start: fromTicks(c['StartPositionTicks']),
         name: (c['Name'] as String?)?.trim().isNotEmpty ?? false
             ? (c['Name'] as String).trim()
             : 'Chapter ${i + 1}',
@@ -522,6 +537,17 @@ class MediaItem {
         ),
       );
     final t = infos.first;
+    // One of them zero would be divided by.
+    for (final k in const [
+      'Width',
+      'Height',
+      'TileWidth',
+      'TileHeight',
+      'ThumbnailCount',
+      'Interval',
+    ]) {
+      if ((t[k] as int) < 1) return null;
+    }
     return Trickplay(
       width: t['Width'] as int,
       height: t['Height'] as int,

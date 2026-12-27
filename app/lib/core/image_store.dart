@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'downloads.dart';
+import 'files.dart' show atMost;
 import 'home_dir.dart';
 import 'log.dart';
 
@@ -152,7 +153,7 @@ class ImageStore {
       // whatever has the server's address on someone else's network.
       if (!url.contains('/Images/')) headers.forEach(req.headers.set);
       res = await req.close().timeout(wait);
-      await res.timeout(wait).forEach(b.add);
+      await atMost(res.timeout(wait), 64 << 20).forEach(b.add);
     } on Object {
       // Its connections may be dead (airplane mode): new ones next time.
       // Pictures still coming on the old ones finish by themselves.

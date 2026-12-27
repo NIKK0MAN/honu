@@ -182,7 +182,7 @@ class NowPlayingBridge {
         final res = await req.close();
         if (res.statusCode != 200) return;
         final bytes = BytesBuilder();
-        await res.forEach(bytes.add);
+        await atMost(res, 64 << 20).forEach(bytes.add);
         _art[id] = bytes.takeBytes();
       }
       if (Platform.isLinux) {

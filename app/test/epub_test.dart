@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:io' as io;
@@ -104,4 +105,48 @@ void main() {
       expect(chapters.last.blocks.last, (heading: 0, text: 'Second.'));
     },
   );
+
+  test('a book made to stall Honu', () async {
+    // Reading that never ends is stopped.
+    await expectLater(
+      readWithin(() {
+        while (true) {}
+      }, most: const Duration(milliseconds: 300)),
+      throwsA(isA<TimeoutException>()),
+    );
+    await expectLater(
+      readWithin<int>(() => throw const FormatException('odd')),
+      throwsFormatException,
+    );
+    expect(await readWithin(() async => 7), 7);
+
+    List<Chapter> chapters(String body, {int times = 1, String file = 'a'}) {
+      final files = {
+        'META-INF/container.xml':
+            '<container><rootfile full-path="c.opf"/></container>',
+        'c.opf':
+            '<package><manifest><item id="a" href="$file"/></manifest>'
+            '<spine>${'<itemref idref="a"/>' * times}</spine></package>',
+        file: body,
+      };
+      return epubChapters((name) => files[name]);
+    }
+
+    // One chapter listed thousands of times; a % that is no escape.
+    expect(chapters('<p>x</p>', times: 50000), hasLength(1));
+    expect(chapters('<p>x</p>', file: '100%.html'), hasLength(1));
+    final t = Stopwatch()..start();
+    // Left open, each is copied into every paragraph after: 63 KB took 3.5 GB.
+    for (final tag in const ['<b a="#">', '<b a="<#">', '<<b >b a="#">']) {
+      final open = [for (var i = 0; i < 3000; i++) tag.replaceFirst('#', '$i')]
+          .join();
+      expect(
+        chapters('$open${'<p>x' * 3000}').single.blocks,
+        hasLength(greaterThanOrEqualTo(3000)),
+      );
+    }
+    // A tag that never closes took minutes.
+    chapters('<p>x</p><a${' ' * 60000}<p>y</p>');
+    expect(t.elapsed, lessThan(const Duration(seconds: 3)));
+  });
 }

@@ -75,7 +75,7 @@ class _WelcomePageState extends State<WelcomePage> {
           if (mounted && !_found.any((f) => f.id == info.id)) {
             setState(() => _found.add(info));
           }
-        } on JellyfinException {
+        } on Object {
           // A server that doesn't answer its own info isn't worth listing.
         }
       },
@@ -115,6 +115,15 @@ class _WelcomePageState extends State<WelcomePage> {
     }
   }
 
+  /// What was typed, as the address Honu tried (or as it is).
+  static String _shown(String typed) {
+    try {
+      return normalizeServerAddress(typed).toString();
+    } on FormatException {
+      return typed;
+    }
+  }
+
   Future<void> _connect(String address) async {
     signInTyped = (server: '', user: ''); // for this server from here
     final services = HonuServices.of(context);
@@ -128,7 +137,7 @@ class _WelcomePageState extends State<WelcomePage> {
           builder: (_) => phoneLayout
               ? PhoneSignInPage(address: address)
               : ServerProblemPage.unreachable(
-                  address: normalizeServerAddress(address).toString(),
+                  address: _shown(address),
                   badCertificate: e.badCertificate,
                 ),
         ),

@@ -64,30 +64,33 @@ class JellyfinLive {
     }
   }
 
+  // shortcut: a message can be any size (Dart's WebSocket has no limit): only
+  // the server you signed in to can send one. Limit it once Dart can.
   void _message(dynamic raw) {
-    final Map m;
+    final Object? m;
     try {
-      m = jsonDecode('$raw') as Map;
-    } on Object {
+      m = jsonDecode('$raw');
+    } on FormatException {
       return;
     }
-    final type = m['MessageType'] as String? ?? '';
-    final data = m['Data'];
+    if (m is! Map) return;
+    final type = m['MessageType'], data = m['Data'];
     switch (type) {
       // The server asks for a keep-alive within this many seconds.
       case 'ForceKeepAlive':
-        final seconds = (data is num ? data.toInt() : 60).clamp(10, 300);
+        final seconds = (data is int ? data : 60).clamp(10, 300);
         _keepAlive?.cancel();
         _keepAlive = Timer.periodic(
           Duration(seconds: seconds ~/ 2),
           (_) => _send({'MessageType': 'KeepAlive'}),
         );
         _send({'MessageType': 'KeepAlive'});
-      case 'Playstate' ||
-              'Play' ||
-              'GeneralCommand' ||
-              'SyncPlayCommand' ||
-              'SyncPlayGroupUpdate'
+      case final String type &&
+              ('Playstate' ||
+                  'Play' ||
+                  'GeneralCommand' ||
+                  'SyncPlayCommand' ||
+                  'SyncPlayGroupUpdate')
           when data is Map:
         _commands.add((type: type, data: data));
     }
@@ -122,7 +125,3 @@ class JellyfinLive {
     unawaited(_commands.close());
   }
 }
-
-/// Ticks (100 ns, Jellyfin's unit) as a duration.
-Duration fromTicks(Object? ticks) =>
-    Duration(microseconds: ((ticks as num?) ?? 0) ~/ 10);

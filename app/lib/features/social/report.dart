@@ -25,12 +25,14 @@ Future<bool> reportOrBlock(
 }) async {
   final jf = social.jellyfin;
   final what = await _ask<_Do>(context, name, 'Report or block', [
-    (
-      _Do.report,
-      item == null ? 'Report $name' : 'Report this review',
-      HonuIcons.alert,
-      false,
-    ),
+    // Reports come to an admin, who can delete it instead.
+    if (item == null || !social.admin)
+      (
+        _Do.report,
+        item == null ? 'Report $name' : 'Report this review',
+        HonuIcons.alert,
+        false,
+      ),
     (_Do.block, 'Block $name', HonuIcons.del, true),
     if (item != null && social.admin)
       (_Do.delete, 'Delete this review', HonuIcons.trash, true),

@@ -7,6 +7,7 @@ using System.Net.Mime;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Playlists;
 using MediaBrowser.Controller.Providers;
@@ -330,7 +331,7 @@ public class SocialController : ControllerBase
             return NotFound();
         }
 
-        var reviews = _store.ReviewsOf(itemId, me)
+        var reviews = _store.ReviewsOf(itemId, me, IsAdmin(viewer))
             .Select(r => (Review: r, User: _users.GetUserById(r.UserId)))
             .Where(x => x.User != null && !x.User.HasPermission(PermissionKind.IsDisabled))
             .Select(x => new
@@ -360,7 +361,7 @@ public class SocialController : ControllerBase
     {
         var me = Me;
         var viewer = _users.GetUserById(me);
-        if (Visible(itemId, viewer) == null)
+        if (Visible(itemId, viewer) is not (Series or (Video and not Episode)))
         {
             return NotFound();
         }
@@ -452,15 +453,19 @@ public class SocialController : ControllerBase
 
     private string NameOf(Guid id) => UserName(id) ?? string.Empty;
 
+    // Someone else's jam or party can hold two people who blocked each other.
+    private List<object> People(IEnumerable<Guid> ids, Guid me) =>
+        ids.Where(p => !_store.Apart(p, me)).Select(p => (object)new { Id = p, Name = NameOf(p) }).ToList();
+
     private object View(Jam jam, Guid me) => new
     {
         jam.Id,
         Host = new { Id = jam.Host, Name = NameOf(jam.Host) },
         jam.DeviceId,
         jam.GuestsControl,
-        Members = jam.Members.Select(m => new { Id = m, Name = NameOf(m) }).ToList(),
-        Invited = jam.Invited.Select(m => new { Id = m, Name = NameOf(m) }).ToList(),
-        jam.State.Items,
+        Members = People(jam.Members, me),
+        Invited = People(jam.Invited, me),
+        Items = jam.State.Items.Select(s => new { s.ItemId, AddedBy = s.AddedBy is { } by && _store.Apart(by, me) ? null : s.AddedBy }),
         jam.State.Index,
         jam.State.PositionMs,
         jam.State.Playing,
@@ -478,7 +483,7 @@ public class SocialController : ControllerBase
     [HttpPost("Jam")]
     public ActionResult<object> StartJam([FromBody] StartJamBody body)
     {
-        if (string.IsNullOrEmpty(body.DeviceId) || body.State?.Valid != true)
+        if (string.IsNullOrEmpty(body.DeviceId) || body.DeviceId.Length > QueueStore.DeviceIdMax || body.State?.Valid != true)
         {
             return BadRequest();
         }
@@ -571,8 +576,8 @@ public class SocialController : ControllerBase
                 item.ParentIndexNumber,
                 item.IndexNumber,
             },
-            Members = party.Members.Select(m => new { Id = m, Name = NameOf(m) }).ToList(),
-            Invited = party.Invited.Select(m => new { Id = m, Name = NameOf(m) }).ToList(),
+            Members = People(party.Members, me),
+            Invited = People(party.Invited, me),
             Role = party.Host == me ? "host"
                 : party.Members.Contains(me) ? "member"
                 : party.Invited.Contains(me) ? "invited"
@@ -586,7 +591,7 @@ public class SocialController : ControllerBase
     [HttpPost("Party")]
     public ActionResult<object> StartParty([FromBody] StartPartyBody body)
     {
-        if (string.IsNullOrEmpty(body.GroupId))
+        if (!QueueStore.IsId(body.GroupId) || !QueueStore.IsId(body.ItemId))
         {
             return BadRequest();
         }
@@ -601,7 +606,7 @@ public class SocialController : ControllerBase
     public ActionResult<object> Parties([FromQuery] string? itemId = null)
     {
         var me = Me;
-        return _parties.Of(me, itemId, Device).Select(p => PartyView(p, me)).ToList();
+        return _parties.Of(me, QueueStore.IsId(itemId) ? itemId : null, Device).Select(p => PartyView(p, me)).ToList();
     }
 
     /// <summary>The host invites someone.</summary>

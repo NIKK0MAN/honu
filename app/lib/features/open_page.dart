@@ -135,7 +135,7 @@ class PhoneWindowPage extends StatelessWidget {
   Widget build(BuildContext context) =>
       // On a phone too for VoiceOver and Switch Control, which can't swipe.
       // shortcut: Voice Control can't be told apart; it has the swipe's
-      // spoken commands.
+      // spoken commands. Check for it once Flutter can tell.
       !phoneWindow && !screenReaderOn
       ? child
       : Stack(

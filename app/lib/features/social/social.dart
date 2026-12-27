@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/updates.dart' show storeBuild;
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/log.dart';
 import '../../ui/layout.dart';
 import '../../ui/nav.dart';
 
@@ -151,7 +152,10 @@ class Social extends ChangeNotifier {
 
   /// The App Store asks for a way to report and block wherever people's
   /// words show: with a Honu Social that has none, they don't.
-  bool tooOld = false;
+  bool tooOld = storeBuild; // until the server says
+
+  /// The server's first answer: only then is [tooOld] known.
+  Future<void>? ready;
 
   /// You run this server: you may delete others' reviews.
   bool admin = false;
@@ -184,7 +188,7 @@ class Social extends ChangeNotifier {
     _timer ??= Timer.periodic(every, (t) {
       if (!phoneAway || t.tick % 3 == 0) refresh();
     });
-    refresh();
+    ready = refresh();
   }
 
   void _input() => _lastInput = DateTime.now();
@@ -239,6 +243,8 @@ class Social extends ChangeNotifier {
       if (!e.missing) return;
       available = false;
       friends = const [];
+    } on Object catch (e) {
+      return log('[social] an odd answer: $e');
     }
     if (_timer != null) notifyListeners();
   }

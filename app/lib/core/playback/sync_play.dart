@@ -100,6 +100,7 @@ class SyncPlay {
 
   Future<String> _await(Future<void> Function() ask) async {
     final done = _joining = Completer<String>();
+    done.future.ignore(); // a refusal can come before we wait for it
     final String id;
     try {
       await ask();
@@ -186,6 +187,14 @@ class SyncPlay {
   void _pingNow() => _ask('Ping', {'Ping': _rtt.inMilliseconds});
 
   void _message(RemoteCommand m) {
+    try {
+      _take(m);
+    } on Object catch (e) {
+      log('[syncplay] an odd message: $e');
+    }
+  }
+
+  void _take(RemoteCommand m) {
     final d = m.data;
     if (m.type == 'SyncPlayCommand') {
       if (d['GroupId'] != groupId) return;

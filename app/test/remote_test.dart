@@ -144,6 +144,30 @@ void main() {
       )),
     );
     expect(appVolume.value, 0.4);
+    // Not full volume, and nothing thrown.
+    for (final odd in [
+      {'Volume': 'NaN'},
+      {'Volume': null},
+      'loud',
+    ]) {
+      await applyRemote(music, jf, (
+        type: 'GeneralCommand',
+        data: {'Name': 'SetVolume', 'Arguments': odd},
+      ));
+    }
+    expect(appVolume.value, 0.4);
+    // A place past the queue's end: its last song.
+    await t.runAsync(
+      () => applyRemote(music, jf, (
+        type: 'Play',
+        data: {
+          'PlayCommand': 'PlayNow',
+          'ItemIds': ['a', 'b', 'c'],
+          'StartIndex': 99,
+        },
+      )),
+    );
+    expect(music.current?.id, 'c');
     appVolume.value = 1;
     await t.pump(const Duration(milliseconds: 500)); // its report goes out
     await t.runAsync(

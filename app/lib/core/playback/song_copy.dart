@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../files.dart' show atMost;
 import '../home_dir.dart';
 import '../log.dart';
 
@@ -68,7 +69,7 @@ class SongCopy {
     final size = int.tryParse(
       res.headers.value('content-range')?.split('/').last ?? '',
     );
-    if (res.statusCode != 206 || size == null || size > 400 << 20) {
+    if (res.statusCode != 206 || size == null || size < 1 || size > 400 << 20) {
       await close();
       return false;
     }
@@ -95,7 +96,10 @@ class SongCopy {
 
   Future<void> _keep(int i, HttpClientResponse res) async {
     final bytes = BytesBuilder(copy: false);
-    await res.timeout(const Duration(seconds: 10)).forEach(bytes.add);
+    await atMost(
+      res.timeout(const Duration(seconds: 10)),
+      _piece,
+    ).forEach(bytes.add);
     if (_closed) return;
     if (res.statusCode != 206 ||
         bytes.length != min(_piece, _size - i * _piece)) {

@@ -227,8 +227,8 @@ class MusicPlayer extends ChangeNotifier {
 
   bool get playing => value.isPlaying;
 
-  /// While nothing plays here, the music may be on another of your devices
-  ///: then songs started or queued here go there. [command] is
+  /// While nothing plays here, the music may be on another of your devices:
+  /// then songs started or queued here go there. [command] is
   /// PlayNow, PlayNext or PlayLast; true when that device took them.
   Future<bool> Function(String command, List<MediaItem> tracks, int start)?
   elsewhere;
@@ -247,6 +247,7 @@ class MusicPlayer extends ChangeNotifier {
     bool wait = true,
   }) async {
     if (tracks.isEmpty) return;
+    start = start.clamp(0, tracks.length - 1); // another device's say
     if (!here && !active) {
       if (await elsewhere?.call('PlayNow', tracks, start) ?? false) return;
     }
@@ -256,7 +257,7 @@ class MusicPlayer extends ChangeNotifier {
     _from = List.filled(tracks.length, from);
     _order = _orderFrom = null;
     if (_shuffle) {
-      _shuffleFrom(start.clamp(0, tracks.length - 1));
+      _shuffleFrom(start);
       start = 0;
     }
     final loaded = _load(start, paused: paused);

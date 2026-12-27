@@ -394,14 +394,15 @@ public sealed class SocialStore
     /// </summary>
     /// <param name="item">The film or show.</param>
     /// <param name="viewer">Who's asking.</param>
+    /// <param name="admin">They run the server: only whom they blocked themselves is left out, so blocking them hides nothing they'd delete.</param>
     /// <returns>The reviews.</returns>
-    public IReadOnlyList<Review> ReviewsOf(Guid item, Guid viewer)
+    public IReadOnlyList<Review> ReviewsOf(Guid item, Guid viewer, bool admin = false)
     {
         lock (_lock)
         {
             return _saved.Reviews
-                .Where(r => r.ItemId == item && !Apart(viewer, r.UserId))
-                .Where(r => !_saved.Reports.Any(p => p.By == viewer && p.About == r.UserId && p.ItemId == item && p.At >= r.At))
+                .Where(r => r.ItemId == item && !(admin ? BlockedBy(viewer).Contains(r.UserId) : Apart(viewer, r.UserId)))
+                .Where(r => admin || !_saved.Reports.Any(p => p.By == viewer && p.About == r.UserId && p.ItemId == item && p.At >= r.At))
                 .OrderByDescending(r => r.UserId == viewer)
                 .ThenByDescending(r => r.At)
                 .ToList();

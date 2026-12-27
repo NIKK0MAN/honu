@@ -50,3 +50,12 @@ void _mode(String mode, String path) {
     Process.runSync('chmod', [mode, path]);
   }
 }
+
+/// [from], given up on past [most] bytes: a server can send without end.
+Stream<List<int>> atMost(Stream<List<int>> from, int most) {
+  var left = most;
+  return from.map((part) {
+    if ((left -= part.length) < 0) throw HttpException('over $most bytes');
+    return part;
+  });
+}

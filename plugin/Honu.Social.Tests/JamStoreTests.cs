@@ -151,4 +151,37 @@ public class JamStoreTests
         Assert.False(new JamState { Items = new JamSong[] { null! } }.Valid);
         Assert.False(new JamState { Items = null! }.Valid);
     }
+
+    [Fact]
+    public void NobodyFillsTheServersMemory()
+    {
+        var id = Guid.NewGuid().ToString();
+        string[] Ids(int n) => Enumerable.Repeat(id, n).ToArray();
+        var s = Store();
+        var jam = s.Start(Host, "d", true, State(SongA));
+        s.Join(jam.Id, Mika);
+        Assert.True(s.Command(jam.Id, Mika, new JamCommand { Kind = "Add", ItemIds = Ids(QueueStore.SongsMax - 2) }));
+        Assert.False(s.Command(jam.Id, Mika, new JamCommand { Kind = "Add", ItemIds = Ids(2) }));
+        Assert.True(s.Command(jam.Id, Mika, new JamCommand { Kind = "Add", ItemIds = Ids(1) }));
+        // A long queue is cut, not refused: refusing would end the jam.
+        var queue = State(Ids(QueueStore.SongsMax + 1));
+        Assert.True(queue.Valid);
+        Assert.Equal(QueueStore.SongsMax, queue.Items.Length);
+        Assert.NotNull(s.HostState(jam.Id, Host, queue, ack: 99));
+        Assert.False(s.Command(jam.Id, Mika, new JamCommand { Kind = "Add", ItemIds = Ids(1) }));
+        Assert.True(s.Command(jam.Id, Mika, new JamCommand { Kind = "Next" }));
+        // The parser takes an id with any number of spaces round it.
+        var padded = new string(' ', 100_000) + id;
+        Assert.False(State(padded).Valid);
+        Assert.False(s.Command(jam.Id, Mika, new JamCommand { Kind = "Next", ItemIds = [padded] }));
+
+        var queues = new QueueStore();
+        Assert.True(queues.Set(Mika, new QueueBody { DeviceId = "d", ItemIds = Ids(1) }));
+        Assert.False(queues.Set(Mika, new QueueBody { DeviceId = "d", ItemIds = [new string('x', 1000)] }));
+        Assert.False(queues.Set(Mika, new QueueBody { DeviceId = "d", ItemIds = [padded] }));
+        Assert.False(queues.Set(Mika, new QueueBody { DeviceId = "d", ItemIds = [null!] }));
+        Assert.False(queues.Set(Mika, new QueueBody { DeviceId = new string('x', 1000), ItemIds = [] }));
+        queues.Forget(Mika);
+        Assert.Empty(queues.Of(Mika));
+    }
 }

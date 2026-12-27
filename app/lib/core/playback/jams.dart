@@ -142,8 +142,8 @@ class Jams extends ChangeNotifier {
       _declined.removeWhere(
         (id) => !_all.any((j) => j.id == id && j.role == 'invited'),
       );
-    } on JellyfinException {
-      return; // no Honu Social, or offline for a moment
+    } on Object {
+      return; // no Honu Social, offline for a moment, or an odd answer
     } finally {
       _waiting--;
     }
@@ -153,7 +153,7 @@ class Jams extends ChangeNotifier {
     _announcing(host != null);
     final now = joined;
     if (wasIn != null && now == null) await _ownBack();
-    if (now != null) await _fetch(jf, now);
+    now == null ? _songs.clear() : await _fetch(jf, now);
     notifyListeners();
   }
 
@@ -175,7 +175,7 @@ class Jams extends ChangeNotifier {
     final List<JamCommand>? todo;
     try {
       todo = await jf.hostJam(jam.id, _state(), _ack);
-    } on JellyfinException {
+    } on Object {
       return;
     }
     if (todo == null) return; // over
@@ -196,7 +196,7 @@ class Jams extends ChangeNotifier {
             } else {
               await music.play(jf, songs, here: true);
             }
-          } on JellyfinException catch (e) {
+          } on Object catch (e) {
             log('[jams] add: $e');
           }
         case 'PlayPause':
@@ -332,7 +332,7 @@ class Jams extends ChangeNotifier {
       for (final s in await jf.itemsById(missing)) {
         _songs[s.id] = s;
       }
-    } on JellyfinException {
+    } on Object {
       // Shown once they come.
     }
   }
@@ -373,7 +373,8 @@ class Jams extends ChangeNotifier {
     return (
       sessionId: 'jam:${jam.id}',
       name: jam.hostName,
-      playing: _songs[jam.items[i].id],
+      // Past the songs a jam shows (a very long queue): none, not a wrong one.
+      playing: jam.index == i ? _songs[jam.items[i].id] : null,
       paused: !jam.playing,
       position: jam.position,
       queue: [for (final s in jam.items) s.id],

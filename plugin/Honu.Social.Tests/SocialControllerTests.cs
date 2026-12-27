@@ -30,6 +30,7 @@ public class SocialControllerTests
     private readonly SocialStore _store = new(null, () => DateTime.UtcNow);
     private readonly List<ActivityLog> _alerts = [];
     private readonly Film _film = new() { Id = Guid.NewGuid(), Name = "Red" };
+    private readonly Song _song = new() { Id = Guid.NewGuid(), Name = "Blue" };
 
     [Fact]
     public void NothingAnswersWithoutSigningIn()
@@ -143,6 +144,54 @@ public class SocialControllerTests
         Assert.Empty(_store.ReviewsOf(_film.Id, _bo.Id));
     }
 
+    [Fact]
+    public void BlockingTheAdminHidesNoReviewFromThem()
+    {
+        _store.SetReview(_ana.Id, _film.Id, 2, "Awful");
+        _store.Block(_ana.Id, _bo.Id, on: true);
+        Assert.Equal(0, Count());
+        _bo.SetPermission(PermissionKind.IsAdministrator, true);
+        Assert.Equal(1, Count());
+        // Whom they blocked themselves stays away.
+        _store.Block(_bo.Id, _ana.Id, on: true);
+        Assert.Equal(0, Count());
+
+        int Count() => JsonSerializer.SerializeToElement(Controller().Reviews(_film.Id).Value).GetProperty("Count").GetInt32();
+    }
+
+    [Fact]
+    public void SomeoneBlockedStaysOutOfOthersParties()
+    {
+        var host = Guid.NewGuid();
+        var parties = new PartyStore();
+        var party = parties.Start(host, "g", Guid.Empty.ToString());
+        parties.Invite(party.Id, host, _ana.Id);
+        parties.Invite(party.Id, host, _bo.Id);
+        Assert.Contains("ana", Seen());
+        _store.Block(_ana.Id, _bo.Id, on: true);
+        Assert.DoesNotContain("ana", Seen());
+
+        string Seen() => JsonSerializer.Serialize(Controller(parties: parties).Parties().Value);
+    }
+
+    [Fact]
+    public void OnlyFilmsAndShowsTakeReviews()
+    {
+        Assert.IsType<NoContentResult>(Controller().SaveReview(_film.Id, new() { Stars = 2 }));
+        Assert.IsType<NotFoundResult>(Controller().SaveReview(_song.Id, new() { Stars = 2 }));
+    }
+
+    [Fact]
+    public void APartyNeedsRealIds()
+    {
+        var parties = new PartyStore();
+        Assert.IsType<BadRequestResult>(Controller(parties: parties).StartParty(new() { GroupId = new string('x', 1000), ItemId = _film.Id.ToString() }).Result);
+        Assert.IsType<BadRequestResult>(Controller(parties: parties).StartParty(new() { GroupId = Guid.NewGuid().ToString(), ItemId = "x" }).Result);
+        parties.Start(_bo.Id, "g", Guid.Empty.ToString(), "d");
+        Controller(parties: parties).Parties(new string('x', 1000));
+        Assert.Equal(Guid.Empty.ToString(), Assert.Single(parties.Of(_bo.Id)).ItemId);
+    }
+
     private void ShowsNothing()
     {
         var ana = AnaAsBoSeesHer();
@@ -174,10 +223,10 @@ public class SocialControllerTests
             Fake.Of<IUserManager>(new()
             {
                 ["GetUsers"] = _ => new[] { _ana, _bo },
-                ["GetUserById"] = a => new[] { _ana, _bo }.First(u => u.Id == (Guid)a[0]!),
+                ["GetUserById"] = a => new[] { _ana, _bo }.FirstOrDefault(u => u.Id == (Guid)a[0]!),
             }),
             Fake.Of<ILibraryManager>(new() { ["GetItemById"] = a => (Guid)a[0]! == Guid.Empty ? throw new ArgumentException("empty")
-                : (Guid)a[0]! == _film.Id ? _film : null }),
+                : (Guid)a[0]! == _film.Id ? _film : (Guid)a[0]! == _song.Id ? _song : null }),
             new JamStore(),
             parties!,
             null!,
@@ -207,6 +256,11 @@ public class SocialControllerTests
         var user = new User(name, "auth", "reset") { Id = Guid.NewGuid() };
         user.AddDefaultPermissions();
         return user;
+    }
+
+    private sealed class Song : MediaBrowser.Controller.Entities.Audio.Audio
+    {
+        public override bool IsVisible(User user, bool skipAllowedTagsCheck = false) => true;
     }
 
     // Jellyfin's own check needs a whole server behind it.
