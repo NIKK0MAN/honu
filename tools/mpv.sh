@@ -52,6 +52,9 @@ mv fast_float-8.0.2 libplacebo-7.387.0/3rdparty/fast_float
 # Its Vulkan placeholder wants Vulkan's own headers; nothing here calls it.
 sed -i '' "s#'vulkan/stubs.c'#[]#" libplacebo-7.387.0/src/vulkan/meson.build
 patch -s -p1 -d mpv-0.42.0 < "$here/mpv.patch"
+# Only tells files on network drives apart. Apple counts it as asking how full
+# the disk is, and has no reason that fits.
+sed -i '' "s/cc.has_function('fstatfs'.*)}/false}/" mpv-0.42.0/meson.build
 patch -s -p1 -d ffmpeg-9.0.3 < "$here/ffmpeg-hdr.patch"
 # TLS 1.3 shares its keys between connections, which mpv opens on threads.
 for on in MBEDTLS_THREADING_C MBEDTLS_THREADING_PTHREAD; do
@@ -204,9 +207,14 @@ for name in $parts; do
       plutil -insert "${pair%%=*}" -string "${pair#*=}" "$plist"
     done
     plutil -insert CFBundleSupportedPlatforms -json "[\"${one#*:}\"]" "$plist"
+    asks=$(nm -u "$f/$name")
+    if echo "$asks" | grep -qE '_(f?statv?fs|f?getattrlist(at|bulk)?)$'; then
+      echo "$name asks about the disk, which the privacy file doesn't cover."
+      exit 1
+    fi
     # Apple wants a privacy file inside each framework that asks for file
-    # dates, the clock or the disk.
-    if nm -u "$f/$name" | grep -qE '_(f?stat|lstat|fstatat|mach_absolute_time|f?statfs)$'; then
+    # dates or the clock.
+    if echo "$asks" | grep -qE '_(f?stat|lstat|fstatat|mach_absolute_time)$'; then
       cp "$to/../Sources/honu_mpv/PrivacyInfo.xcprivacy" "$f/"
     fi
     if [ $name = Mpv ]; then
