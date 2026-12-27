@@ -1,94 +1,21 @@
-// Figma M14 · Downloads: what's saved on this phone, grouped (a series'
+// Figma M14 · Downloads: what's saved here, grouped (a series'
 // episodes, an album's songs), with what's still on its way. Opens from
 // Home; works with no server (the art falls back to its colours).
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/downloads/download_parts.dart';
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
-import '../features/books/reader_page.dart';
-import '../features/player/player_page.dart';
 import '../ui/icons.dart';
+import '../ui/layout.dart' show deviceWord;
 import '../ui/plastic.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
-import 'phone_album.dart' show openPhoneAlbum;
-import 'phone_details.dart';
 import 'phone_menu.dart';
+import 'phone_details.dart';
 import 'phone_mini_player.dart';
-import '../ui/pod.dart';
 import 'phone_ui.dart';
-
-/// Opens saved [items] (one group: an album's songs, a series' episodes,
-/// a film or book) as Downloads does; [offline]: plays or opens it at
-/// once, since its page can't load.
-Future<void> openSaved(
-  BuildContext context,
-  Jellyfin jf,
-  List<Download> items, {
-  required bool offline,
-}) async {
-  final first = items.first.item;
-  if (!items.first.done) return;
-  // An album opens its page, online or not (offline it lists what's
-  // saved here), with its cover and colour from a song's record.
-  if (first.isTrack) {
-    return openPhoneAlbum(context, jf, Downloads.albumOf(first));
-  }
-  // Online: its page, to choose what to do (play, shuffle, an episode).
-  // Offline the pages can't load, so it plays (or opens) at once.
-  if (!offline) {
-    return openPhoneItem(
-      context,
-      jf,
-      first.isEpisode
-          ? MediaItem({
-              'Id': first.seriesId,
-              'Type': 'Series',
-              'Name': first.title,
-            })
-          : first,
-    );
-  }
-  if (first.isBook) {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ReaderPage(jellyfin: jf, book: first),
-      ),
-    );
-  } else if (items.length == 1) {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PlayerPage(jellyfin: jf, item: first),
-      ),
-    );
-  } else {
-    // Offline: its saved episodes, to pick from.
-    await showPhoneMenu(
-      context,
-      eyebrow: 'On this phone',
-      title: first.title,
-      art: first.blurHash(first.poster),
-      items: [
-        for (final e in Downloads.inOrder(items))
-          PhoneMenuItem(
-            HonuIcons.play,
-            'S${e.parentIndexNumber ?? '?'} E${e.indexNumber ?? '?'} · '
-            '${e.name}',
-            () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => PlayerPage(jellyfin: jf, item: e),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-void openPhoneDownloads(BuildContext context, Jellyfin jf) => Navigator.of(
-  context,
-).push(MaterialPageRoute<void>(builder: (_) => PhoneDownloads(jellyfin: jf)));
 
 enum _Kind { all, video, music, books }
 
@@ -111,7 +38,10 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
   }
 
   /// Asks the server for a sign of life: `reachable` follows.
-  void _check() => _jf.publicInfo().then((_) {}, onError: (Object _) {});
+  void _check() => _jf.publicInfo().then(
+    (_) => downloads.resume(_jf),
+    onError: (Object _) {},
+  );
 
   static bool _video(MediaItem i) => !i.isTrack && !i.isBook;
 
@@ -142,7 +72,7 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
             return (
               title: first.isEpisode
                   ? '${first.title} · '
-                        'S${first.parentIndexNumber} E${first.indexNumber}'
+                        'S${first.parentIndexNumber ?? '?'} E${first.indexNumber ?? '?'}'
                   : first.name,
               line: '',
               items: items,
@@ -182,8 +112,8 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
           // The music pod, where the shell has it (Figma M06), so saved
           // songs play and are controlled from here (offline above all).
           Positioned(
-            left: 24,
-            right: 24,
+            left: phonePodSide(context),
+            right: phonePodSide(context),
             bottom: phoneFloor(context), // no tab bar here
             child: ValueListenableBuilder(
               valueListenable: phoneMiniMusic,
@@ -249,7 +179,7 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
             child: Text(
-              HonuText.label('${byteSize(used)} used on this phone'),
+              HonuText.label('${byteSize(used)} used on this $deviceWord'),
               style: HonuPhoneText.meta.copyWith(color: c.textSecondary),
             ),
           ),
@@ -282,6 +212,7 @@ class _PhoneDownloadsState extends State<PhoneDownloads> {
               line: g.line,
               items: g.items,
               onTap: () => openSaved(context, _jf, g.items, offline: offline),
+              onRetry: _check,
             ),
         ],
       );
@@ -296,11 +227,12 @@ class _Row extends StatelessWidget {
     required this.line,
     required this.items,
     required this.onTap,
+    required this.onRetry,
   });
   final Jellyfin jellyfin;
   final String title, line;
   final List<Download> items;
-  final VoidCallback onTap;
+  final VoidCallback onTap, onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -316,36 +248,36 @@ class _Row extends StatelessWidget {
         ? item.poster
         : item.wideImage;
     final arriving = !d.done;
-    final progress = d.progress;
-    final state = arriving
-        ? (progress == null
-              ? 'Waiting'
-              : 'Downloading · ${(progress * 100).round()}%')
-        : line;
+    final state = arriving ? downloadState(d) : line;
+    // Its menu, as everywhere (Figma M02c).
+    void menu() => showPhoneMenu(
+      context,
+      eyebrow: arriving ? 'Downloading' : line,
+      title: title,
+      art: item.isTrack ? item.artBlurHash : item.blurHash(image),
+      items: [
+        if (!arriving)
+          PhoneMenuItem(
+            item.isBook ? HonuIcons.book : HonuIcons.play,
+            item.isBook
+                ? 'Read'
+                : items.length > 1 && item.isEpisode
+                ? 'Open'
+                : 'Play',
+            onTap,
+          ),
+        if (arriving && d.problem != null)
+          PhoneMenuItem(HonuIcons.download, 'Try again', onRetry),
+        null,
+        phoneDownloadRow(jellyfin, [for (final x in items) x.item]),
+      ],
+    );
     return PhoneTap(
+      look: PhoneLook.art,
       label: '$title, ${state.replaceAll(' · ', ', ')}',
-      onTap: onTap,
-      // Held: its menu, as everywhere (Figma M02c).
-      onHold: () => showPhoneMenu(
-        context,
-        eyebrow: arriving ? 'Downloading' : line,
-        title: title,
-        art: item.isTrack ? item.artBlurHash : item.blurHash(image),
-        items: [
-          if (!arriving)
-            PhoneMenuItem(
-              item.isBook ? HonuIcons.book : HonuIcons.play,
-              item.isBook
-                  ? 'Read'
-                  : items.length > 1 && item.isEpisode
-                  ? 'Open'
-                  : 'Play',
-              onTap,
-            ),
-          null,
-          phoneDownloadRow(jellyfin, [for (final x in items) x.item]),
-        ],
-      ),
+      // Nothing to play yet: its menu, to try again or stop it.
+      onTap: arriving ? menu : onTap,
+      onHold: menu,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
         child: Row(
@@ -377,7 +309,11 @@ class _Row extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: HonuPhoneText.meta.copyWith(
-                      color: arriving ? c.accentSage : c.textTertiary,
+                      color: d.problem != null && arriving
+                          ? c.error
+                          : arriving
+                          ? c.accentSage
+                          : c.textTertiary,
                     ),
                   ),
                 ],
@@ -404,77 +340,6 @@ class _Row extends StatelessWidget {
   }
 }
 
-/// The pod's download button (Figma M03 · M11): saves [items] to this
-/// phone; lit once they're here, when a tap offers to delete them.
-/// [onPressed] replaces the download (a series: pick episodes first).
-class PhoneDownloadButton extends StatelessWidget {
-  const PhoneDownloadButton({
-    super.key,
-    required this.jellyfin,
-    required this.items,
-    this.onPressed,
-    this.color,
-    this.from,
-  });
-  final Jellyfin jellyfin;
-  final List<MediaItem> items;
-
-  /// The playlist [items] are, if so (it shows offline as saved).
-  final MediaItem? from;
-  final VoidCallback? onPressed;
-
-  /// The ring's and mark's colour; the pod's icons' if none.
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: downloads,
-    builder: (context, _) {
-      final saved = [for (final i in items) downloads.of(i.id)];
-      final here = items.isNotEmpty && saved.every((d) => d?.done == true);
-      final coming = saved.any((d) => d != null && !d.done);
-      // All of them together: each saved one whole, the rest as far as
-      // they've come.
-      final progress = items.isEmpty
-          ? 0.0
-          : saved.fold(0.0, (sum, d) => sum + (d?.progress ?? 0)) /
-                items.length;
-      return PodButton(
-        icon: HonuIcons.download,
-        face: here || coming
-            ? DownloadMark(
-                progress: here ? 1 : progress,
-                // As the pod's other icons.
-                color: color ?? context.colors.textPrimary,
-              )
-            : null,
-        semanticLabel: here
-            ? 'Downloaded. Delete from this phone'
-            : coming
-            ? 'Downloading. Stop'
-            : 'Download to this phone',
-        selected: here || coming,
-        onPressed:
-            onPressed ??
-            () {
-              if (!here && !coming) {
-                return downloads.add(jellyfin, items, from: from);
-              }
-              showPhoneMenu(
-                context,
-                eyebrow: items.first.title,
-                title: here ? 'On this phone' : 'Downloading',
-                art: items.first.isTrack
-                    ? items.first.artBlurHash
-                    : items.first.blurHash(items.first.poster),
-                items: [phoneDownloadRow(jellyfin, items)],
-              );
-            },
-      );
-    },
-  );
-}
-
 /// No server and nothing kept from before (Figma M24d): said the same on
 /// every page that needs one, with the way to what's saved here. Honu
 /// checks by itself, so no try again (but see [onRetry]).
@@ -482,13 +347,13 @@ class PhoneOffline extends StatelessWidget {
   const PhoneOffline({
     super.key,
     required this.jellyfin,
-    this.text =
-        'Nothing from here is on this phone yet. What you download '
-        'plays and opens offline.',
+    this.text,
     this.onRetry,
   });
   final Jellyfin jellyfin;
-  final String text;
+
+  /// Why the page is empty (null: nothing here is downloaded).
+  final String? text;
 
   /// The server's there but this didn't load: says that instead, and
   /// offers to try again.
@@ -521,7 +386,9 @@ class PhoneOffline extends StatelessWidget {
             style: HonuPhoneText.button.copyWith(color: c.textPrimary),
           ),
           Text(
-            text,
+            text ??
+                'Nothing from here is on this $deviceWord yet. What you '
+                    'download plays and opens offline.',
             textAlign: TextAlign.center,
             style: HonuPhoneText.body.copyWith(color: c.textSecondary),
           ),
@@ -531,7 +398,7 @@ class PhoneOffline extends StatelessWidget {
           PhoneButton(
             label: 'Downloads',
             lit: onRetry == null,
-            onPressed: () => openPhoneDownloads(context, jellyfin),
+            onPressed: () => openDownloads(context, jellyfin),
           ),
         ],
       ),
@@ -554,7 +421,7 @@ class PhoneOfflineChip extends StatelessWidget {
             control: true,
             label: 'Offline',
             icon: HonuIcons.wifiOff,
-            onPressed: () => openPhoneDownloads(context, jellyfin),
+            onPressed: () => openDownloads(context, jellyfin),
           ),
   );
 }
@@ -578,11 +445,18 @@ class OfflineDim extends StatelessWidget {
     valueListenable: jellyfin.reachable,
     builder: (context, online, _) => online || downloads.has(item)
         ? child
-        : GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => showNotDownloaded(context),
-            onLongPress: () => showNotDownloaded(context),
-            child: IgnorePointer(child: Opacity(opacity: 0.35, child: child)),
+        : MergeSemantics(
+            child: Semantics(
+              label: 'Not downloaded',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => showNotDownloaded(context),
+                onLongPress: () => showNotDownloaded(context),
+                child: IgnorePointer(
+                  child: Opacity(opacity: 0.35, child: child),
+                ),
+              ),
+            ),
           ),
   );
 }
@@ -591,7 +465,6 @@ class OfflineDim extends StatelessWidget {
 void showNotDownloaded(BuildContext context) {
   final overlay = Overlay.of(context);
   if (_note?.mounted ?? false) return; // one at a time
-  final width = MediaQuery.sizeOf(context).width;
   final entry = _note = OverlayEntry(
     builder: (context) {
       final c = context.colors;
@@ -599,7 +472,8 @@ void showNotDownloaded(BuildContext context) {
         left: 24,
         right: 24,
         // Above the mini player and the tab bar.
-        bottom: phoneFloor(context) + phonePodPill(width - 48) * 2 + 20,
+        bottom:
+            phoneFloor(context) + phonePodPill(phonePodWidth(context)) * 2 + 20,
         child: IgnorePointer(
           child: Center(
             child: PlasticPill.soft(
@@ -615,12 +489,15 @@ void showNotDownloaded(BuildContext context) {
                       size: 18,
                       color: c.textSecondary,
                     ),
-                    Text(
-                      'Not downloaded. Connect to open it.',
-                      // Over the pages, with no page's text style under it.
-                      style: HonuPhoneText.body.copyWith(
-                        color: c.textPrimary,
-                        decoration: TextDecoration.none,
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        'Not downloaded. Connect to open it.',
+                        // Over the pages, with no page's text style under it.
+                        style: HonuPhoneText.body.copyWith(
+                          color: c.textPrimary,
+                          decoration: TextDecoration.none,
+                        ),
                       ),
                     ),
                   ],
@@ -639,76 +516,3 @@ void showNotDownloaded(BuildContext context) {
 }
 
 OverlayEntry? _note;
-
-/// A download's state in one mark (sized by its box): a ring filling in
-/// [color] while it comes, then a filled circle with a down arrow once it's
-/// on this phone.
-class DownloadMark extends StatelessWidget {
-  const DownloadMark({super.key, required this.progress, required this.color});
-
-  /// 0–1; 1: here.
-  final double progress;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _MarkPainter(progress, color, context.colors.ground),
-  );
-}
-
-class _MarkPainter extends CustomPainter {
-  _MarkPainter(this.progress, this.color, this.cut);
-  final double progress;
-  final Color color, cut;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final r = size.shortestSide / 2, c = size.center(Offset.zero);
-    if (progress >= 1) {
-      canvas.drawCircle(c, r, Paint()..color = color);
-      final arrow = Paint()
-        ..color = cut
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = r * 0.22
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
-      canvas
-        ..drawLine(c.translate(0, -r * 0.5), c.translate(0, r * 0.45), arrow)
-        ..drawPath(
-          Path()
-            ..moveTo(c.dx - r * 0.42, c.dy + r * 0.05)
-            ..lineTo(c.dx, c.dy + r * 0.47)
-            ..lineTo(c.dx + r * 0.42, c.dy + r * 0.05),
-          arrow,
-        );
-      return;
-    }
-    final w = r * 0.24;
-    final ring = Rect.fromCircle(center: c, radius: r - w / 2);
-    canvas.drawArc(
-      ring,
-      0,
-      6.2832,
-      false,
-      Paint()
-        ..color = color.withValues(alpha: 0.25)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = w,
-    );
-    canvas.drawArc(
-      ring,
-      -1.5708,
-      6.2832 * progress.clamp(0.0, 1.0),
-      false,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = w
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_MarkPainter old) =>
-      old.progress != progress || old.color != color || old.cut != cut;
-}

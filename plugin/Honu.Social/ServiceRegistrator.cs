@@ -1,6 +1,8 @@
 using System.IO;
+using Jellyfin.Data.Events.Users;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
+using MediaBrowser.Controller.Events;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,6 +20,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(new JamStore());
         serviceCollection.AddSingleton(new PartyStore());
         serviceCollection.AddSingleton(new QueueStore());
+        serviceCollection.AddScoped<IEventConsumer<UserDeletedEventArgs>, Forgetter>();
         serviceCollection.AddHostedService<PlaybackWatcher>();
     }
 }

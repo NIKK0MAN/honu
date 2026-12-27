@@ -8,6 +8,10 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/downloads/download_parts.dart';
+
+import '../ui/layout.dart' show phoneWindow;
+import '../features/open_page.dart';
 import '../features/playback/play.dart';
 
 import '../ui/plastic.dart';
@@ -29,20 +33,17 @@ import '../ui/sheet.dart' show PanelHost;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_artist.dart';
-import 'phone_downloads.dart';
 import 'phone_now_playing.dart';
 import 'phone_playlist_settings.dart';
 import 'phone_settings_panel.dart';
 import 'phone_song_menu.dart';
 import 'phone_sort_sheet.dart';
+import 'phone_details.dart';
 import 'phone_ui.dart';
 
 void openPhoneAlbum(BuildContext context, Jellyfin jf, MediaItem album) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PhoneAlbum(jellyfin: jf, album: album),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => itemPage(jf, album)));
 
 class PhoneAlbum extends StatefulWidget {
   const PhoneAlbum({super.key, required this.jellyfin, required this.album});
@@ -75,6 +76,9 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
 
   /// An admin: Settings opens the desktop's Library rows (Images, …).
   bool _library = false, _menu = false;
+
+  /// Sideways on an iPad: the Queue tab, as on the desktop's page.
+  bool _queue = false;
   final _scroll = ScrollController();
 
   /// Settings up, with the page back at its top: the cover shows above it.
@@ -154,26 +158,10 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
         );
   }
 
-  List<MediaItem> _saved() =>
-      _album.isPlaylist
-            // A playlist downloaded from its page: its songs, as they came.
-            ? [
-                for (final d in downloads.all.reversed)
-                  if (d.done &&
-                      Downloads.playlistsOf(d.item)
-                          .any((p) => p['Id'] == _album.id))
-                    d.item,
-              ]
-            : [
-                for (final d in downloads.all)
-                  if (d.done && d.item.albumId == _album.id) d.item,
-              ]
-        ..sort(
-          (a, b) => ((a.parentIndexNumber ?? 0) * 1000 + (a.indexNumber ?? 0))
-              .compareTo(
-                (b.parentIndexNumber ?? 0) * 1000 + (b.indexNumber ?? 0),
-              ),
-        );
+  List<MediaItem> _saved() => [
+    for (final d in downloads.songsOf(_album))
+      if (d.done) d.item,
+  ];
 
   MusicPlayer? get _music => HonuServices.maybeOf(context)?.music;
 
@@ -212,17 +200,105 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
     if (mounted) setState(() {});
   });
 
+  Widget _cover(BuildContext context) => switch (_album.cover) {
+    final cover? => HonuImage(
+      url: _jf.imageUrl(cover, maxWidth: phoneArtPixels),
+      headers: _jf.headers,
+      width: phoneArtPixels,
+      blurHash: _album.artBlurHash,
+    ),
+    null => ColoredBox(
+      color:
+          _repaint ??
+          blurHashColour(_album.artBlurHash) ??
+          context.colors.surfaceGlass,
+    ),
+  };
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PhoneArtPage(art: _cover(context), builder: _page);
+
+  /// The cover, its name, and whose it is; [about]: its length and format.
+  /// Beside the cover, in the desktop's order: whose above the name, the
+  /// rest under it.
+  Widget _head(BuildContext context, List<String> about) {
+    final c = context.colors;
+    final album = _album;
+    final beside = PhoneArtPage.beside(context) != null;
+    Widget line(String text) => Text(
+      HonuText.label(text),
+      maxLines: album.isPlaylist || beside ? 1 : null,
+      overflow: album.isPlaylist || beside ? TextOverflow.ellipsis : null,
+      style: HonuPhoneText.meta.copyWith(color: c.textSecondary),
+    );
+    final more = beside ? const <String>[] : about;
+    final parts = [
+      ?album.artist,
+      if (album.year != null) '${album.year}',
+      ...more,
+    ];
+    // A playlist: who made it, in the artist's place; it lists everyone who
+    // may edit it. An artist's name opens their page.
+    final whose = album.isPlaylist
+        ? PlaylistMakersBuilder(
+            jellyfin: _jf,
+            item: album,
+            builder: (context, makers) => makers == null && more.isEmpty
+                ? const SizedBox.shrink()
+                : GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: makers == null
+                        ? null
+                        : () => showPlaylistMakers(context, album, makers),
+                    child: line([?makers?.line, ...more].join(' · ')),
+                  ),
+          )
+        : parts.isEmpty
+        ? null
+        : PhoneTap(
+            label: parts.join(', '),
+            onTap: () => openPhoneArtistOf(context, _jf, album),
+            child: line(parts.join(beside ? '   /   ' : ' · ')),
+          );
+    final count = (_tracks ?? const []).length;
+    return PhoneCoverHead(
+      cover: _cover(context),
+      below: 12,
+      about: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: beside ? 8 : 4,
+        children: [
+          if (beside) ?whose,
+          Text(
+            album.name,
+            maxLines: beside ? 2 : null,
+            overflow: beside ? TextOverflow.ellipsis : null,
+            style: HonuPhoneText.title.copyWith(color: c.textPrimary),
+          ),
+          if (!beside)
+            ?whose
+          else
+            line(
+              [
+                album.isPlaylist ? 'Playlist' : 'Album',
+                if (count > 0) '$count song${count == 1 ? '' : 's'}',
+                ...about,
+              ].join(' · '),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _page(BuildContext context) {
     final c = context.colors;
     final album = _album;
     final tracks = _tracks ?? const <MediaItem>[];
-    final top = MediaQuery.paddingOf(context).top;
     // The album's colour (as the desktop's): the pod, and the page's
     // ground, as Now Playing's.
     final tint = _repaint ?? blurHashColour(album.artBlurHash);
-    final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
-    final cover = album.cover;
+    final base = artGround(context, tint);
     final total = tracks.fold(Duration.zero, (t, s) => t + s.runtime);
     // The pod has the count; the minutes and an album's format (FLAC) are
     // under its name.
@@ -233,13 +309,129 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
       if (tracks.isNotEmpty) shortLength(total),
       if (tracks.isNotEmpty && !album.isPlaylist) ?songFormats(tracks),
     ];
+    final beside = PhoneArtPage.beside(context) != null;
     final music = _music;
     // The pod and the gap under it: centred things sit above it.
     final podSpace = phoneFloor(context) + phonePodHeight(context);
     final screen = MediaQuery.sizeOf(context).height;
-    // The cover's bottom edge: Settings rises to it (as a film's art).
-    final coverBottom =
-        math.max(0.0, top - 11) + MediaQuery.sizeOf(context).width;
+    // Settings rises to the cover's bottom edge (as to a film's art).
+    final coverBottom = PhoneCoverHead.bottom(context);
+    final list = HoldOrDrag(
+      onHold: _songMenu,
+      builder: (start, end) => CustomScrollView(
+        controller: _scroll,
+        // Settings open: the page behind stays put.
+        physics: _menu ? const NeverScrollableScrollPhysics() : null,
+        slivers: [
+          if (!beside) SliverList.list(children: [_head(context, about)]),
+          if (_tracks == null)
+            // Songs on their way: the equaliser in the album's colour,
+            // centred between its name and the pod.
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: podSpace),
+                child: Center(
+                  child: PhoneLoading(color: artAccent(context, tint)),
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              // An empty playlist's prompt keeps clear of the pod.
+              padding: EdgeInsets.only(
+                bottom: tracks.isEmpty && _edits != null
+                    ? 0
+                    : phoneBottomRoom(context),
+              ),
+              // The song playing here, or on the device with the
+              // music (as the mini player shows it): its equaliser.
+              sliver: ListenableBuilder(
+                listenable: Listenable.merge([
+                  ?music?.changes, // not its clock
+                  devices,
+                ]),
+                builder: (context, _) {
+                  final here = music != null && music.active;
+                  final other = here ? null : devices.elsewhere;
+                  final playingId = here
+                      ? music.current?.id
+                      : other?.playing?.id;
+                  final paused = here ? !music.playing : other?.paused ?? true;
+                  final edits = _edits;
+                  Widget song(int i) => PhoneSwipeToQueue(
+                    jf: _jf,
+                    track: tracks[i],
+                    color: artAccent(context, tint),
+                    line: i != tracks.length - 1,
+                    child: ListenableBuilder(
+                      listenable: downloads,
+                      builder: (_, _) => _Song(
+                        track: tracks[i],
+                        index: i,
+                        playing: playingId == tracks[i].id,
+                        paused: paused,
+                        // The art's hue at sage's brightness: it shows
+                        // on the album's ground as sage does.
+                        accent: artAccent(context, tint),
+                        saved: downloads.of(tracks[i].id),
+                        onTap: () => _play(i),
+                        onMore: () => _songMenu(i),
+                        queueWith: _jf,
+                        playlist: _album.isPlaylist,
+                        // Editable: the drag's hold opens it.
+                        onHold: edits == null ? () => _songMenu(i) : null,
+                      ),
+                    ),
+                  );
+                  if (tracks.isEmpty && edits != null) {
+                    // Centred between the name and the pod; a tap
+                    // anywhere there goes to Albums.
+                    return SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => AddSongsPrompt.go(context),
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: podSpace),
+                          child: Center(
+                            child: AddSongsPrompt(
+                              accent: artAccent(context, tint),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  if (edits == null) {
+                    return SliverList.builder(
+                      itemCount: tracks.length,
+                      itemBuilder: (_, i) => song(i),
+                    );
+                  }
+                  return SliverReorderableList(
+                    itemCount: tracks.length,
+                    onReorderStart: start,
+                    onReorderEnd: end,
+                    onReorderItem: (from, to) =>
+                        setState(() => _tracks = edits.move(tracks, from, to)),
+                    proxyDecorator: (child, _, _) => PlasticPill.soft(
+                      base: c.surfaceFloat,
+                      radius: 14,
+                      child: child,
+                    ),
+                    itemBuilder: (_, i) => ReorderableDelayedDragStartListener(
+                      key: ValueKey((tracks[i].id, i)),
+                      index: i,
+                      child: song(i),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
     // Back closes Settings first; sheets opened over it take its colour.
     return PhoneTint(
       tint: tint,
@@ -258,248 +450,63 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
             backgroundColor: base,
             body: Stack(
               children: [
-                HoldOrDrag(
-                  onHold: _songMenu,
-                  builder: (start, end) => CustomScrollView(
-                    controller: _scroll,
-                    // Settings open: the page behind stays put.
-                    physics: _menu
-                        ? const NeverScrollableScrollPhysics()
-                        : null,
-                    slivers: [
-                      SliverList.list(
-                        children: [
-                          // The page's colour behind the clock and camera; the cover
-                          // in from the sides and under the camera as Now Playing's.
-                          SizedBox(
-                            height: math.max(0.0, top - 11) + 2 * phoneArtSide,
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: phoneArtSide,
-                            ),
-                            child: LayoutBuilder(
-                              builder: (context, box) => SizedBox(
-                                child: SizedBox.square(
-                                  dimension: box.maxWidth,
-                                  child: cover == null
-                                      ? ColoredBox(
-                                          color: tint ?? c.surfaceGlass,
-                                        )
-                                      : HonuImage(
-                                          url: _jf.imageUrl(
-                                            cover,
-                                            maxWidth: 1200,
-                                          ),
-                                          headers: _jf.headers,
-                                          width: 1200,
-                                          blurHash: album.artBlurHash,
-                                        ),
-                                ),
+                if (!beside)
+                  list
+                else
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _head(context, about),
+                      if (music != null) ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: PhoneTabsPill(
+                            tabs: [
+                              (
+                                'album',
+                                album.isPlaylist ? 'Playlist' : 'Album',
                               ),
-                            ),
-                          ),
-                          // Its name under the cover where Now Playing has the song's.
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 4,
-                              children: [
-                                Text(
-                                  album.name,
-                                  style: HonuPhoneText.title.copyWith(
-                                    color: c.textPrimary,
-                                  ),
-                                ),
-                                // The artist's name opens their page (a
-                                // playlist has none: no empty line).
-                                // A playlist: who made it, in the
-                                // artist's place; it lists everyone who
-                                // may edit it.
-                                if (album.isPlaylist)
-                                  PlaylistMakersBuilder(
-                                    jellyfin: _jf,
-                                    item: album,
-                                    builder: (context, makers) =>
-                                        makers == null && about.isEmpty
-                                        ? const SizedBox.shrink()
-                                        : GestureDetector(
-                                            behavior: HitTestBehavior.opaque,
-                                            onTap: makers == null
-                                                ? null
-                                                : () => showPlaylistMakers(
-                                                    context,
-                                                    album,
-                                                    makers,
-                                                  ),
-                                            child: Text(
-                                              HonuText.label(
-                                                [
-                                                  ?makers?.line,
-                                                  ...about,
-                                                ].join(' · '),
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: HonuPhoneText.meta
-                                                  .copyWith(
-                                                    color: c.textSecondary,
-                                                  ),
-                                            ),
-                                          ),
-                                  )
-                                else if (album.artist != null ||
-                                    album.year != null ||
-                                    about.isNotEmpty)
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () =>
-                                        openPhoneArtistOf(context, _jf, album),
-                                    child: Text(
-                                      HonuText.label(
-                                        [
-                                          ?album.artist,
-                                          if (album.year != null)
-                                            '${album.year}',
-                                          ...about,
-                                        ].join(' · '),
-                                      ),
-                                      style: HonuPhoneText.meta.copyWith(
-                                        color: c.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_tracks == null)
-                        // Songs on their way: the equaliser in the album's colour,
-                        // centred between its name and the pod.
-                        SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: Padding(
-                            padding: EdgeInsets.only(bottom: podSpace),
-                            child: Center(
-                              child: PhoneLoading(
-                                color: artAccent(context, tint),
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        SliverPadding(
-                          // An empty playlist's prompt keeps clear of the pod.
-                          padding: EdgeInsets.only(
-                            bottom: tracks.isEmpty && _edits != null
-                                ? 0
-                                : phoneBottomRoom(context),
-                          ),
-                          // The song playing here, or on the device with the
-                          // music (as the mini player shows it): its equaliser.
-                          sliver: ListenableBuilder(
-                            listenable: Listenable.merge([
-                              ?music,
-                              devices,
-                              downloads,
-                            ]),
-                            builder: (context, _) {
-                              final here = music != null && music.active;
-                              final other = here ? null : devices.elsewhere;
-                              final playingId = here
-                                  ? music.current?.id
-                                  : other?.playing?.id;
-                              final paused = here
-                                  ? !music.playing
-                                  : other?.paused ?? true;
-                              final edits = _edits;
-                              Widget song(int i) => PhoneSwipeToQueue(
-                                jf: _jf,
-                                track: tracks[i],
-                                color: artAccent(context, tint),
-                                line: i != tracks.length - 1,
-                                child: _Song(
-                                  track: tracks[i],
-                                  index: i,
-                                  playing: playingId == tracks[i].id,
-                                  paused: paused,
-                                  // The art's hue at sage's brightness: it shows
-                                  // on the album's ground as sage does.
-                                  accent: artAccent(context, tint),
-                                  saved: downloads.of(tracks[i].id),
-                                  onTap: () => _play(i),
-                                  onMore: () => _songMenu(i),
-                                  queueWith: _jf,
-                                  playlist: _album.isPlaylist,
-                                  // Editable: the drag's hold opens it.
-                                  onHold: edits == null
-                                      ? () => _songMenu(i)
-                                      : null,
-                                ),
-                              );
-                              if (tracks.isEmpty && edits != null) {
-                                // Centred between the name and the pod; a tap
-                                // anywhere there goes to Albums.
-                                return SliverFillRemaining(
-                                  hasScrollBody: false,
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => AddSongsPrompt.go(context),
-                                    child: Padding(
-                                      padding: EdgeInsets.only(
-                                        bottom: podSpace,
-                                      ),
-                                      child: Center(
-                                        child: AddSongsPrompt(
-                                          accent: artAccent(context, tint),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }
-                              if (edits == null) {
-                                return SliverToBoxAdapter(
-                                  child: Column(
-                                    children: [
-                                      for (var i = 0; i < tracks.length; i++)
-                                        song(i),
-                                    ],
-                                  ),
-                                );
-                              }
-                              return SliverReorderableList(
-                                itemCount: tracks.length,
-                                onReorderStart: start,
-                                onReorderEnd: end,
-                                onReorderItem: (from, to) => setState(
-                                  () => _tracks = edits.move(tracks, from, to),
-                                ),
-                                proxyDecorator: (child, _, _) =>
-                                    PlasticPill.soft(
-                                      base: c.surfaceFloat,
-                                      radius: 14,
-                                      child: child,
-                                    ),
-                                itemBuilder: (_, i) =>
-                                    ReorderableDelayedDragStartListener(
-                                      key: ValueKey((tracks[i].id, i)),
-                                      index: i,
-                                      child: song(i),
-                                    ),
-                              );
-                            },
+                              ('queue', 'Queue'),
+                            ],
+                            chosen: _queue ? 'queue' : 'album',
+                            onChoose: (id) =>
+                                setState(() => _queue = id == 'queue'),
+                            margin: 24,
                           ),
                         ),
+                        const SizedBox(height: 12),
+                      ],
+                      Expanded(
+                        child: !_queue || music == null
+                            ? list
+                            : Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: podSpace + phoneGap,
+                                ),
+                                child: ListenableBuilder(
+                                  listenable: music.changes,
+                                  builder: (context, _) => music.active
+                                      ? PhoneQueueList(
+                                          music: music,
+                                          accent: artAccent(context, tint),
+                                        )
+                                      : Center(
+                                          child: Text(
+                                            'Nothing playing',
+                                            style: HonuPhoneText.body.copyWith(
+                                              color: c.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                      ),
                     ],
                   ),
-                ),
                 PhoneClockShade(ground: base),
                 Positioned(
-                  left: 24,
-                  right: 24,
+                  left: phonePodSide(context),
+                  right: phonePodSide(context),
                   bottom: phoneFloor(context),
                   child: LayoutBuilder(
                     builder: (context, box) => PhonePod(
@@ -546,14 +553,16 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                                 child: FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: Text(
-                                    HonuText.label(songs),
+                                    HonuText.label(
+                                      beside ? about.join(' · ') : songs,
+                                    ),
                                     maxLines: 1,
                                     style: podLabel(context),
                                   ),
                                 ),
                               ),
                             ),
-                            PhoneDownloadButton(
+                            DownloadButton(
                               jellyfin: _jf,
                               items: tracks,
                               from: _album,
@@ -583,31 +592,37 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                   height: screen - coverBottom,
                   child: !_settings
                       ? const SizedBox()
-                      : ColoredBox(
-                          color: base,
-                          child: PhoneSettingsPanel(
-                            eyebrow: album.title,
-                            title: 'Options',
-                            rows: album.isPlaylist
-                                ? playlistRows(
-                                    _body.currentContext ?? context,
-                                    _jf,
-                                    album,
-                                    rights: _rights,
-                                    songs: tracks,
-                                    close: () => setState(() => _menu = false),
-                                    deleted: () {
-                                      if (mounted) Navigator.of(context).pop();
-                                    },
-                                  )
-                                : libraryRows(
-                                    _body.currentContext ?? context,
-                                    _jf,
-                                    album,
-                                    changed: _reload,
-                                  ),
-                            onBack: () => setState(() => _menu = false),
-                            onClose: () => setState(() => _menu = false),
+                      : BlockSemantics(
+                          blocking: _menu,
+                          child: ColoredBox(
+                            color: base,
+                            child: PhoneSettingsPanel(
+                              eyebrow: album.title,
+                              title: 'Options',
+                              rows: album.isPlaylist
+                                  ? playlistRows(
+                                      _body.currentContext ?? context,
+                                      _jf,
+                                      album,
+                                      rights: _rights,
+                                      songs: tracks,
+                                      close: () =>
+                                          setState(() => _menu = false),
+                                      deleted: () {
+                                        if (mounted) {
+                                          Navigator.of(context).pop();
+                                        }
+                                      },
+                                    )
+                                  : libraryRows(
+                                      _body.currentContext ?? context,
+                                      _jf,
+                                      album,
+                                      changed: _reload,
+                                    ),
+                              onBack: () => setState(() => _menu = false),
+                              onClose: () => setState(() => _menu = false),
+                            ),
                           ),
                         ),
                 ),
@@ -671,51 +686,121 @@ class _Song extends StatelessWidget {
         saved: saved,
       );
     }
-    final bars = MusicEqualiser(
+    Widget bars(bool lit) => MusicEqualiser(
       moving: !paused,
-      color: accent ?? c.accentSage,
+      color: lit ? c.focusOn : accent ?? c.accentSage,
       fps: 30,
     );
     return PhoneTap(
+      look: PhoneLook.face,
       label: spokenSong(track, playing: playing, paused: paused),
       onTap: onTap,
       onHold: onHold,
       actions: {if (onHold == null) 'More options': onMore, ...actions},
-      child: SizedBox(
-        height: math.max(52, textRoom(context, 28)),
-        child: Row(
-          spacing: 12,
-          children: [
-            SizedBox(
-              width: 20,
-              child: playing
-                  ? bars
-                  : Text(
-                      '${track.indexNumber ?? index + 1}',
-                      textAlign: TextAlign.center,
-                      style: HonuPhoneText.label.copyWith(
-                        color: c.textSecondary,
+      child: PhoneRowFace(
+        builder: (context, lit) => SizedBox(
+          height: math.max(52, textRoom(context, 28)),
+          child: Row(
+            spacing: 12,
+            children: [
+              SizedBox(
+                width: 20,
+                child: playing
+                    ? bars(lit)
+                    : Text(
+                        '${track.indexNumber ?? index + 1}',
+                        textAlign: TextAlign.center,
+                        style: HonuPhoneText.label.copyWith(
+                          color: lit ? c.focusOn : c.textSecondary,
+                        ),
                       ),
-                    ),
-            ),
-            Expanded(
-              child: Text(
-                track.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: (playing ? HonuPhoneText.bodyMedium : HonuPhoneText.body)
-                    .copyWith(color: c.textPrimary),
               ),
-            ),
-            if (saved case final d?) PhoneSaved(d, accent: accent),
-            PhoneSongEnd(
-              length: track.runtime,
-              color: c.textSecondary,
-              onMore: onMore,
-            ),
-          ],
+              Expanded(
+                child: Text(
+                  track.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      (playing ? HonuPhoneText.bodyMedium : HonuPhoneText.body)
+                          .copyWith(color: lit ? c.focusOn : c.textPrimary),
+                ),
+              ),
+              if (saved case final d?) PhoneSaved(d, accent: accent),
+              PhoneSongEnd(
+                length: track.runtime,
+                color: lit ? c.focusOn : c.textSecondary,
+                onMore: onMore,
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// An album's or artist's top: the page's colour behind the clock and
+/// camera, its cover in from the sides and under the camera as Now
+/// Playing's, and its name under it where Now Playing has the song's. On an
+/// iPad the cover runs to the edges; with the art beside the page
+/// ([PhoneArtPage]) only the name is here.
+class PhoneCoverHead extends StatelessWidget {
+  const PhoneCoverHead({
+    super.key,
+    required this.cover,
+    required this.about,
+    this.below = 0,
+  });
+  final Widget cover;
+  final Widget about;
+
+  /// Room under the name.
+  final double below;
+
+  static double _above(BuildContext context) =>
+      math.max(0.0, MediaQuery.paddingOf(context).top - 11) + 2 * phoneArtSide;
+
+  /// The cover's bottom edge (beside it: under the clock).
+  static double bottom(BuildContext context) =>
+      PhoneArtPage.beside(context) != null
+      ? MediaQuery.paddingOf(context).top + 8
+      : phoneWide(context)
+      // A cover shows whole: its lettering often runs to its edges.
+      ? PhoneArtPage.topArt(context, under: 320)
+      : phoneWindow // no camera to keep clear of: to the window's edges
+      ? MediaQuery.sizeOf(context).width
+      : _above(context) + MediaQuery.sizeOf(context).width - 2 * phoneArtSide;
+
+  @override
+  Widget build(BuildContext context) {
+    final beside = PhoneArtPage.beside(context) != null;
+    final wide = phoneWide(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (beside)
+          SizedBox(height: bottom(context))
+        else if (wide || phoneWindow)
+          SizedBox(height: bottom(context), child: cover)
+        else ...[
+          SizedBox(height: _above(context)),
+          Center(
+            child: SizedBox.square(
+              dimension: bottom(context) - _above(context),
+              child: cover,
+            ),
+          ),
+        ],
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            24,
+            wide || beside ? 24 : 14,
+            24,
+            wide || beside ? below + 8 : below,
+          ),
+          child: about,
+        ),
+      ],
     );
   }
 }

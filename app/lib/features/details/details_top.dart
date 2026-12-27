@@ -120,6 +120,7 @@ class _Top extends StatelessWidget {
     required this.next,
     required this.onPlay,
     required this.onFavorite,
+    this.onDownload,
     this.onTrailer,
     required this.playNode,
     required this.settingsNode,
@@ -160,6 +161,9 @@ class _Top extends StatelessWidget {
   final MediaItem? next;
   final VoidCallback onPlay;
   final VoidCallback onFavorite;
+
+  /// A show's download button.
+  final VoidCallback? onDownload;
 
   /// The trailer, when there is one.
   final VoidCallback? onTrailer;
@@ -279,7 +283,14 @@ class _Top extends StatelessWidget {
                 ] else
                   const SizedBox(height: 32),
                 if (item.overview case final overview?)
-                  Flexible(child: LongText(overview, focusNode: overviewNode)),
+                  Flexible(
+                    child: LongText(
+                      overview,
+                      focusNode: overviewNode,
+                      // A window taller than a screen has room for more.
+                      lines: 6 + math.max(0, splitHeight(context) - 1200) ~/ 38,
+                    ),
+                  ),
                 const SizedBox(height: 40),
                 if ((item.isSeries || item.isCollection) && next != null) ...[
                   Text(
@@ -340,7 +351,7 @@ class _Top extends StatelessWidget {
                       // that opens the Version menu out of the pod.
                       child: onVersions == null
                           ? HonuMarquee(
-                              podLine,
+                              HonuText.label(podLine),
                               active: true,
                               style: podLabel(context),
                             )
@@ -357,7 +368,7 @@ class _Top extends StatelessWidget {
                                     vertical: 10,
                                   ),
                                   child: Text(
-                                    podLine,
+                                    HonuText.label(podLine),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: HonuText.labelStyle.copyWith(
@@ -372,6 +383,14 @@ class _Top extends StatelessWidget {
                     ),
                   ),
                 ),
+                // A show: choose the episodes first.
+                if (canDownload && !item.isCollection)
+                  DownloadButton(
+                    jellyfin: jellyfin,
+                    items: item.isSeries ? const [] : [item],
+                    from: item.isSeries ? item : null,
+                    onPressed: item.isSeries ? onDownload : null,
+                  ),
                 if (onSettings case final open?)
                   PodButton(
                     icon: HonuIcons.settings,
@@ -380,7 +399,7 @@ class _Top extends StatelessWidget {
                     focusNode: settingsNode,
                     onPressed: open,
                   )
-                else
+                else if (!canDownload || item.isCollection)
                   // Balances the favourite button so the line sits centred.
                   const SizedBox(width: 52),
               ],

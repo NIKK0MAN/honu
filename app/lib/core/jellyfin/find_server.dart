@@ -14,7 +14,12 @@ Future<({Jellyfin jf, ServerInfo info})> findServer(
     return (jf: jf, info: await jf.publicInfo());
   }
 
-  final plain = normalizeServerAddress(typed).toString();
+  final String plain;
+  try {
+    plain = normalizeServerAddress(typed).toString();
+  } on FormatException catch (e) {
+    throw JellyfinException(JellyfinError.unreachable, e.message);
+  }
   if (typed.contains('://')) return at(plain);
   final secure = normalizeServerAddress('https://${typed.trim()}').toString();
   JellyfinException? refused;

@@ -12,12 +12,14 @@ import '../core/playback/jams.dart';
 import '../features/music/delete_playlist.dart';
 import '../features/music/new_playlist.dart';
 import '../features/onboarding/services.dart';
-import '../features/playback/item_menu.dart' show userDataChanged;
+import '../ui/reload_on_save.dart' show userDataChanged;
 import '../features/playback/play.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
-import '../ui/layout.dart' show refreshPages;
+import '../ui/layout.dart' show deviceWord, refreshPages;
 import '../ui/pod.dart' show formatTime;
+import '../features/downloads/download_parts.dart'
+    show downloadAlbum, downloadChoice;
 import 'phone_artist.dart';
 import 'phone_details.dart';
 import 'phone_sort_sheet.dart';
@@ -91,44 +93,20 @@ Future<void> showPhoneMenu(
   );
 }
 
-/// This phone's copy of [items]: save them, or (saved or on their way)
-/// delete them again.
+/// [downloadChoice], as a row.
 PhoneMenuItem phoneDownloadRow(Jellyfin jf, List<MediaItem> items) {
-  final saved = [for (final i in items) downloads.of(i.id)];
-  final here = items.isNotEmpty && saved.every((d) => d?.done == true);
-  final coming = saved.any((d) => d != null && !d.done);
-  void remove() {
-    for (final i in items) {
-      downloads.remove(i.id);
-    }
-  }
-
-  return here
-      ? PhoneMenuItem(
-          HonuIcons.del,
-          'Delete from this phone',
-          remove,
-          danger: true,
-        )
-      : coming
-      ? PhoneMenuItem(HonuIcons.del, 'Stop downloading', remove)
-      : PhoneMenuItem(
-          HonuIcons.download,
-          'Download to this phone',
-          () => downloads.add(jf, items),
-        );
+  final c = downloadChoice(jf, items);
+  return PhoneMenuItem(c.icon, c.label, c.act, danger: c.danger);
 }
 
 /// An album's or playlist's menu, as the desktop's: edit it (a playlist you
 /// may change); play, shuffle, next, last (a jam guest: add it to the jam);
 /// favourite, save it here; its artist.
-/// [onDeleted] runs once you delete the playlist (its page closes).
 Future<void> showPhoneAlbumMenu(
   BuildContext context,
   Jellyfin jf,
-  MediaItem album, {
-  VoidCallback? onDeleted,
-}) async {
+  MediaItem album,
+) async {
   final music = HonuServices.maybeOf(context)?.music;
   // The songs are fetched only when a row needs them.
   Future<List<MediaItem>> songs() async {
@@ -141,13 +119,7 @@ Future<void> showPhoneAlbumMenu(
 
   final count = album.childCount;
   // Its songs saved here, or on their way.
-  final kept = [
-    for (final d in downloads.all)
-      if (album.isPlaylist
-          ? Downloads.playlistsOf(d.item).any((p) => p['Id'] == album.id)
-          : d.item.albumId == album.id)
-        d,
-  ];
+  final kept = downloads.songsOf(album);
   return showPhoneMenu(
     context,
     eyebrow: [
@@ -194,26 +166,21 @@ Future<void> showPhoneAlbumMenu(
       PhoneMenuItem(
         HonuIcons.heart,
         album.isFavorite ? 'Remove from favourites' : 'Add to favourites',
-        () async {
-          final on = !album.isFavorite;
-          try {
-            await jf.setFavorite(album.id, on);
-          } on JellyfinException {
-            return;
-          }
-          album.setUserData(favorite: on);
-        },
+        () => toggleFavourite(jf, album, () {}),
       ),
-      if (kept.any((d) => !d.done) ||
-          (kept.isNotEmpty && kept.length >= (count ?? 1)))
+      if (kept.any((d) => !d.done) || (kept.isNotEmpty && kept.length == count))
         phoneDownloadRow(jf, [for (final d in kept) d.item])
-      else
+      else ...[
         PhoneMenuItem(
           HonuIcons.download,
-          'Download to this phone',
-          () async => downloads.add(jf, await songs(), from: album),
+          'Download to this $deviceWord',
+          () => downloadAlbum(context, jf, album),
           value: count == null ? null : '$count song${count == 1 ? '' : 's'}',
         ),
+        // Part of it is here (or how many it has isn't known).
+        if (kept.isNotEmpty)
+          phoneDownloadRow(jf, [for (final d in kept) d.item]),
+      ],
       null,
       if (album.artistRef case final artist? when !album.isPlaylist)
         PhoneMenuItem(
@@ -244,7 +211,6 @@ Future<void> showPhoneAlbumMenu(
                       if (!context.mounted) return;
                       if (await confirmDeletePlaylist(context, jf, album)) {
                         refreshPages.value++;
-                        onDeleted?.call();
                       }
                     }, danger: true),
                 ],
@@ -255,7 +221,7 @@ Future<void> showPhoneAlbumMenu(
 }
 
 /// A film's, series', episode's or book's menu, as the desktop's: play (or
-/// resume); watched, favourite, this phone's copy; its page (an episode's
+/// resume); watched, favourite, this device's copy; its page (an episode's
 /// and its show's). [onChanged]: after watched or favourite changed.
 Future<void> showPhoneItemMenu(
   BuildContext context,

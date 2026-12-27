@@ -8,6 +8,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
+import '../playback/open_item.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/layout.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -27,7 +29,6 @@ import '../../ui/tokens.dart';
 import '../library/explore_page.dart';
 import '../music/cover_tint.dart';
 import '../onboarding/services.dart';
-import 'book_page.dart';
 
 class BooksView extends StatefulWidget {
   const BooksView({
@@ -249,11 +250,9 @@ class _BooksViewState extends State<BooksView> {
     );
   }
 
-  void _open(MediaItem book) => Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => BookPage(jellyfin: _jf, book: book),
-    ),
-  );
+  void _open(MediaItem book) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => itemPage(_jf, book)));
 
   /// The shelves for the chosen view: one for everything, or one per
   /// author / series (books in no series go last, together).
@@ -353,11 +352,11 @@ class _BooksViewState extends State<BooksView> {
                             focusNode: _exploreNode,
                             onPressed: () => Navigator.of(context).push(
                               MaterialPageRoute(
-                                builder: (_) => ExplorePage.books(
+                                builder: (context) => ExplorePage.books(
                                   jellyfin: _jf,
                                   libraryId: widget.library.id,
                                   choice: _choice,
-                                  onOpen: _open,
+                                  onOpen: (b) => openItem(context, _jf, b),
                                 ),
                               ),
                             ),
@@ -571,18 +570,25 @@ class _ShelfState extends State<_Shelf> {
   void _centre(int i) {
     setState(() => _focused = i);
     if (!_row.hasClients) return;
-    var left = 96.0;
-    for (final b in widget.books.take(i)) {
-      left += _spineWidth(b) + _gap;
-    }
     final p = _row.position;
-    final to = left + _coverSize.width / 2 - p.viewportDimension / 2;
+    final to = _middleOf(i) - p.viewportDimension / 2;
     _row.animateTo(
       to.clamp(0.0, math.max(0.0, p.maxScrollExtent + _coverSize.width)),
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
     );
   }
+
+  /// The middle of book [i], open, along the whole shelf.
+  double _middleOf(int i) {
+    var left = 96.0;
+    for (final b in widget.books.take(i)) {
+      left += _spineWidth(b) + _gap;
+    }
+    return left + _coverSize.width / 2;
+  }
+
+  int? _captioned; // the last book under the pointer: its caption fades there
 
   @override
   Widget build(BuildContext context) {
@@ -593,6 +599,12 @@ class _ShelfState extends State<_Shelf> {
     // Grouped (by author or series): the caption sits under its own shelf,
     // left-aligned with it; on the one shelf of All, centred.
     final grouped = widget.label != null;
+    // The pointer doesn't move the shelf to centre its book, so there the
+    // caption goes to the book.
+    if (_hovered != null) _captioned = _hovered;
+    final under = !grouped && pointerInUse.value && _row.hasClients
+        ? _captioned
+        : null;
     return Focus(
       focusNode: widget.group,
       // The caption shows only on the shelf you're in, so it can't be read
@@ -655,8 +667,14 @@ class _ShelfState extends State<_Shelf> {
             child: AnimatedOpacity(
               opacity: book == null || !(_inside || _hovered != null) ? 0 : 1,
               duration: const Duration(milliseconds: 150),
-              child: Padding(
-                padding: EdgeInsets.only(left: grouped ? 96 : 0),
+              child: CustomSingleChildLayout(
+                delegate: _CaptionPlace(
+                  grouped
+                      ? 0
+                      : under == null
+                      ? null
+                      : _middleOf(under) - _row.offset,
+                ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.start,
                   crossAxisAlignment: grouped
@@ -703,6 +721,28 @@ class _ShelfState extends State<_Shelf> {
       ),
     );
   }
+}
+
+/// A caption centred on [middle] (null: on the page), inside the margins.
+class _CaptionPlace extends SingleChildLayoutDelegate {
+  const _CaptionPlace(this.middle);
+  final double? middle;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints box) =>
+      box.loosen().deflate(const EdgeInsets.symmetric(horizontal: 96));
+
+  @override
+  Offset getPositionForChild(Size size, Size child) => Offset(
+    ((middle ?? size.width / 2) - child.width / 2).clamp(
+      96,
+      math.max(96, size.width - 96 - child.width),
+    ),
+    0,
+  );
+
+  @override
+  bool shouldRelayout(_CaptionPlace old) => old.middle != middle;
 }
 
 /// A book on the shelf: a spine in the cover's colour with its title down

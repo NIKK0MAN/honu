@@ -64,7 +64,7 @@ class HonuColors extends ThemeExtension<HonuColors> {
     statusOnline: Color(0xFFB5C499),
     statusAway: Color(0xFFDEC79E),
     statusDnd: Color(0xFFD98C73),
-    error: Color(0xFFD98C73),
+    error: Color(0xFFDD9279),
     overlayDim: Color(0x73131512),
     shadow: Color(0x80000000),
   );
@@ -205,10 +205,6 @@ abstract final class HonuPhoneText {
 abstract final class HonuEffects {
   static List<BoxShadow> lift(HonuColors c) => [
     BoxShadow(color: c.shadow, blurRadius: 50, offset: const Offset(0, 24)),
-  ];
-
-  static List<BoxShadow> pod(HonuColors c) => [
-    BoxShadow(color: c.shadow, blurRadius: 50, offset: const Offset(0, 20)),
   ];
 
   /// Background blur sigma for glass, pods (40 in Figma) and sheets (60).

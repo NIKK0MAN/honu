@@ -6,9 +6,11 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/desktop_bridge.dart';
 import '../../core/downloads.dart' show byteSize, downloads;
 import '../../core/image_store.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../downloads/download_parts.dart' show openDownloads;
 import '../../core/updates.dart';
 import '../../core/session/settings.dart';
 import '../../ui/focusable.dart';
@@ -29,9 +31,14 @@ import '../../ui/pod_lane.dart';
 import '../../ui/pod_menu.dart';
 import '../../ui/icons.dart';
 import '../../phone/phone_sort_sheet.dart'
-    show PhoneMenuRow, PhoneMenuSection, PhoneRadio, phoneSwitch;
+    show PhoneMenuRow, PhoneMenuSection, phoneSwitch;
 import '../../phone/phone_ui.dart'
-    show PhoneBack, PhoneClockShade, PhoneHeading, phoneBottomRoom;
+    show
+        PhoneBack,
+        PhoneClockShade,
+        PhoneHeading,
+        phoneBottomRoom,
+        phoneRowsSide;
 
 enum _Section {
   profile('Profile'),
@@ -94,6 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    holdSettingsMenu(this, false);
     _scroll.dispose();
     _opener.dispose();
     super.dispose();
@@ -105,6 +113,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    holdSettingsMenu(this, true);
     _load();
   }
 
@@ -125,11 +134,8 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  static const _statuses = {
-    HonuStatus.online: 'Online',
-    HonuStatus.away: 'Away',
-    HonuStatus.doNotDisturb: 'Do not disturb',
-    HonuStatus.invisible: 'Invisible',
+  static final _statuses = {
+    for (final s in HonuStatus.values) s: statusName(s),
   };
 
   /// Ends this profile's sign-in on this device (and on the server). With
@@ -137,9 +143,22 @@ class _SettingsPageState extends State<SettingsPage> {
   /// and picking it asks for the password again.
   Future<void> _signOut({bool remove = false}) async {
     final services = HonuServices.of(context);
-    services.music?.stop();
     final profile = profileOf(context, _jf);
+    if (remove &&
+        downloads.all.any((d) => d.of.containsKey(_jf.userId)) &&
+        !await askFirst(
+          context,
+          eyebrow: 'Remove profile',
+          title: profile?.userName ?? 'This profile',
+          body: 'What it downloaded to this $deviceWord is deleted too.',
+          yes: 'Remove profile',
+        )) {
+      return;
+    }
+    services.music?.stop();
     var ended = true;
+    downloads.stop(_jf);
+    if (remove) downloads.forget();
     try {
       await _jf.logout();
     } on JellyfinException catch (e) {
@@ -180,12 +199,29 @@ class _SettingsPageState extends State<SettingsPage> {
     eyebrow: 'About',
     title: 'Privacy',
     body:
-        'No analytics and no ads. Honu contacts your Jellyfin server, GitHub '
-        'for updates, and YouTube or another site when you play a trailer. '
+        'No analytics and no ads. Honu contacts your Jellyfin server, '
+        '${storeBuild ? '' : 'GitHub for updates, '}YouTube or another site '
+        'when you play a trailer, picture sites when you pick new art, and '
+        'your home network to find servers and jams. '
         'If your server has Honu Social, people on it see your status, what '
         'you play in any Jellyfin app, your favourites and your ratings. '
-        'Invisible hides all of that except reviews.',
+        'Invisible hides all of that, except ratings and reviews on a '
+        'title’s own page.',
   );
+
+  Future<void> _unblock(Social social, String id) async {
+    try {
+      await social.block(id, on: false);
+    } on JellyfinException {
+      if (!mounted) return;
+      await showNote(
+        context,
+        eyebrow: 'Blocked people',
+        title: 'That didn’t work',
+        body: 'The server didn’t answer. Try again in a moment.',
+      );
+    }
+  }
 
   String _language(String key) {
     final code = _config?[key] as String?;
@@ -197,7 +233,11 @@ class _SettingsPageState extends State<SettingsPage> {
   /// The sections with something to set on this device.
   List<_Section> get _sections => [
     for (final s in _Section.values)
-      if (s != _Section.storage || ImageStore.used || Platform.isIOS) s,
+      if ((s != _Section.storage || ImageStore.used || Platform.isIOS) &&
+          // Only the Home artwork on a phone, and an iPad's is always a
+          // backdrop (a poster is too tall).
+          (s != _Section.appearance || !onPhone || !isTablet))
+        s,
   ];
 
   /// Opens a list of choices as a level in the panel; picking one sets it
@@ -216,7 +256,6 @@ class _SettingsPageState extends State<SettingsPage> {
         rows: () => [
           for (final e in options.entries)
             PodMenuRow(
-              page: true,
               label: e.value,
               checked: e.key == current,
               start: e.key == current,
@@ -266,7 +305,6 @@ class _SettingsPageState extends State<SettingsPage> {
     bool danger = false,
     VoidCallback? onSelect,
   }) => PodMenuRow(
-    page: true,
     on: on,
     danger: danger,
     heading: heading,
@@ -383,56 +421,58 @@ class _SettingsPageState extends State<SettingsPage> {
                                 72,
                                 54,
                               ),
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 180),
-                                layoutBuilder: (current, previous) => Stack(
-                                  alignment: Alignment.topLeft,
-                                  children: [...previous, ?current],
-                                ),
-                                child: level == null
-                                    ? Column(
-                                        key: ValueKey(_section),
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          PanelHeading(
-                                            eyebrow: 'Settings',
-                                            title: _section.label,
-                                            onBack: () => FocusManager
-                                                .instance
-                                                .primaryFocus
-                                                ?.focusInDirection(
-                                                  TraversalDirection.left,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 24),
-                                          ..._rows(context, settings),
-                                        ],
-                                      )
-                                    : _notes(
-                                        level.text != null,
-                                        Column(
-                                          key: ValueKey(level.title),
+                              child: RowReach(
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 180),
+                                  layoutBuilder: (current, previous) => Stack(
+                                    alignment: Alignment.topLeft,
+                                    children: [...previous, ?current],
+                                  ),
+                                  child: level == null
+                                      ? Column(
+                                          key: ValueKey(_section),
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            PodMenuPanel(
-                                              eyebrow: _section.label,
-                                              title: level.title,
-                                              onBack: _closeLevel,
-                                              onDownFromLast: () {},
-                                              rows: level.rows(),
+                                            PanelHeading(
+                                              eyebrow: 'Settings',
+                                              title: _section.label,
+                                              onBack: () => FocusManager
+                                                  .instance
+                                                  .primaryFocus
+                                                  ?.focusInDirection(
+                                                    TraversalDirection.left,
+                                                  ),
                                             ),
-                                            if (level.text case final text?)
-                                              Text(
-                                                text,
-                                                style: HonuText.body.copyWith(
-                                                  color: c.textPrimary,
-                                                ),
-                                              ),
+                                            const SizedBox(height: 24),
+                                            ..._rows(context, settings),
                                           ],
+                                        )
+                                      : _notes(
+                                          level.text != null,
+                                          Column(
+                                            key: ValueKey(level.title),
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              PodMenuPanel(
+                                                eyebrow: _section.label,
+                                                title: level.title,
+                                                onBack: _closeLevel,
+                                                onDownFromLast: () {},
+                                                rows: level.rows(),
+                                              ),
+                                              if (level.text case final text?)
+                                                Text(
+                                                  text,
+                                                  style: HonuText.body.copyWith(
+                                                    color: c.textPrimary,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
                                         ),
-                                      ),
+                                ),
                               ),
                             ),
                           ),
@@ -469,7 +509,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final c = context.colors;
     final top = MediaQuery.paddingOf(context).top;
     Widget rows(List<PodMenuRow> rows) {
-      final choice = rows.any((r) => r.checked);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -480,14 +519,14 @@ class _SettingsPageState extends State<SettingsPage> {
               value: r.value.isEmpty ? null : r.value,
               danger: r.danger,
               onTap: r.onSelect,
-              chosen: choice ? r.checked : null,
+              chosen: r.checked,
               on: r.on,
               trailing: r.on != null
                   ? phoneSwitch(c, on: r.on!)
                   : r.more
                   ? HonuIcon(HonuIcons.chev, size: 16, color: c.textTertiary)
-                  : choice
-                  ? PhoneRadio(r.checked)
+                  : r.checked != null
+                  ? SheetRadio(r.checked!)
                   : null,
             ),
           ],
@@ -531,8 +570,11 @@ class _SettingsPageState extends State<SettingsPage> {
               child: level == null
                   ? ListView(
                       key: const PageStorageKey('settings'),
-                      padding: EdgeInsets.only(
-                        bottom: phoneBottomRoom(context, pod: false),
+                      padding: EdgeInsets.fromLTRB(
+                        phoneRowsSide(context),
+                        0,
+                        phoneRowsSide(context),
+                        phoneBottomRoom(context, pod: false),
                       ),
                       children: [
                         heading(_jf.userName ?? 'Honu', 'Settings'),
@@ -557,8 +599,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     )
                   : ListView(
                       key: ValueKey(level.title),
-                      padding: EdgeInsets.only(
-                        bottom: phoneBottomRoom(context, pod: false),
+                      padding: EdgeInsets.fromLTRB(
+                        phoneRowsSide(context),
+                        0,
+                        phoneRowsSide(context),
+                        phoneBottomRoom(context, pod: false),
                       ),
                       children: [
                         heading('Settings', level.title),
@@ -605,6 +650,19 @@ class _SettingsPageState extends State<SettingsPage> {
               social.setStatus,
             ),
           ),
+        if (Social.current case final social?
+            when social.blocked?.isNotEmpty ?? false)
+          _row(
+            'Blocked people',
+            value: '${social.blocked!.length}',
+            opens: true,
+            onSelect: () => _choose<String?>(
+              'Blocked people',
+              {for (final b in social.blocked!) b.id: 'Unblock ${b.name}'},
+              null,
+              (id) => _unblock(social, id!),
+            ),
+          ),
         _row(
           'Switch profile',
           heading: Social.current?.available ?? false ? 'Account' : null,
@@ -635,8 +693,8 @@ class _SettingsPageState extends State<SettingsPage> {
               settings.homeArt,
               (v) => settings.homeArt = v,
             ),
-          )
-        else
+          ),
+        if (!onPhone)
           _row(
             'Layout',
             value: settings.layout == LayoutChoice.auto
@@ -755,6 +813,13 @@ class _SettingsPageState extends State<SettingsPage> {
               downloads.cellular = settings.downloadOnCellular;
             },
           ),
+        if (canDownload)
+          _row(
+            'Downloads',
+            value: byteSize(downloads.usedBytes),
+            opens: true,
+            onSelect: () => openDownloads(context, _jf),
+          ),
         // Pictures are kept (500 MB on a phone, 2 GB elsewhere, the least
         // used go first); downloads' own art stays.
         if (ImageStore.used)
@@ -769,7 +834,7 @@ class _SettingsPageState extends State<SettingsPage> {
         // on the left.
         _row('Version', value: honuVersion),
         // A phone updates from its app store.
-        if (!phoneLayout)
+        if (!onPhone && !storeBuild)
           _row(
             'Updates',
             value: switch (updateStatus.value) {
@@ -786,8 +851,21 @@ class _SettingsPageState extends State<SettingsPage> {
                 ? restartToUpdate()
                 : checkForUpdate(again: true),
           ),
-        _row('What’s new', opens: true, onSelect: _whatsNew),
+        if (!storeBuild) _row('What’s new', opens: true, onSelect: _whatsNew),
         _row('Privacy', value: 'No analytics', opens: true, onSelect: _privacy),
+        // The TV has no browser to open them in.
+        if (phoneLayout || desktopLayout) ...[
+          _row(
+            'Privacy policy',
+            opens: true,
+            onSelect: () => openHonuPage(context, privacyPage),
+          ),
+          _row(
+            'Help and contact',
+            opens: true,
+            onSelect: () => openHonuPage(context, helpPage),
+          ),
+        ],
         _row(
           'Open-source licences',
           opens: true,
@@ -843,7 +921,7 @@ class _SectionRow extends StatelessWidget {
       skipTraversal: true,
       onFocusChange: (v) => v ? onFocus() : null,
       child: RowBleed(
-        by: 24,
+        onPage: true,
         child: HonuFocusable(
           autofocus: autofocus,
           onSelect: onFocus,

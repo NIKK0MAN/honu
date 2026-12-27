@@ -4,13 +4,18 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../phone/phone_sign_in.dart';
+import '../../ui/layout.dart'
+    show desktopLayout, layoutFollowsWindow, phoneLayout;
 import '../../core/jellyfin/discovery.dart';
 import '../../core/jellyfin/find_server.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../ui/controls.dart';
 import '../../ui/focusable.dart';
+import '../../ui/icons.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
+import '../note.dart';
 import 'server_problem_page.dart';
 import 'services.dart';
 import 'sign_in_page.dart';
@@ -34,6 +39,7 @@ class _WelcomePageState extends State<WelcomePage> {
   @override
   void initState() {
     super.initState();
+    _now = this;
     _look();
   }
 
@@ -73,7 +79,7 @@ class _WelcomePageState extends State<WelcomePage> {
           if (mounted && !_found.any((f) => f.id == info.id)) {
             setState(() => _found.add(info));
           }
-        } on JellyfinException {
+        } on Object {
           // A server that doesn't answer its own info isn't worth listing.
         }
       },
@@ -83,8 +89,11 @@ class _WelcomePageState extends State<WelcomePage> {
     );
   }
 
+  static _WelcomePageState? _now;
+
   @override
   void dispose() {
+    if (_now == this) _now = null;
     _sub?.cancel();
     super.dispose();
   }
@@ -92,21 +101,38 @@ class _WelcomePageState extends State<WelcomePage> {
   Future<void> _enterAddress([String initial = '']) async {
     final typed = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) => TextEntryPage(
-          title: 'Add a server',
-          label: 'Address',
-          action: 'Connect',
-          initial: initial,
-          symbols: true,
-        ),
+        builder: (_) => phoneLayout
+            ? PhoneSignInPage(address: initial.isEmpty ? null : initial)
+            : TextEntryPage(
+                title: 'Add a server',
+                label: 'Address',
+                action: 'Connect',
+                initial: initial.isEmpty ? signInTyped.server : initial,
+                onTyped: (v) {
+                  if (layoutFollowsWindow) {
+                    signInTyped = (server: v, user: signInTyped.user);
+                  }
+                },
+                symbols: true,
+              ),
       ),
     );
-    if (typed != null && mounted) {
-      await _connect(typed);
+    // The window got narrow and wide again meanwhile: another page is here.
+    final here = mounted ? this : _now;
+    if (typed != null && here != null) await here._connect(typed);
+  }
+
+  /// What was typed, as the address Honu tried (or as it is).
+  static String _shown(String typed) {
+    try {
+      return normalizeServerAddress(typed).toString();
+    } on FormatException {
+      return typed;
     }
   }
 
   Future<void> _connect(String address) async {
+    signInTyped = (server: '', user: ''); // for this server from here
     final services = HonuServices.of(context);
     final ({Jellyfin jf, ServerInfo info}) found;
     try {
@@ -115,10 +141,12 @@ class _WelcomePageState extends State<WelcomePage> {
       if (!mounted) return;
       final choice = await Navigator.of(context).push<ServerProblemChoice>(
         MaterialPageRoute(
-          builder: (_) => ServerProblemPage.unreachable(
-            address: normalizeServerAddress(address).toString(),
-            badCertificate: e.badCertificate,
-          ),
+          builder: (_) => phoneLayout
+              ? PhoneSignInPage(address: address)
+              : ServerProblemPage.unreachable(
+                  address: _shown(address),
+                  badCertificate: e.badCertificate,
+                ),
         ),
       );
       if (choice == ServerProblemChoice.retry) return _connect(address);
@@ -131,13 +159,19 @@ class _WelcomePageState extends State<WelcomePage> {
     final (:jf, :info) = found;
     if (!info.supported) {
       await Navigator.of(context).push<ServerProblemChoice>(
-        MaterialPageRoute(builder: (_) => ServerProblemPage.tooOld(info: info)),
+        MaterialPageRoute(
+          builder: (_) => phoneLayout
+              ? PhoneSignInPage(address: jf.baseUrl)
+              : ServerProblemPage.tooOld(info: info),
+        ),
       );
       return;
     }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => SignInPage(jellyfin: jf, server: info),
+        builder: (_) => phoneLayout
+            ? PhoneSignInPage(address: jf.baseUrl)
+            : SignInPage(jellyfin: jf, server: info),
       ),
     );
   }
@@ -146,81 +180,115 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: HonuSpace.safe,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Image.asset(
-                'assets/logo.png',
-                width: 132,
-                height: 132,
-                semanticLabel: 'Honu',
-              ),
-              const SizedBox(height: 28),
-              Text(
-                'Pick a server',
-                style: HonuText.title.copyWith(color: c.textPrimary),
-              ),
-              const SizedBox(height: 48),
-              for (final (i, s) in _found.indexed)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: _ServerRow(
-                    server: s,
-                    autofocus: i == 0,
-                    onSelect: () => _connect(s.address),
-                  ),
-                ),
-              const SizedBox(height: 28),
-              HonuButton(
-                label: 'Add address',
-                size: HonuButtonSize.small,
-                autofocus: _found.isEmpty,
-                onPressed: _enterAddress,
-              ),
-              if (!_looking && _found.isEmpty) ...[
-                const SizedBox(height: 28),
-                SizedBox(
-                  width: 760,
-                  child: Text(
-                    'Honu needs a Jellyfin server. Ask the person who runs '
-                    'yours for its address.',
-                    textAlign: TextAlign.center,
-                    style: HonuText.body.copyWith(color: c.textSecondary),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 28),
-              Row(
+      body: Stack(
+        children: [
+          Center(
+            child: SingleChildScrollView(
+              padding: HonuSpace.safe,
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
-                spacing: 10,
                 children: [
-                  if (_looking)
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: c.accentSage,
+                  Image.asset(
+                    'assets/logo.png',
+                    width: 132,
+                    height: 132,
+                    semanticLabel: 'Honu',
+                  ),
+                  const SizedBox(height: 28),
+                  Text(
+                    'Pick a server',
+                    style: HonuText.title.copyWith(color: c.textPrimary),
+                  ),
+                  const SizedBox(height: 48),
+                  for (final (i, s) in _found.indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: _ServerRow(
+                        server: s,
+                        autofocus: i == 0,
+                        onSelect: () => _connect(s.address),
                       ),
                     ),
-                  Text(
-                    HonuText.label(
-                      _looking
-                          ? 'Searching'
-                          : _found.isEmpty
-                          ? 'No server found'
-                          : '${_found.length} found',
-                    ),
-                    style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+                  const SizedBox(height: 28),
+                  HonuButton(
+                    label: 'Add address',
+                    size: HonuButtonSize.small,
+                    autofocus: _found.isEmpty,
+                    onPressed: _enterAddress,
                   ),
+                  if (_found.isEmpty) ...[
+                    const SizedBox(height: 28),
+                    SizedBox(
+                      width: 760,
+                      child: Text(
+                        'Honu needs a Jellyfin server. Ask the person who runs '
+                        'yours for its address.',
+                        textAlign: TextAlign.center,
+                        style: HonuText.body.copyWith(color: c.textSecondary),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 28),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 10,
+                    children: [
+                      if (_looking)
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: c.accentSage,
+                          ),
+                        ),
+                      Text(
+                        HonuText.label(
+                          _looking
+                              ? 'Searching'
+                              : _found.isEmpty
+                              ? 'No server found'
+                              : '${_found.length} found',
+                        ),
+                        style: HonuText.labelStyle.copyWith(
+                          color: c.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (desktopLayout) ...[
+                    const SizedBox(height: 28),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 12,
+                      children: [
+                        for (final (name, page) in const [
+                          ('Help and contact', helpPage),
+                          ('Privacy policy', privacyPage),
+                        ])
+                          HonuButton(
+                            label: name,
+                            size: HonuButtonSize.small,
+                            onPressed: () => openHonuPage(context, page),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
-            ],
+            ),
           ),
-        ),
+          // Opened from Who's watching (Add): a way back without a keyboard.
+          if (Navigator.of(context).canPop())
+            Padding(
+              padding: HonuSpace.safe,
+              child: HonuIconButton(
+                icon: HonuIcons.back,
+                semanticLabel: 'Back',
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+        ],
       ),
     );
   }

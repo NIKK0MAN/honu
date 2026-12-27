@@ -237,6 +237,9 @@ public class SocialStoreTests
         Assert.Equal(SocialStore.ReviewMax, forAna[0].Text!.Length);
         Assert.Equal(new[] { Bo, Ana }, s.ReviewsOf(Film, Bo).Select(r => r.UserId));
         Assert.Equal(4, s.SetReview(Bo, Film, 4.3, "").Stars);
+
+        // "NaN" once stopped every later save.
+        Assert.Equal(1, s.SetReview(Bo, Film, double.NaN, null).Stars);
         Assert.Null(s.ReviewsOf(Film, Bo)[0].Text);
         Assert.Equal(1, s.SetReview(Bo, Show, 0, null).Stars);
         Assert.Equal(1, s.StarsBy(Bo)[Show]);
@@ -246,6 +249,54 @@ public class SocialStoreTests
 
         s.DeleteReview(Ana, Film);
         Assert.Equal(new[] { Bo }, s.ReviewsOf(Film, Ana).Select(r => r.UserId));
+    }
+
+    [Fact]
+    public void OnlyARealReviewCanBeReported()
+    {
+        var s = Store();
+        Assert.False(s.AddReport(Bo, Ana, Film));
+        s.SetReview(Ana, Film, 4, "Good");
+        Assert.True(s.AddReport(Bo, Ana, Film));
+        Assert.False(s.AddReport(Bo, Ana, Film));
+        Assert.True(s.AddReport(Bo, Ana, null)); // the person
+    }
+
+    [Fact]
+    public void ReportsCantFloodTheAdmin()
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var s = new SocialStore(null, () => now);
+        // One rewrites a review, the other reports it anew each time.
+        for (var i = 0; i < SocialStore.AlertsMax; i++)
+        {
+            Assert.False(s.AlertsFull(Bo));
+            s.SetReview(Ana, Film, 4, "Good " + i);
+            Assert.True(s.AddReport(Bo, Ana, Film));
+            now = now.AddMinutes(1);
+        }
+
+        Assert.True(s.AlertsFull(Bo));
+        Assert.False(s.AlertsFull(Ana));
+        now = now.AddDays(1);
+        Assert.False(s.AlertsFull(Bo));
+    }
+
+    [Fact]
+    public void ADeletedAccountLeavesNothing()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + "/HonuSocial.json");
+        var s = Store(path);
+        s.SetStatus(Ana, Status.Away);
+        s.CheckIn(Ana, false);
+        s.Started(Ana, Film);
+        s.SetReview(Ana, Film, 4, "Good");
+        s.AddReport(Bo, Ana, Film);
+        s.Block(Ana, Bo, true);
+        s.Block(Bo, Ana, true);
+        Assert.Contains(Ana.ToString(), File.ReadAllText(path));
+        s.Forget(Ana);
+        Assert.DoesNotContain(Ana.ToString(), File.ReadAllText(path));
     }
 
     [Fact]

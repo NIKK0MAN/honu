@@ -1,4 +1,4 @@
-// TV or desktop layout (decided at launch, never mid-browse).
+// TV or desktop layout.
 // Both draw the same screens on the 1920-wide canvas; the desktop layout
 // adds what a mouse and keyboard need (a typed search field in the nav,
 // right-click menus, volume) and keeps art square on split pages.
@@ -13,26 +13,27 @@ import 'tv_canvas.dart';
 export '../core/layout_mode.dart';
 
 /// The art on split pages (details, album and Now Playing, artist, book):
-/// the full canvas height. Square on desktop (Figma D03, D06), never taller
-/// than the window (a laptop window is shorter than 1080 under its title bar
-/// and taskbar, which put the pod below the bottom edge); TV keeps the 1080
-/// column so the text has room on 16:10 screens.
+/// on desktop as tall as the window, whatever its shape, so the pod beside it
+/// (and the music's disc on that) sits at the window's bottom. TV keeps the
+/// 1080 column so the text has room on 16:10 screens.
 double splitHeight(BuildContext context) =>
-    desktopLayout ? MediaQuery.sizeOf(context).height.clamp(0.0, 1264.0) : 1080;
+    desktopLayout ? MediaQuery.sizeOf(context).height : 1080;
 
-/// That art's width: square, but in a small desktop window narrower, so the
-/// pod keeps its room beside it.
-double artSide(BuildContext context) {
-  final wide = MediaQuery.sizeOf(context).width, tall = splitHeight(context);
-  return desktopLayout && wide < designWidth
-      ? math.min(tall, wide - 720)
-      : tall;
-}
+/// That art's width: square (Figma D03, D06), but narrower where the pod
+/// needs the room beside it.
+double artSide(BuildContext context) => desktopLayout
+    ? math.min(splitHeight(context), MediaQuery.sizeOf(context).width - 720)
+    : splitHeight(context);
 
 /// Where the text beside that art starts.
 /// On desktop, level with the pod's left edge, as on the TV.
 double besideArt(BuildContext context) =>
     artSide(context) + (desktopLayout ? podRight(context) : 96);
+
+/// A desktop window with less room along its top than the nav and a full row
+/// of friends take (under about 1000 points): both draw in.
+bool narrowDesktop(BuildContext context) =>
+    desktopLayout && !phoneLayout && MediaQuery.sizeOf(context).width < 1500;
 
 /// The back button's distance from the left on split and detail pages: the
 /// page margin, so it lines up with the sections under it.

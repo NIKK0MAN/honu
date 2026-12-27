@@ -4,16 +4,17 @@
 // artist or album.
 import 'package:material_ui/material_ui.dart';
 
+import '../playback/open_item.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/music.dart';
 import '../../ui/focusable.dart' show menuAt;
 import '../../ui/icons.dart';
+import '../../ui/layout.dart' show canDownload;
 import '../../ui/sheet.dart';
+import '../downloads/download_parts.dart' show downloadChoice;
 import '../library/edit_item.dart';
 import 'add_to_playlist.dart';
-import 'album_page.dart';
-import 'artist_page.dart';
 
 Future<void> showSongMenu(
   BuildContext context,
@@ -36,8 +37,7 @@ Future<void> showSongMenu(
   VoidCallback? onMoveUp,
   VoidCallback? onMoveDown,
 }) async {
-  void go(Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  void go(MediaItem item) => openItem(context, jf, item);
   // Opened by a right-click: kept for after the wait, so it still opens at
   // the pointer (as an album's does), not as the TV sheet.
   final at = menuAt;
@@ -60,9 +60,12 @@ Future<void> showSongMenu(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 8,
           children: [
-            HonuSheetHeader(eyebrow: track.artist ?? 'Song', title: track.name),
+            HonuSheetHeader(
+              eyebrow: ['Song', ?track.artist].join(' · '),
+              title: track.name,
+            ),
             if (!isCompactSheet(sheet)) const SizedBox(height: 16),
-            // A guest in a jam: songs go to the jam (MU-8).
+            // A guest in a jam: songs go to the jam.
             if (jams.joined != null && !music.active) ...[
               if (queueIndex == null)
                 HonuSheetRow(
@@ -150,6 +153,14 @@ Future<void> showSongMenu(
                 onChanged?.call();
               }),
             ),
+            if (canDownload)
+              if (downloadChoice(jf, [track]) case final c)
+                HonuSheetRow(
+                  label: c.label,
+                  icon: c.icon,
+                  danger: c.danger,
+                  onSelect: () => run(c.act),
+                ),
             // Its details (title, artists, track number…): the sheet opens
             // over this menu, so Back returns here; saved, the menu closes.
             if (admin)
@@ -171,14 +182,11 @@ Future<void> showSongMenu(
                 value: artist.name,
                 onSelect: () => run(
                   () => go(
-                    ArtistPage(
-                      jellyfin: jf,
-                      artist: MediaItem({
-                        'Id': artist.id,
-                        'Type': 'MusicArtist',
-                        'Name': artist.name,
-                      }),
-                    ),
+                    MediaItem({
+                      'Id': artist.id,
+                      'Type': 'MusicArtist',
+                      'Name': artist.name,
+                    }),
                   ),
                 ),
               ),
@@ -189,14 +197,11 @@ Future<void> showSongMenu(
                 value: track.album,
                 onSelect: () => run(
                   () => go(
-                    AlbumPage(
-                      jellyfin: jf,
-                      album: MediaItem({
-                        'Id': albumId,
-                        'Type': 'MusicAlbum',
-                        'Name': track.album ?? '',
-                      }),
-                    ),
+                    MediaItem({
+                      'Id': albumId,
+                      'Type': 'MusicAlbum',
+                      'Name': track.album ?? '',
+                    }),
                   ),
                 ),
               ),

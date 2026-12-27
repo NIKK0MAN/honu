@@ -2,6 +2,7 @@
 // biography, then the films and series they're in on this server.
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../ui/nav.dart';
 import '../../ui/blurhash.dart';
@@ -18,7 +19,6 @@ import '../../ui/tile_row.dart';
 import '../../ui/tokens.dart';
 import '../onboarding/services.dart';
 import '../playback/item_menu.dart';
-import 'details_page.dart';
 
 /// What someone did in [titles], most of a kind first ("Director, Actor");
 /// until they're known, what their page was opened as ([known]).
@@ -45,15 +45,7 @@ void openPerson(
   ({String id, String name, String? role, String? imageTag}) p, {
   String job = 'Actor',
 }) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (_) => PersonPage(
-      jellyfin: jellyfin,
-      id: p.id,
-      name: p.name,
-      imageTag: p.imageTag,
-      job: job,
-    ),
-  ),
+  MaterialPageRoute<void>(builder: (_) => personPage(jellyfin, p, job: job)),
 );
 
 /// The heading over their titles, from [personRoles]: someone who mostly
@@ -122,11 +114,9 @@ class _PersonPageState extends State<PersonPage> {
     }
   }
 
-  void _open(MediaItem item) => Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => DetailsPage(jellyfin: _jf, item: item),
-    ),
-  );
+  void _open(MediaItem item) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => itemPage(_jf, item)));
 
   @override
   Widget build(BuildContext context) {
@@ -162,12 +152,11 @@ class _PersonPageState extends State<PersonPage> {
                 ),
                 child: tag == null
                     ? ProfileTone(name: widget.name)
-                    : Image.network(
-                        _jf.personImageUrl(widget.id, tag, maxWidth: 600),
+                    : HonuImage(
+                        url: _jf.personImageUrl(widget.id, tag, maxWidth: 600),
                         headers: _jf.headers,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            ProfileTone(name: widget.name),
+                        width: null,
+                        missing: ProfileTone(name: widget.name),
                       ),
               ),
             ),

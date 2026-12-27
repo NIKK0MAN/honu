@@ -6,6 +6,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
@@ -24,8 +25,8 @@ import '../../ui/user_face.dart';
 import '../onboarding/services.dart';
 import '../music/cover_tint.dart';
 import '../playback/item_menu.dart';
-import '../playback/open_item.dart';
 import 'edit_profile.dart';
+import 'report.dart';
 import 'social.dart';
 
 /// Someone's avatar clicked anywhere (a poster's watchers, a jam's or a
@@ -34,15 +35,8 @@ import 'social.dart';
 void openProfile(BuildContext context, Jellyfin jf, String id) {
   final social = Social.current;
   if (social == null) return;
-  Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => FriendPage(
-        social: social,
-        friendId: id,
-        onOpen: (item) => openItem(context, jf, item),
-      ),
-    ),
-  );
+  Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => profilePage(social, id)));
 }
 
 class FriendPage extends StatefulWidget {
@@ -154,6 +148,17 @@ class _FriendPageState extends State<FriendPage> {
     }
   }
 
+  Future<void> _report() async {
+    await reportOrBlock(
+      context,
+      widget.social,
+      id: widget.friendId,
+      name: _friend?.name ?? '',
+    );
+    // Blocked: there's no page of theirs to be on.
+    if (mounted && _friend == null) await Navigator.of(context).maybePop();
+  }
+
   /// The friend as last heard (they may go offline while you look).
   Friend? get _friend =>
       widget.social.friends.where((f) => f.id == widget.friendId).firstOrNull;
@@ -177,13 +182,8 @@ class _FriendPageState extends State<FriendPage> {
             final name = me ? (_jf.userName ?? '') : friend?.name ?? '';
             final status = me ? widget.social.mine : friend?.status;
             final line = [
-              switch (status) {
-                HonuStatus.online => 'Online',
-                HonuStatus.away => 'Away',
-                HonuStatus.doNotDisturb => 'Do not disturb',
-                HonuStatus.invisible when me => 'Invisible',
-                _ => 'Offline',
-              },
+              // Invisible is only ever your own to see.
+              statusName(status == HonuStatus.invisible && !me ? null : status),
               if (friend?.watching case final w?) '${friend!.doing} $w',
             ].join(' · ');
             return Stack(
@@ -260,6 +260,36 @@ class _FriendPageState extends State<FriendPage> {
                               onPressed: () => Navigator.of(context).maybePop(),
                             ),
                           ),
+                          // Opposite Back: your own page, change your name and
+                          // picture (D10c); a friend's, report or block.
+                          Positioned(
+                            right: 96,
+                            top: 60,
+                            height: controlHeight,
+                            child: Center(
+                              child: me
+                                  ? HonuButton(
+                                      label: 'Edit profile',
+                                      icon: HonuIcons.pencil,
+                                      size: HonuButtonSize.small,
+                                      onPressed: () => editProfile(
+                                        context,
+                                        _jf,
+                                        changed: () {
+                                          if (mounted) setState(() {});
+                                        },
+                                      ),
+                                    )
+                                  : friend != null &&
+                                        widget.social.blocked != null
+                                  ? HonuIconButton(
+                                      icon: HonuIcons.more,
+                                      semanticLabel: 'Report or block',
+                                      onPressed: _report,
+                                    )
+                                  : null,
+                            ),
+                          ),
                           Positioned(
                             left: 96,
                             right: 96,
@@ -286,35 +316,13 @@ class _FriendPageState extends State<FriendPage> {
                                         CrossAxisAlignment.start,
                                     spacing: 16,
                                     children: [
-                                      Row(
-                                        spacing: 28,
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: HonuText.title.copyWith(
-                                                color: c.textPrimary,
-                                              ),
-                                            ),
-                                          ),
-                                          // Your own page: change your
-                                          // name and picture (D10c).
-                                          if (me)
-                                            HonuButton(
-                                              label: 'Edit profile',
-                                              icon: HonuIcons.pencil,
-                                              size: HonuButtonSize.small,
-                                              onPressed: () => editProfile(
-                                                context,
-                                                _jf,
-                                                changed: () {
-                                                  if (mounted) setState(() {});
-                                                },
-                                              ),
-                                            ),
-                                        ],
+                                      Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: HonuText.title.copyWith(
+                                          color: c.textPrimary,
+                                        ),
                                       ),
                                       Row(
                                         spacing: 12,

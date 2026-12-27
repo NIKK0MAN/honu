@@ -45,6 +45,9 @@ class RemoteMusic extends RemotePlayer {
   /// Songs fetched so far, by id.
   final _byId = <String, MediaItem>{};
 
+  /// Asked for already: one you can't see never comes.
+  final _wanted = <String>{};
+
   /// Songs seen playing since this page opened: not shown again from a
   /// stale queue report (some apps report songs already played).
   final _played = <String>{};
@@ -105,7 +108,7 @@ class RemoteMusic extends RemotePlayer {
     if (jf == null) return;
     final missing = [
       for (final id in _ids())
-        if (!_byId.containsKey(id)) id,
+        if (!_byId.containsKey(id) && _wanted.add(id)) id,
     ];
     if (missing.isEmpty) return;
     jf.itemsById(missing).then((songs) {
@@ -113,7 +116,7 @@ class RemoteMusic extends RemotePlayer {
         _byId[s.id] = s;
       }
       notifyListeners();
-    }, onError: (Object _) {});
+    }, onError: (Object _) => _wanted.removeAll(missing));
   }
 
   @override

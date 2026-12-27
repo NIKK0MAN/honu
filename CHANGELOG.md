@@ -4,6 +4,83 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- Report or block someone, from their page or their review (needs the new Honu Social). Reports show in the Jellyfin dashboard's Alerts. Unblock in Settings, under Profile.
+- "Try again" when a film can't play.
+- Honu Social refuses reviews with slurs or calls to self-harm, and whoever runs the server can delete what anyone wrote.
+- Settings, under About: the privacy policy, and help and contact.
+- iPad: the phone app, laid out for the window it's in, held either way or beside other apps. Upright, big square art over the page; sideways, art on the left and the page beside it. Films and shows sideways are the desktop's two screens: art, description and pod, then one swipe to the rest; Now Playing sideways is the desktop's too, and the click wheel upright. Episodes show what they're about.
+- Mac: a narrow window shows the phone app's layout, down to phone size, and the desktop's again as it widens. Your page, search and what's playing stay as they are. Right-click, the mouse wheel and the keyboard work in it. What you typed to sign in stays, too.
+- Desktop: downloads, as on the phone. Films, episodes, a show's season, albums, songs and books have a download button or a row in their menu, and play or open with no server. A Downloads page (in the bar at the top once something is saved, in Settings, and on the "Can't reach" screen) shows what's saved and what's on its way. One cut off starts again by itself, also after the computer sleeps, and one too big for the disk says so (Mac and Linux). A book can still be saved as a file of its own.
+- The first page says what Honu needs, with links to help and the privacy policy.
+- App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
+
+### Changed
+- Trays on desktop and TV (jams, watch parties, sort, settings, editing): highlights, pills, fields and buttons share one edge, and all their text lines up with the heading. Deleting is always in red.
+- Choosing episodes: the download button is in the middle at the bottom, over a fade, so nothing shows through behind it.
+- Honu asks before deleting a review, your profile picture or a picture on the server.
+- Faster pages: a show's seasons and similar titles load together, long albums draw only what's on screen, and Honu asks the server less while music plays.
+- Every menu marks the chosen one the same way, on every screen and size: a ring at the end of the row, filled for the one you're on, or a tick where you can pick several. Names no longer shift to make room for a tick, and rows line up with the heading above them.
+- Mac: the desktop's pages now go down to a window 820 wide, and only below that does the phone's layout take over (it was 1000). Pages change once as a window narrows. The top bar draws in and shows fewer friends to fit.
+- iPad: an album or playlist sideways is laid out as the desktop's, with Album and Queue tabs.
+- Albums, artists and Now Playing have the same background colour on phones as on desktop.
+- Mac: in a narrow window, what's under the mouse (or the keyboard) lights up as on desktop: cream rows, tabs and buttons, a cream edge round posters and covers.
+- Desktop: Honu opens filling the screen.
+- Desktop: Downloads is a word in the top bar, like the other tabs, once something is saved.
+- Episodes to download are picked on the show's own page at every size, as on the phone.
+- Desktop: the download button is at the right end of the pod, before Settings, and an album's songs each show their own download.
+- Edit profile is at the top right, opposite Back.
+- Phone: a jam's people rest on the pod in Now Playing and on the mini player, as on desktop.
+- Downloads are each profile's own: someone else on the same device doesn't see or play yours. Two people saving the same thing share one file. Those from before stay visible to everyone, unless the device has only one profile. Removing a profile deletes its downloads, and asks first.
+- iPhone: films and shows play with mpv, so the app holds only open-source video parts there. Styled (ASS) subtitles now show with their own fonts, colours and places. Every other system plays as before.
+- iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
+
+### Fixed
+- Desktop: highlights under the mouse no longer stop after a menu opens mid-press.
+- Desktop: opened with no network, "Try again" and the countdown kept asking the server's first address only, so Honu stayed offline after the network came back. Every page now finds the address that answers.
+- A saved song's mark was a plain dot while its row was highlighted; its arrow shows now.
+- Desktop and TV: on album and artist pages, song rows end level with the pod, with the same gap on both sides.
+- The count of more friends online ("+3") was too big for its circle.
+- Mac: many films, 1080p ones included, had a thin streaky strip along the bottom and thin black bars at the sides.
+- A pod no longer keeps a stale picture of itself after the window grows.
+- Mac: resizing the window keeps the episodes, audio and subtitles you chose, a review you're writing, and your exact place in a book. It waits while you're signing in.
+- The heart in an album's menu showed the old state the second time it was opened.
+- Someone's jam or a damaged subtitle file can't slow Honu down.
+- Honu Social: a title in a library you can't open no longer shows, a review can't stop later ones from saving, and only the host sees which device a jam plays on.
+- Switching to a profile that was signed out away from home opens its sign-in page at once, at whichever address of the server answers. If the server is off, it says so.
+- "Pick a server" has a Back button when it was opened from "Who's watching?".
+- Home stays where you scrolled to when a film or page closes.
+- Books: words either side of a line break no longer run together, and quotes and lists keep their separate paragraphs.
+- Desktop: a second Honu open at once can't write over the first one's downloads.
+- Downloads name an album as your library does, not as the file does.
+- iPhone: other devices see it as "iPhone", not "localhost".
+- Home's Recently added rows follow the tabs' order for everyone: Movies, TV, Music, Books. They used each account's order on the server.
+- Finding servers and nearby jams works on a Mac with a VPN on.
+- Mac: Settings (⌘,) and Help are in the menu bar, and entries that did nothing (Find, Spelling and others) are gone.
+- Desktop: closing a film while the server is away no longer causes an error on Home.
+- A film or trailer closes by itself at the end while its controls show.
+- iPhone: past an hour, a film's time stays on one line, and the Dynamic Island no longer covers the end of the seek bar.
+- Subtitles made from TV captions show without the ">>" before a new speaker.
+- iPhone: a film whose server goes away waits and carries on when it's back, instead of ending there.
+- VoiceOver: a video's controls stay up on iPhone and iPad (a Mac has a "Show controls" button), sign-in errors and "Not downloaded" are said, filled fields keep their names, and an open Options panel hides the page behind it. Settings rows wrap with large text.
+- Artist pages line up with their title, and a book's caption sits under the book you point at.
+- iPhone SE: a film's story no longer runs under its buttons.
+- Music pages scroll smoothly while a song plays, and downloading an album fetches its cover once.
+- Music carries on by itself after the connection drops.
+- iPhone: a download left from the last time Honu was open can be cancelled.
+- A server that sends an endless answer, message, picture or song can't fill Honu's memory, a download that never ends or is cut off leaves nothing behind, and odd answers and messages from one are ignored.
+- A book or description made to stall Honu or fill its memory can't, and a book with a % in a file's name opens.
+- A mistyped server address (`http://nas:x`) says it can't be reached, instead of doing nothing.
+- A volume or place in the queue that makes no sense, from another device, no longer means full volume or a stuck player.
+- Someone you blocked no longer shows in a friend's jam or watch party, and blocking whoever runs the server doesn't hide your reviews from them (needs the new Honu Social).
+- Honu Social tells the administrator of 20 reports a day from one person at most, limits what one person can make it hold, and takes reviews for films, shows and other videos only.
+- iPhone: of two downloaded subtitles picked quickly, the last one shows, or none if it can't be fetched.
+- A PDF with broken bookmarks opens.
+- A narrow or widened window no longer shows a page from before a change you just made.
+- "Stop downloading" keeps the songs and episodes that already arrived.
+- Downloads: a Wi-Fi sign-in page is never saved as the film, one the server refuses says why, one from another of your servers waits for that server, and a damaged list no longer forgets the rest.
+- Mac: Honu plays with only the video files it comes with. If Homebrew's FFmpeg was installed, it loaded that too.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

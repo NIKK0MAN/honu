@@ -7,8 +7,10 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 
+import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
+import '../playback/play.dart' show toggleFavourite;
 import '../../ui/nav.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/back_to_top.dart';
@@ -37,6 +39,10 @@ class ArtistPage extends StatefulWidget {
   @override
   State<ArtistPage> createState() => _ArtistPageState();
 }
+
+/// How far the page's scrolling part reaches past its text on both sides:
+/// the highlight and focus rings, and the scrollbar's own lane.
+const _aside = EdgeInsets.only(left: 22, right: 28);
 
 class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
   bool _overArt = false; // the back button shows (desktop)
@@ -128,11 +134,7 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
     final song = _top[i];
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => AlbumPage(
-          jellyfin: _jf,
-          album: MediaItem({'Id': song.id, 'Type': 'Audio', 'Name': song.name}),
-          queueOnly: true,
-        ),
+        builder: (_) => nowPlayingPage(music, jellyfin: _jf, song: song),
       ),
     );
   }
@@ -164,6 +166,7 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
               final song = _top[i];
               return TrackRow(
                 focusNode: _topNodes[i],
+                songId: song.id,
                 number: i + 1,
                 title: song.name,
                 length: song.runtime,
@@ -241,12 +244,12 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                       onExit: (_) => setState(() => _overArt = false),
                       child: cover == null
                           ? ProfileTone(name: artist.name)
-                          : Image.network(
-                              _jf.fullImageUrl(cover), // full quality
+                          : HonuImage(
+                              url: _jf.fullImageUrl(cover), // full quality
                               headers: _jf.headers,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  ProfileTone(name: artist.name),
+                              width: null,
+                              blurHash: artist.blurHash(cover),
+                              missing: ProfileTone(name: artist.name),
                             ),
                     ),
                   ),
@@ -265,90 +268,95 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                     ),
                   ),
                   Positioned(
-                    left: besideArt(context),
-                    right: podRight(context),
+                    // Wider than the text by [_aside], in reach of the mouse.
+                    left: besideArt(context) - _aside.left,
+                    right: podRight(context) - _aside.right,
                     top: HonuSpace.besideBack,
                     bottom: podTopFromBottom + 40,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          HonuText.label(
-                            [
-                              'Artist',
-                              if (_albums.isNotEmpty)
-                                count(_albums.length, 'album'),
-                              if (_songs.isNotEmpty)
-                                count(_songs.length, 'song'),
-                            ].join(' · '),
-                          ),
-                          style: HonuText.labelStyle.copyWith(
-                            color: c.textSecondary,
+                        Padding(
+                          padding: _aside,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                HonuText.label(
+                                  [
+                                    'Artist',
+                                    if (_albums.isNotEmpty)
+                                      count(_albums.length, 'album'),
+                                    if (_songs.isNotEmpty)
+                                      count(_songs.length, 'song'),
+                                  ].join(' · '),
+                                ),
+                                style: HonuText.labelStyle.copyWith(
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              FittedTitle(artist.name, color: c.textPrimary),
+                              const SizedBox(height: 40),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 20),
-                        FittedTitle(artist.name, color: c.textPrimary),
-                        const SizedBox(height: 40),
                         Expanded(
-                          // 16 wider on the left (and padded back), so the top
-                          // songs' highlight isn't clipped at the margin.
-                          child: LayoutBuilder(
-                            builder: (context, box) => OverflowBox(
-                              alignment: Alignment.centerRight,
-                              minWidth: box.maxWidth + 16,
-                              maxWidth: box.maxWidth + 16,
-                              child: SingleChildScrollView(
-                                controller: _scroll,
-                                // Clipped, so albums scroll under the name, not over
-                                // it; the padding leaves room for the focus ring, and
-                                // on the right for the scrollbar's own lane.
-                                padding: const EdgeInsets.fromLTRB(
-                                  22,
-                                  6,
-                                  28,
-                                  6,
-                                ),
-                                child: Column(
-                                  // Full width even with one album, so the scrollbar sits at
-                                  // the panel's edge, not against the album.
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    // Rebuilt as songs play (the playing one's
-                                    // bars).
-                                    if (_top.isNotEmpty)
-                                      ListenableBuilder(
-                                        listenable: Listenable.merge([
-                                          devices,
-                                          HonuServices.maybeOf(context)?.music,
-                                        ]),
-                                        builder: (context, _) => Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: _topSongs(c),
-                                        ),
+                          child: SingleChildScrollView(
+                            controller: _scroll,
+                            // Clipped, so albums scroll under the name, not over
+                            // it; the padding leaves room for the focus ring, and
+                            // on the right for the scrollbar's own lane.
+                            padding: _aside.copyWith(top: 6, bottom: 6),
+                            child: Column(
+                              // Full width even with one album, so the scrollbar sits at
+                              // the panel's edge, not against the album.
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Rebuilt as songs play (the playing one's
+                                // bars).
+                                if (_top.isNotEmpty)
+                                  ListenableBuilder(
+                                    listenable: Listenable.merge([
+                                      devices,
+                                      HonuServices.maybeOf(context)?.music,
+                                    ]),
+                                    builder: (context, _) => Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: _topSongs(c),
+                                    ),
+                                  ),
+                                for (final (title, albums) in [
+                                  ('Albums', _albums),
+                                  // Other artists' albums they're on (Play covers
+                                  // these songs too).
+                                  ('Appears on', _appearsOn),
+                                ])
+                                  if (albums.isNotEmpty) ...[
+                                    Text(
+                                      HonuText.label(title),
+                                      style: HonuText.labelStyle.copyWith(
+                                        color: c.textTertiary,
                                       ),
-                                    for (final (title, albums) in [
-                                      ('Albums', _albums),
-                                      // Other artists' albums they're on (Play covers
-                                      // these songs too).
-                                      ('Appears on', _appearsOn),
-                                    ])
-                                      if (albums.isNotEmpty) ...[
-                                        Text(
-                                          HonuText.label(title),
-                                          style: HonuText.labelStyle.copyWith(
-                                            color: c.textTertiary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 16),
-                                        Wrap(
+                                    ),
+                                    const SizedBox(height: 16),
+                                    // As many as fit, filling the row, so
+                                    // the last one ends under the times.
+                                    LayoutBuilder(
+                                      builder: (context, box) {
+                                        final n = ((box.maxWidth + 16) ~/ 156)
+                                            .clamp(1, 99);
+                                        final w =
+                                            (box.maxWidth - 16 * (n - 1)) / n;
+                                        return Wrap(
                                           spacing: 16,
                                           runSpacing: 24,
                                           children: [
                                             for (final a in albums)
                                               _album(
                                                 a,
+                                                w.floorToDouble(),
                                                 c,
                                                 a ==
                                                         [
@@ -359,12 +367,12 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                                                     : null,
                                               ),
                                           ],
-                                        ),
-                                        const SizedBox(height: 40),
-                                      ],
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(height: 40),
                                   ],
-                                ),
-                              ),
+                              ],
                             ),
                           ),
                         ),
@@ -422,31 +430,26 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
                                   ? 'Remove from favourites'
                                   : 'Add to favourites',
                               selected: artist.isFavorite,
-                              onPressed: () async {
-                                try {
-                                  await _jf.setFavorite(
-                                    artist.id,
-                                    !artist.isFavorite,
-                                  );
-                                } on Object {
-                                  return;
-                                }
-                                _load();
-                              },
+                              onPressed: () => toggleFavourite(_jf, artist, () {
+                                if (mounted) setState(() {});
+                              }),
                             ),
                             Expanded(
                               child: Center(
                                 child: Text(
-                                  _songs.isEmpty
-                                      ? ''
-                                      : count(_songs.length, 'song'),
+                                  HonuText.label(
+                                    _songs.isEmpty
+                                        ? ''
+                                        : count(_songs.length, 'song'),
+                                  ),
                                   style: HonuText.labelStyle.copyWith(
                                     color: c.textOnPlastic,
                                   ),
                                 ),
                               ),
                             ),
-                            librarySettingsButton(),
+                            librarySettingsButton() ??
+                                const SizedBox(width: 52),
                           ],
                         ),
                       ),
@@ -461,28 +464,27 @@ class _ArtistPageState extends State<ArtistPage> with LibraryMenu<ArtistPage> {
     );
   }
 
-  Widget _album(MediaItem a, HonuColors c, FocusNode? node) => AlbumMenu(
-    jellyfin: _jf,
-    album: a,
-    child: HonuAlbum(
-      focusNode: node,
-      width: 140, // four across, beside the scrollbar's lane
-      slideDisc: false,
-      title: a.name,
-      subtitle: a.year?.toString(),
-      art: a.cover == null
-          ? ColoredBox(color: c.surfaceGlass)
-          : HonuImage(
-              url: _jf.imageUrl(a.cover!, maxWidth: 300),
-              headers: _jf.headers,
-              width: 300,
-              blurHash: a.blurHash(a.cover),
-            ),
-      onSelect: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => AlbumPage(jellyfin: _jf, album: a),
+  Widget _album(MediaItem a, double width, HonuColors c, FocusNode? node) =>
+      AlbumMenu(
+        jellyfin: _jf,
+        album: a,
+        child: HonuAlbum(
+          focusNode: node,
+          width: width,
+          slideDisc: false,
+          title: a.name,
+          subtitle: a.year?.toString(),
+          art: a.cover == null
+              ? ColoredBox(color: c.surfaceGlass)
+              : HonuImage(
+                  url: _jf.imageUrl(a.cover!, maxWidth: 300),
+                  headers: _jf.headers,
+                  width: 300,
+                  blurHash: a.blurHash(a.cover),
+                ),
+          onSelect: () =>
+              Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => itemPage(_jf, a))),
         ),
-      ),
-    ),
-  );
+      );
 }

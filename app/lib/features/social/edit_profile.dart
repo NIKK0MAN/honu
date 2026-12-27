@@ -1,4 +1,4 @@
-// Edit profile (SO-8; Figma D10c, M23): your own name and picture, from
+// Edit profile (Figma D10c, M23): your own name and picture, from
 // your profile page. Desktop and TV: the glass sheet with Edit details'
 // rows, field and buttons (the TV changes the name only: no files to pick
 // with a remote). Phone: the hold menu's plastic tray, its rows and the
@@ -22,6 +22,7 @@ import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../../ui/user_face.dart';
 import '../music/cover_crop.dart';
+import '../note.dart';
 import '../onboarding/services.dart';
 
 /// Opens Edit profile for [jf]'s user; [changed] after each change.
@@ -44,6 +45,12 @@ Future<void> editProfile(
         )
       : showHonuSheet<void>(context, _Sheet(edit), glass: true);
 }
+
+Future<XFile?> _pickFile() => openFile(
+  acceptedTypeGroups: const [
+    XTypeGroup(label: 'Images', extensions: ['jpg', 'jpeg', 'png']),
+  ],
+);
 
 /// What both sheets do: save the name, change or remove the picture.
 class _Edit {
@@ -96,7 +103,7 @@ mixin _Busy<T extends StatefulWidget> on State<T> {
   ui.Image? _photo;
   Rect _crop = Rect.zero;
 
-  String get _cropHint => phoneLayout
+  String get _cropHint => onPhone
       ? 'Drag to move · pinch to zoom'
       : 'Drag to move · scroll to zoom';
 
@@ -145,6 +152,18 @@ mixin _Busy<T extends StatefulWidget> on State<T> {
   void dispose() {
     _photo?.dispose();
     super.dispose();
+  }
+
+  Future<void> _removePicture(_Edit edit) async {
+    if (await askFirst(
+      context,
+      eyebrow: 'Your profile',
+      title: 'Remove your picture?',
+      body: 'Your initial shows instead, on every device.',
+      yes: 'Remove it',
+    )) {
+      await _do(edit.remove);
+    }
   }
 
   /// Runs [change]; closes the sheet after it when [close] and it worked.
@@ -202,26 +221,27 @@ class _SheetState extends State<_Sheet> with _Busy {
               _cropView(max: double.infinity),
             ],
           ),
-          Row(
-            spacing: 16,
-            children: [
-              Expanded(
-                child: HonuButton(
-                  label: _busy ? 'Saving…' : 'Use this picture',
-                  icon: HonuIcons.check,
-                  stretch: true,
-                  autofocus: true,
-                  onPressed: () => _use(widget.edit),
+          RowBleed(
+            child: Row(
+              spacing: 16,
+              children: [
+                Expanded(
+                  child: HonuButton(
+                    label: _busy ? 'Saving…' : 'Use this picture',
+                    stretch: true,
+                    autofocus: true,
+                    onPressed: () => _use(widget.edit),
+                  ),
                 ),
-              ),
-              Expanded(
-                child: HonuButton(
-                  label: 'Cancel',
-                  stretch: true,
-                  onPressed: () => setState(() => _photo = null),
+                Expanded(
+                  child: HonuButton(
+                    label: 'Cancel',
+                    stretch: true,
+                    onPressed: () => setState(() => _photo = null),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (_problem case final p?)
             Text(p, style: HonuText.bodySmall.copyWith(color: c.error)),
@@ -244,21 +264,13 @@ class _SheetState extends State<_Sheet> with _Busy {
               headers: jf.headers,
               name: jf.userName ?? '',
             ),
-            onSelect: () => _choose(
-              () => openFile(
-                acceptedTypeGroups: const [
-                  XTypeGroup(
-                    label: 'Images',
-                    extensions: ['jpg', 'jpeg', 'png'],
-                  ),
-                ],
-              ),
-            ),
+            onSelect: () => _choose(_pickFile),
           ),
           HonuSheetRow(
             label: 'Remove picture',
             icon: HonuIcons.del,
-            onSelect: () => _do(widget.edit.remove),
+            danger: true,
+            onSelect: () => _removePicture(widget.edit),
           ),
           const SizedBox(height: 28),
         ],
@@ -275,26 +287,28 @@ class _SheetState extends State<_Sheet> with _Busy {
             style: HonuText.bodySmall.copyWith(color: c.textSecondary),
           ),
         ),
-        Row(
-          spacing: 16,
-          children: [
-            Expanded(
-              child: HonuButton(
-                label: 'Save',
-                stretch: true,
-                autofocus: !desktopLayout,
-                onPressed: () =>
-                    _do(() => widget.edit.rename(_name.text), close: true),
+        RowBleed(
+          child: Row(
+            spacing: 16,
+            children: [
+              Expanded(
+                child: HonuButton(
+                  label: 'Save',
+                  stretch: true,
+                  autofocus: !desktopLayout,
+                  onPressed: () =>
+                      _do(() => widget.edit.rename(_name.text), close: true),
+                ),
               ),
-            ),
-            Expanded(
-              child: HonuButton(
-                label: 'Cancel',
-                stretch: true,
-                onPressed: () => Navigator.of(context).pop(),
+              Expanded(
+                child: HonuButton(
+                  label: 'Cancel',
+                  stretch: true,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         if (_problem case final p?) ...[
           const SizedBox(height: 16),
@@ -348,19 +362,23 @@ class _PhoneSheetState extends State<_PhoneSheet> with _Busy {
           ),
           if (_problem case final p?)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              padding: const EdgeInsets.only(top: 12),
               child: Text(
                 p,
-                style: HonuPhoneText.label.copyWith(color: c.error),
+                style: HonuPhoneText.body.copyWith(color: c.error),
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+            padding: const EdgeInsets.only(top: 16, bottom: 8),
             child: PhoneButton(
               label: _busy ? 'Saving…' : 'Use this picture',
               lit: true,
               onPressed: () => _use(widget.edit),
             ),
+          ),
+          PhoneButton(
+            label: 'Cancel',
+            onPressed: () => setState(() => _photo = null),
           ),
         ],
       );
@@ -377,36 +395,40 @@ class _PhoneSheetState extends State<_PhoneSheet> with _Busy {
           onSubmitted: (_) => _save(),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text(
             'You sign in with this name too, on every device.',
-            style: HonuPhoneText.label.copyWith(color: c.textOnPlastic),
+            style: HonuPhoneText.body.copyWith(color: c.textOnPlastic),
           ),
         ),
         if (_problem case final p?)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(p, style: HonuPhoneText.label.copyWith(color: c.error)),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(p, style: HonuPhoneText.body.copyWith(color: c.error)),
           ),
-        PhoneMenuRow(icon: HonuIcons.check, label: 'Save name', onTap: _save),
+        const SizedBox(height: 8),
+        PhoneButton(label: 'Save name', lit: true, onPressed: _save),
+        const SizedBox(height: 12),
         const PhoneMenuDivider(),
         PhoneMenuRow(
           icon: HonuIcons.user,
-          label: 'Choose from Photos',
+          label: onPhone ? 'Choose from Photos' : 'Choose a picture',
           onTap: () => _choose(
-            () => ImagePicker().pickImage(
-              source: ImageSource.gallery,
-              // Room to zoom in: the square saved is 640 across.
-              maxWidth: 2048,
-              maxHeight: 2048,
-            ),
+            () => onPhone
+                ? ImagePicker().pickImage(
+                    source: ImageSource.gallery,
+                    // Room to zoom in: the square saved is 640 across.
+                    maxWidth: 2048,
+                    maxHeight: 2048,
+                  )
+                : _pickFile(),
           ),
         ),
         PhoneMenuRow(
           icon: HonuIcons.del,
           label: 'Remove picture',
           danger: true,
-          onTap: () => _do(widget.edit.remove),
+          onTap: () => _removePicture(widget.edit),
         ),
       ],
     );

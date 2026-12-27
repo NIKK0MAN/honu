@@ -7,9 +7,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/downloads/download_parts.dart';
+
 import '../ui/reload_on_save.dart';
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/layout_mode.dart' show phoneWindow;
 import '../core/session/settings.dart';
 import '../features/onboarding/services.dart';
 import '../features/library/explore_page.dart';
@@ -21,7 +24,7 @@ import 'phone_menu.dart';
 import 'phone_sort_sheet.dart';
 import 'phone_shell.dart'
     show PhoneExploreButton, PhoneFilterButton, PhoneSectionTop;
-import 'phone_downloads.dart' show OfflineDim, PhoneOffline, openSaved;
+import 'phone_downloads.dart' show OfflineDim, PhoneOffline;
 import 'phone_ui.dart';
 
 typedef _Page = ({List<MediaItem> items, int total});
@@ -223,7 +226,9 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> with ReloadOnSave {
         favourites: c.only.contains('Favourites'),
         genre: c.genre,
         start: start,
-        limit: 60,
+        // A computer's window: as the desktop's shelves ask, whose answer
+        // does here.
+        limit: phoneWindow ? 200 : 60,
         search: _search,
       );
     }
@@ -248,7 +253,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> with ReloadOnSave {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         settings: noSwipeBack,
-        builder: (_) => switch (c.sort) {
+        builder: (context) => switch (c.sort) {
           final BookSort sort => ExplorePage.books(
             jellyfin: _jf,
             libraryId: widget.library.id,
@@ -369,6 +374,7 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> with ReloadOnSave {
     VoidCallback? onTap,
   }) {
     return PhoneTap(
+      look: PhoneLook.art,
       label: spokenItem(item, sub),
       onTap: onTap ?? () => openPhoneItem(context, _jf, item),
       onHold: () => showPhoneHoldMenu(
@@ -600,14 +606,17 @@ class _PhoneLibraryPageState extends State<PhoneLibraryPage> with ReloadOnSave {
                     PhoneHeading(name),
                     SizedBox(
                       height:
-                          104 * 1.5 + textRoom(context, 52 + phoneTitleLine),
+                          phoneTile(context, 104) * 1.5 +
+                          textRoom(context, 52 + phoneTitleLine),
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 24),
                         itemCount: books.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 12),
-                        itemBuilder: (_, i) =>
-                            SizedBox(width: 104, child: _tile(books[i], 104)),
+                        itemBuilder: (context, i) => SizedBox(
+                          width: phoneTile(context, 104),
+                          child: _tile(books[i], phoneTile(context, 104)),
+                        ),
                       ),
                     ),
                   ],

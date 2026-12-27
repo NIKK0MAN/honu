@@ -20,8 +20,13 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import 'jellyfin/jellyfin_client.dart' show honuVersion;
+import 'files.dart' show atMost;
 import 'log.dart';
 import 'update_key.dart';
+
+/// The App Store's build (tools/store.sh): the store updates it, and Apple
+/// allows no downloaded programs, so no updater and no yt-dlp.
+const storeBuild = bool.fromEnvironment('HONU_STORE');
 
 /// The release friends get: GitHub's latest, which is never a test build
 /// (those are pre-releases). A test build (0.5.0-test.2) follows the newest
@@ -165,8 +170,8 @@ Future<(UpdateStatus, ReadyUpdate?)> findUpdate({
     Future<List<int>?> small(String asset) async {
       final url = assets[asset];
       final res = url == null ? null : await get(url);
-      if (res == null || res.contentLength > 1 << 20) return null;
-      return [await for (final part in res.timeout(_wait)) ...part];
+      if (res == null) return null;
+      return [await for (final p in atMost(res.timeout(_wait), 1 << 20)) ...p];
     }
 
     final list = await small('SHA256SUMS');
@@ -231,6 +236,7 @@ bool _checking = false;
 /// and downloads it when there is one. Quiet on any failure (offline, GitHub
 /// down): Settings shows it, and the next call tries again.
 Future<void> checkForUpdate({bool again = false}) async {
+  if (storeBuild) return;
   final last = _checked;
   final lately =
       last != null && DateTime.now().difference(last) < const Duration(days: 1);
@@ -272,6 +278,7 @@ Future<void> checkForUpdate({bool again = false}) async {
 /// Checks now, then keeps an eye on it: a TV box that only ever sleeps would
 /// otherwise never hear of an update.
 Future<void> keepUpToDate() async {
+  if (storeBuild) return;
   await checkForUpdate();
   if (updateStatus.value == UpdateStatus.notInstalled) return; // and phones
   Timer.periodic(const Duration(hours: 1), (_) => checkForUpdate());
@@ -302,6 +309,7 @@ Future<String?> releaseNotes(String version) async {
 
 /// Applies the downloaded update and starts the new Honu.
 Future<void> restartToUpdate() async {
+  if (storeBuild) return;
   final update = updateReady.value;
   if (update == null) return;
   final file = update.file.path;

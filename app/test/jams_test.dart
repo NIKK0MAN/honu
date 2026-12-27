@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/desktop_bridge.dart';
+import 'package:honu/core/playback/remote.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/playback/devices.dart';
 import 'package:honu/core/playback/jams.dart';
@@ -112,6 +114,7 @@ void main() {
   final posted = <String>[];
   final acks = <int>[], stopped = <String>[];
   var over = false; // the jam, when joined
+  final asked = <String>[], missing = <String>{};
 
   setUp(() async {
     VideoPlayerPlatform.instance = _FakeAudio();
@@ -119,6 +122,7 @@ void main() {
     todo = [];
     posted.clear();
     acks.clear();
+    asked.clear();
     stopped.clear();
     over = false;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -126,6 +130,7 @@ void main() {
       final body = await utf8.decoder.bind(req).join();
       final path = req.uri.path;
       if (req.method != 'GET') posted.add('${req.method} $path');
+      if (path == '/Items') asked.add('${req.uri}');
       final Object? reply = switch (path) {
         '/HonuSocial/Jams' => listed,
         '/Sessions' || '/HonuSocial/Queues' => const [], // no other devices
@@ -143,7 +148,8 @@ void main() {
         '/Items' => {
           'Items': [
             for (final id in req.uri.queryParameters['ids']!.split(','))
-              {'Id': id, 'Type': 'Audio', 'Name': 'Song $id'},
+              if (!missing.contains(id))
+                {'Id': id, 'Type': 'Audio', 'Name': 'Song $id'},
           ],
         },
         _ => <String, Object?>{},
@@ -201,6 +207,27 @@ void main() {
     expect(jams.addedBy(music, 0), isNull, reason: 'the host\'s own');
     expect(jams.offer, isNull);
     expect(music.holdAtEnd?.call(), isTrue, reason: 'hosting: the pod stays');
+    await music.stop();
+  });
+
+  test('media keys are the film\'s while one is open over music', () async {
+    final music = MusicPlayer();
+    await music.play(jf, [
+      MediaItem({'Id': 's1', 'Type': 'Audio'}),
+    ], here: true);
+    final keys = NowPlayingBridge(music), film = <Object?>[];
+    filmCommands = (c) => film.add(c.data['Command']);
+    addTearDown(() => filmCommands = null);
+    music.underVideo = true;
+    for (final key in ['play', 'pause', 'toggle', 'next']) {
+      keys.apply(key, null);
+    }
+    expect(film, ['Unpause', 'Pause', 'PlayPause']);
+    expect(music.playing, isTrue, reason: 'the pause key left it alone');
+    music.underVideo = false;
+    keys.apply('pause', null);
+    expect(film, hasLength(3), reason: 'no film: the music\'s again');
+    expect(music.playing, isFalse);
     await music.stop();
   });
 
@@ -406,7 +433,7 @@ void main() {
       2,
       reason: 'only Join and Decline while it shows',
     );
-    // Do not disturb hides it (SO-3); back to Online, it's there again.
+    // Do not disturb hides it; back to Online, it's there again.
     Future<void> status(HonuStatus to) async {
       // As setStatus does, without the server (its timers on this clock).
       social.mine = to;
@@ -433,5 +460,20 @@ void main() {
     jf.close();
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 16));
+  });
+
+  test('a song the server doesn\'t have is asked for once', () async {
+    listed = [
+      _jam('member', items: ['gone']),
+    ];
+    missing.add('gone');
+    addTearDown(missing.clear);
+    jams.attach(jf, MusicPlayer());
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    for (var i = 0; i < 3; i++) {
+      await jams.lookNow();
+      await settle();
+    }
+    expect(asked.where((a) => a.contains('gone')), hasLength(1));
   });
 }

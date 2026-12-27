@@ -8,6 +8,8 @@
 // so offline any size of the right picture stands in.
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' show max;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -15,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'downloads.dart';
+import 'files.dart' show atMost;
 import 'home_dir.dart';
 import 'log.dart';
 
@@ -92,21 +95,64 @@ class ImageStore {
     return null;
   }
 
+  /// As [_any], without holding up the page: a cache is thousands of files.
+  static Future<File?> _other(Directory d, String url) async {
+    final g = '${_group(Uri.parse(url))}-';
+    try {
+      await for (final f in d.list()) {
+        if (f is File && f.uri.pathSegments.last.startsWith(g)) return f;
+      }
+    } on FileSystemException {
+      // No folder yet.
+    }
+    return null;
+  }
+
+  /// The sizes of each picture seen since Honu opened: a bigger one does for
+  /// a smaller (the window got narrow: the same pictures, smaller).
+  final _sizes = <String, Map<int, String>>{};
+
+  /// [url]'s file, or that of the same picture a bit bigger.
+  File? _cached(String url) {
+    final hit = _in(cacheDir, url);
+    if (hit.existsSync()) return hit;
+    final width = _width(url);
+    if (width == null) return null;
+    for (final MapEntry(key: w, value: u) in {
+      ...?_sizes[pictureOf(url)],
+    }.entries) {
+      // Much bigger costs more to decode than it saves.
+      if (w <= width || w > width * 4) continue;
+      final f = _in(cacheDir, u);
+      if (f.existsSync()) return f;
+    }
+    return null;
+  }
+
+  static int? _width(String url) =>
+      int.tryParse(Uri.parse(url).queryParameters['maxWidth'] ?? '');
+
   /// The picture at [url]: from the cache, kept art, or the server (then
   /// cached); with no server, any size of it on this device.
   Future<Uint8List> bytes(String url, Map<String, String> headers) async {
-    final hit = _in(cacheDir, url);
-    if (hit.existsSync()) {
-      unawaited(_touch(hit));
-      return hit.readAsBytes();
+    final hit = _in(cacheDir, url), width = _width(url);
+    if (_cached(url) case final f?) {
+      if (width != null && f.path == hit.path) {
+        (_sizes[pictureOf(url)] ??= {})[width] = url;
+      }
+      unawaited(_touch(f));
+      return f.readAsBytes();
     }
-    if (_any(keptDir, url) case final kept?) return kept.readAsBytes();
+    if (await _other(keptDir, url) case final kept?) return kept.readAsBytes();
     try {
       final data = await _fetch(url, headers);
+      if (width != null) (_sizes[pictureOf(url)] ??= {})[width] = url;
       unawaited(_put(hit, data));
       return data;
+    } on NoSuchPicture {
+      rethrow; // the server says so: no size of it to look for
     } on Object {
-      if (_any(cacheDir, url) case final other?) return other.readAsBytes();
+      if (await _other(cacheDir, url) case final f?) return f.readAsBytes();
       rethrow;
     }
   }
@@ -118,9 +164,11 @@ class ImageStore {
     final b = BytesBuilder(copy: false);
     try {
       final req = await http.getUrl(Uri.parse(url));
-      headers.forEach(req.headers.set);
+      // Jellyfin gives pictures without a sign-in: the key isn't sent to
+      // whatever has the server's address on someone else's network.
+      if (!url.contains('/Images/')) headers.forEach(req.headers.set);
       res = await req.close().timeout(wait);
-      await res.timeout(wait).forEach(b.add);
+      await atMost(res.timeout(wait), 64 << 20).forEach(b.add);
     } on Object {
       // Its connections may be dead (airplane mode): new ones next time.
       // Pictures still coming on the old ones finish by themselves.
@@ -131,9 +179,32 @@ class ImageStore {
       rethrow;
     }
     if (res.statusCode >= 400) {
-      throw NoSuchPicture('image -> ${res.statusCode}', uri: Uri.parse(url));
+      final what = 'image -> ${res.statusCode}', uri = Uri.parse(url);
+      // Busy or down (perhaps a proxy's answer) says nothing of the picture.
+      throw res.statusCode >= 500 || res.statusCode == 429
+          ? HttpException(what, uri: uri)
+          : NoSuchPicture(what, uri: uri);
     }
-    return b.takeBytes();
+    final data = b.takeBytes();
+    await _refuseHuge(data);
+    return data;
+  }
+
+  /// A few KB can say they're billions of pixels, and decode to gigabytes.
+  static Future<void> _refuseHuge(Uint8List data) async {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(data);
+    try {
+      final d = await ui.ImageDescriptor.encoded(buffer);
+      final pixels = d.width * d.height;
+      d.dispose();
+      if (pixels > 50000000) throw NoSuchPicture('image of $pixels pixels');
+    } on NoSuchPicture {
+      rethrow;
+    } on Object {
+      // No picture: showing it fails, as ever.
+    } finally {
+      buffer.dispose();
+    }
   }
 
   Future<void> _touch(File f) async {
@@ -149,39 +220,73 @@ class ImageStore {
       await f.parent.create(recursive: true);
       await f.writeAsBytes(data);
       // Counted once from disk (this one in it), then kept up.
-      _size = _size == null ? _count() : _size! + data.length;
-      if (_size! > limit) _trim();
+      // Off the screen's thread: there can be thousands of files.
+      if (_tidying) {
+        if (_size case final s?) _size = s + data.length;
+        return;
+      }
+      _tidying = true;
+      try {
+        final dir = cacheDir.path;
+        if (_size case final s?) {
+          _size = s + data.length;
+        } else {
+          final counted = await Isolate.run(() => _count(dir));
+          _size ??= counted;
+        }
+        final before = _size!;
+        if (before > limit) {
+          final most = limit * 0.9;
+          final after = await Isolate.run(() => _trim(dir, most));
+          // Saved or cleared meanwhile, too.
+          _size = max(0, after + _size! - before);
+        }
+      } finally {
+        _tidying = false;
+      }
     } on FileSystemException catch (e) {
       log('[images] could not cache: ${e.message}');
     }
   }
 
-  int _count() {
+  bool _tidying = false;
+
+  static int _count(String dir) {
     try {
-      return cacheDir.listSync().whereType<File>().fold(
-        0,
-        (sum, f) => sum + f.lengthSync(),
-      );
+      return Directory(dir)
+          .listSync()
+          .whereType<File>()
+          .fold(0, (sum, f) => sum + f.lengthSync());
     } on FileSystemException {
       return 0;
     }
   }
 
-  /// The least lately used go until the cache is a tenth under its limit.
-  void _trim() {
-    final files = cacheDir.listSync().whereType<File>().toList()
-      ..sort((a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()));
-    var size = _count();
-    for (final f in files) {
-      if (size <= limit * 0.9) break;
-      size -= f.lengthSync();
-      f.deleteSync();
+  /// The least lately used go until [dir] holds [most] bytes; what it holds
+  /// then.
+  static int _trim(String dir, double most) {
+    final files = [
+      for (final f in Directory(dir).listSync().whereType<File>())
+        (f, f.statSync()),
+    ]..sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
+    var size = files.fold(0, (sum, f) => sum + f.$2.size);
+    for (final (f, stat) in files) {
+      if (size <= most) break;
+      try {
+        f.deleteSync();
+        size -= stat.size;
+      } on FileSystemException {
+        // Gone meanwhile (cleared).
+      }
     }
-    _size = size;
+    return size;
   }
 
+  @visibleForTesting
+  static int trimForTest(String dir, double most) => _trim(dir, most);
+
   /// How much the cache holds (Settings).
-  int get cacheBytes => _size ??= _count();
+  int get cacheBytes => _size ??= _count(cacheDir.path);
 
   /// Empties the cache (kept art stays).
   void clear() {
@@ -193,16 +298,21 @@ class ImageStore {
     _size = 0; // what's on screen stays until it's left
   }
 
+  final _keeping = <String>{};
+
   /// Saves [url] as kept art (a download's), whatever's cached.
   Future<void> keep(String url, Map<String, String> headers) async {
     final f = _in(keptDir, url);
-    if (f.existsSync()) return;
+    // An album's songs share a cover: fetched once.
+    if (f.existsSync() || !_keeping.add(f.path)) return;
     try {
       final data = await _fetch(url, headers);
       await f.parent.create(recursive: true);
       await f.writeAsBytes(data);
     } on Object catch (e) {
       log('[images] could not keep art: $e');
+    } finally {
+      _keeping.remove(f.path);
     }
   }
 
@@ -219,10 +329,24 @@ class ImageStore {
 /// This device's pictures.
 final imageStore = ImageStore();
 
+/// A picture's address without its size.
+String pictureOf(String url) => url.split('&maxWidth=').first;
+
+/// A picture from the server, through the store: kept on disk, or [fresh]
+/// from the server each time (its address stays when the picture changes).
+ImageProvider serverImage(
+  String url,
+  Map<String, String>? headers, {
+  bool fresh = false,
+}) => ImageStore.used
+    ? StoredImage(url, headers ?? const {}, fresh: fresh)
+    : NetworkImage(url, headers: headers);
+
 /// A picture from [ImageStore] (for Image's image).
 @immutable
 class StoredImage extends ImageProvider<StoredImage> {
-  const StoredImage(this.url, this.headers);
+  const StoredImage(this.url, this.headers, {this.fresh = false});
+  final bool fresh;
   final String url;
   final Map<String, String> headers;
 
@@ -235,13 +359,23 @@ class StoredImage extends ImageProvider<StoredImage> {
     StoredImage key,
     ImageDecoderCallback decode,
   ) => MultiFrameImageStreamCompleter(
-    codec: imageStore
-        .bytes(url, headers)
-        .then(ui.ImmutableBuffer.fromUint8List)
-        .then(decode),
+    codec: _codec(key, decode),
     scale: 1,
     debugLabel: url,
   );
+
+  Future<ui.Codec> _codec(StoredImage key, ImageDecoderCallback decode) async {
+    try {
+      final data = await (fresh
+          ? imageStore._fetch(url, headers)
+          : imageStore.bytes(url, headers));
+      return await decode(await ui.ImmutableBuffer.fromUint8List(data));
+    } on Object {
+      // Asked for again next time it's shown, as NetworkImage does.
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+      rethrow;
+    }
+  }
 
   @override
   bool operator ==(Object other) => other is StoredImage && other.url == url;

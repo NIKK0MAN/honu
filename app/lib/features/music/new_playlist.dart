@@ -104,7 +104,7 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
   bool get _canCover => _social && (phoneLayout || desktopLayout);
 
   Future<void> _pickCover() async {
-    final file = phoneLayout
+    final file = onPhone
         ? await ImagePicker().pickImage(
             source: ImageSource.gallery,
             maxWidth: 1600,
@@ -143,7 +143,7 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
     onChanged: (crop) => setState(() => _crop = crop),
   );
 
-  String get _cropHint => phoneLayout
+  String get _cropHint => onPhone
       ? 'Drag to move · pinch to zoom'
       : 'Drag to move · scroll to zoom';
 
@@ -259,6 +259,7 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
             autofocus: true,
             onPressed: () => setState(() => _cropping = false),
           ),
+          HonuButton(label: 'Cancel', stretch: true, onPressed: _dropCover),
         ],
       );
     }
@@ -315,6 +316,8 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
               label: text,
               icon: icon,
               value: value,
+              chosen: _who == who,
+              trailing: SheetRadio(_who == who),
               onSelect: () => _choose(who),
             ),
           ),
@@ -331,6 +334,13 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
     );
   }
 
+  /// Not this picture after all.
+  void _dropCover() => setState(() {
+    _cropping = false;
+    _cover?.dispose();
+    _cover = null;
+  });
+
   void _choose(_Who who) => setState(() {
     _who = who;
     if (who == _Who.friends) _choosing = true;
@@ -340,13 +350,8 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
   List<Widget> _whoRows(
     Widget Function(_Who, String, HonuIcons, String?) row,
   ) => [
-    row(_Who.me, 'Only me', HonuIcons.lock, _who == _Who.me ? 'Chosen' : null),
-    row(
-      _Who.everyone,
-      'Everyone on the server',
-      HonuIcons.server,
-      _who == _Who.everyone ? 'Chosen' : null,
-    ),
+    row(_Who.me, 'Only me', HonuIcons.lock, null),
+    row(_Who.everyone, 'Everyone on the server', HonuIcons.server, null),
     if (_social && _friends.isNotEmpty)
       row(
         _Who.friends,
@@ -390,13 +395,14 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+                  padding: const EdgeInsets.only(top: 16, bottom: 8),
                   child: PhoneButton(
                     label: 'Use this picture',
                     lit: true,
                     onPressed: () => setState(() => _cropping = false),
                   ),
                 ),
+                PhoneButton(label: 'Cancel', onPressed: _dropCover),
               ]
             : _choosing
             ? [
@@ -411,7 +417,7 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
                     onTap: () => _cycle(f.id),
                   ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+                  padding: const EdgeInsets.only(top: 16, bottom: 8),
                   child: PhoneButton(
                     label: 'Done',
                     lit: true,
@@ -446,19 +452,21 @@ class _NewPlaylistSheetState extends State<NewPlaylistSheet> {
                     icon: icon,
                     label: text,
                     value: value,
+                    chosen: _who == who,
+                    trailing: SheetRadio(_who == who),
                     onTap: () => _choose(who),
                   ),
                 ),
                 if (problem != null)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+                    padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       problem,
-                      style: HonuText.bodySmall.copyWith(color: c.error),
+                      style: HonuPhoneText.body.copyWith(color: c.error),
                     ),
                   ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+                  padding: const EdgeInsets.only(top: 16, bottom: 8),
                   child: PhoneButton(
                     label: _button,
                     lit: true,

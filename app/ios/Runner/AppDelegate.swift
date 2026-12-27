@@ -232,15 +232,15 @@ class Songs {
         result(d.isFinite ? Int(d * 1000) : 0)
       }
     }
-    // Over (or broken off mid-song): Honu moves on.
+    // Over: Honu moves on. Broken off mid-song: it opens it again.
     let center = NotificationCenter.default
     watching[id] = [
-      AVPlayerItem.didPlayToEndTimeNotification,
-      AVPlayerItem.failedToPlayToEndTimeNotification,
-    ].map { name in
+      (AVPlayerItem.didPlayToEndTimeNotification, "ended"),
+      (AVPlayerItem.failedToPlayToEndTimeNotification, "cut"),
+    ].map { name, said in
       center.addObserver(forName: name, object: item, queue: .main) { [weak self] _ in
         self?.playing.remove(id)
-        self?.channel.invokeMethod("ended", arguments: id)
+        self?.channel.invokeMethod(said, arguments: id)
       }
     }
   }
@@ -294,6 +294,15 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
   private var channel: FlutterMethodChannel?
   /// iOS's "all done" for a session, called once Honu has handled them.
   var finished: [String: () -> Void] = [:]
+  /// The app's folder: an update of Honu can move it, so paths are kept from
+  /// here on.
+  private static let home = NSHomeDirectory()
+  private static let most: Int64 = 128 << 30
+  private func path(_ id: String) -> String? {
+    guard let kept = paths[id] else { return nil }
+    return kept.hasPrefix("~") ? Fetches.home + kept.dropFirst() : kept
+  }
+
   /// Where each download (by item id) goes when it arrives.
   private var paths: [String: String] {
     get { UserDefaults.standard.dictionary(forKey: "honu.fetchPaths") as? [String: String] ?? [:] }
@@ -358,7 +367,7 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
         let to = args["to"] as? String
       else { return result(nil) }
       let cellular = args["cellular"] as? Bool ?? true
-      paths[id] = to
+      paths[id] = to.hasPrefix(Fetches.home) ? "~" + to.dropFirst(Fetches.home.count) : to
       names[id] = args["name"] as? String ?? "Download"
       tasks { all in
         // Already on its way (from before Honu restarted): leave it.
@@ -398,6 +407,8 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
     didWriteData _: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
   ) {
     guard let id = downloadTask.taskDescription else { return }
+    // More than any film (lib/core/files.dart, mostToSave): a server can send without end.
+    if totalBytesWritten > Fetches.most { return downloadTask.cancel() }
     // A few a second is enough for the rings.
     if let last = told[id], Date().timeIntervalSince(last) < 0.25 { return }
     told[id] = Date()
@@ -411,9 +422,9 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
   func urlSession(
     _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
   ) {
-    guard let id = downloadTask.taskDescription, let to = paths[id] else { return }
-    let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
-    if status >= 400 { return }  // reported as failed below
+    guard let id = downloadTask.taskDescription, let to = path(id) else { return }
+    let size = (try? location.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+    if !isFile(downloadTask) || size == 0 { return }  // reported as failed below
     let dest = URL(fileURLWithPath: to)
     try? FileManager.default.createDirectory(
       at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -422,13 +433,20 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
     try? FileManager.default.moveItem(at: location, to: dest)
   }
 
+  /// The server sent the file: not an error, or a hotel's sign-in page
+  /// (which says 200 too). 206: iOS carried on a cut-off one.
+  private func isFile(_ task: URLSessionTask) -> Bool {
+    guard let r = task.response as? HTTPURLResponse else { return true }
+    return (r.statusCode == 200 || r.statusCode == 206) && r.mimeType != "text/html"
+  }
+
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     guard let id = task.taskDescription else { return }
     told[id] = nil
     let status = (task.response as? HTTPURLResponse)?.statusCode ?? 200
-    let path = paths[id]
+    let path = path(id)
     paths[id] = nil
-    let ok = error == nil && status < 400 && path.map { FileManager.default.fileExists(atPath: $0) } == true
+    let ok = error == nil && isFile(task) && path.map { FileManager.default.fileExists(atPath: $0) } == true
     // Only a saved one counts as here; a failed one starts again later.
     if coming.removeValue(forKey: id) != nil, ok { arrived += 1 }
     island(final: coming.isEmpty)
@@ -436,7 +454,9 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
       channel?.invokeMethod("done", arguments: ["id": id])
     } else {
       let why = error?.localizedDescription ?? "server said \(status)"
-      channel?.invokeMethod("failed", arguments: ["id": id, "error": why])
+      channel?.invokeMethod("failed", arguments: [
+        "id": id, "error": why, "status": status, "tooMuch": task.countOfBytesReceived > Fetches.most,
+      ])
     }
   }
 

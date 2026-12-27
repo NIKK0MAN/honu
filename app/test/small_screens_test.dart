@@ -1,12 +1,17 @@
 // Small screens and large text (job 11): an iPhone SE, the largest everyday
-// iPhone text size, and the smallest window on the Mac.
+// iPhone text size, and the smallest window on the Mac. And iPads: whole
+// screens, and windows beside another app.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/features/onboarding/services.dart';
+import 'package:honu/core/session/settings.dart';
+import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/playback/music.dart';
 import 'package:honu/features/details/details_page.dart';
 import 'package:honu/features/home/home_page.dart';
@@ -23,6 +28,7 @@ import 'package:honu/phone/phone_library.dart';
 import 'package:honu/phone/phone_sort_sheet.dart';
 import 'package:honu/phone/phone_now_playing.dart';
 import 'package:honu/phone/phone_person.dart';
+import 'package:honu/phone/phone_ui.dart' show PhonePod;
 import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/media.dart';
 import 'package:honu/ui/pod.dart';
@@ -33,7 +39,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
-/// Opens anything as an hour long; plays nothing.
+/// Opens anything as nearly three hours long, over an hour in; plays nothing.
 class _Video extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   @override
   Future<void> init() async {}
@@ -43,7 +49,7 @@ class _Video extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   Stream<VideoEvent> videoEventsFor(int id) => Stream.value(
     VideoEvent(
       eventType: VideoEventType.initialized,
-      duration: const Duration(minutes: 60),
+      duration: const Duration(hours: 2, minutes: 52, seconds: 35),
       size: const Size(1920, 1080),
     ),
   );
@@ -54,7 +60,8 @@ class _Video extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   @override
   Future<void> seekTo(int id, Duration to) async {}
   @override
-  Future<Duration> getPosition(int id) async => Duration.zero;
+  Future<Duration> getPosition(int id) async =>
+      const Duration(hours: 1, minutes: 16, seconds: 23);
   @override
   Future<void> setLooping(int id, bool l) async {}
   @override
@@ -187,7 +194,8 @@ void main() {
   }
 
   /// [page] on a screen of [size], text [scale] times as big; anything that
-  /// doesn't fit fails as an overflow.
+  /// doesn't fit fails as an overflow. [display]: the whole screen, when the
+  /// page is in a window on it.
   Future<void> open(
     WidgetTester t,
     Size size,
@@ -195,12 +203,15 @@ void main() {
     double scale = 1,
     EdgeInsets padding = EdgeInsets.zero,
     bool phone = true,
+    Size? display,
   }) async {
     desktopLayout = true;
     phoneLayout = phone;
     t.view.physicalSize = size;
-    t.view.devicePixelRatio = 1;
+    t.view.display.size = display ?? size;
+    t.view.devicePixelRatio = t.view.display.devicePixelRatio = 1;
     addTearDown(t.view.reset);
+    addTearDown(t.view.display.reset);
     server = (await t.runAsync(_serve))!;
     jf = Jellyfin(
       'http://127.0.0.1:${server.port}',
@@ -237,14 +248,19 @@ void main() {
   final film = MediaItem(_item('m0'));
   const se = Size(375, 667), bar = EdgeInsets.only(top: 20);
 
-  for (final (name, size) in [
-    ('iPhone SE', const Size(667, 375)),
-    ('iPhone 17', const Size(874, 402)),
+  for (final (name, size, island) in [
+    ('iPhone SE', const Size(667, 375), 0.0),
+    ('iPhone 17', const Size(874, 402), 62.0),
   ]) {
     testWidgets('$name: the video player fits, its buttons 44 points', (
       t,
     ) async {
-      await open(t, size, () => PlayerPage(jellyfin: jf, item: film));
+      await open(
+        t,
+        size,
+        () => PlayerPage(jellyfin: jf, item: film),
+        padding: EdgeInsets.symmetric(horizontal: island),
+      );
       final screen = Offset.zero & size;
       void inside(Finder f) {
         final r = t.getRect(f);
@@ -265,6 +281,12 @@ void main() {
       }
       inside(find.byType(HonuVideoPod));
       inside(find.byType(ScrubBar));
+      // Its dot, half of it past the end, is clear of the Dynamic Island.
+      final bar = t.getRect(find.byType(ScrubBar));
+      expect(bar.left, greaterThan(island + 13));
+      expect(bar.right, lessThan(size.width - island - 13));
+      final time = t.getSize(find.text('1:16:23 / 2:52:35'));
+      expect(time.height, lessThan(30), reason: 'one line');
       inside(find.bySemanticsLabel('Back'));
       expect(
         t.getRect(find.bySemanticsLabel('Back')).height,
@@ -351,6 +373,58 @@ void main() {
     await close(t);
   });
 
+  for (final (name, size) in [
+    ('iPad mini', const Size(1133, 744)),
+    ('iPad', const Size(1180, 820)),
+    ('iPad 13-inch', const Size(1376, 1032)),
+  ]) {
+    testWidgets('$name: Now Playing is the desktop\'s sideways, the wheel '
+        'upright', (t) async {
+      final music = MusicPlayer();
+      final nav = GlobalKey();
+      await open(t, size, () => SizedBox(key: nav), padding: bar);
+      await t.runAsync(
+        () => music.play(jf, [
+          for (var i = 1; i < 9; i++) MediaItem(_item('s$i')),
+        ], here: true),
+      );
+      openPhoneNowPlaying(nav.currentContext!, music);
+      await settle(t);
+      final menu = find.bySemanticsLabel('Menu');
+      expect(menu, findsNothing);
+      // The seek bar over the art, level with the pod beside it.
+      final art = math.min(size.height, size.width - 420);
+      final seek = t.getRect(find.byType(MusicSeekBar));
+      final pod = t.getRect(find.byType(PhonePod));
+      expect(seek.right, lessThan(art));
+      expect(pod.left, greaterThan(art));
+      expect(seek.center.dy, closeTo(pod.center.dy, 1));
+      await t.tapAt(seek.center);
+      await t.pump();
+      await t.tap(find.bySemanticsLabel('Repeat, Off'));
+      await t.pump();
+      expect(music.repeat, isNot(MusicRepeat.off));
+      await t.tap(find.text('Lyrics'));
+      await settle(t);
+      expect(find.text('No lyrics for this song'), findsOneWidget);
+      // Turned with a song playing: the wheel, and back.
+      t.view.physicalSize = size.flipped;
+      await settle(t);
+      expect(menu, findsOneWidget);
+      expect(find.byType(MusicSeekBar), findsNothing);
+      t.view.physicalSize = size;
+      await settle(t);
+      expect(menu, findsNothing);
+      expect(music.current, isNotNull);
+      // Pulled down on the art, it closes.
+      await t.flingFrom(const Offset(200, 200), const Offset(0, 300), 1500);
+      await t.pumpAndSettle();
+      expect(find.byType(PhoneNowPlaying), findsNothing);
+      await t.runAsync(music.stop);
+      await close(t);
+    });
+  }
+
   for (final (scale, across) in [(1.0, 3), (1.35, 3), (2.0, 2)]) {
     testWidgets('phone text $scale times: whole names, $across across', (
       t,
@@ -388,6 +462,122 @@ void main() {
         () => PhoneDetails(jellyfin: jf, item: film),
         scale: scale,
       );
+      await close(t);
+    });
+  }
+
+  const ipad = Size(820, 1180);
+  testWidgets('an album sideways: the desktop\'s lines and tabs', (t) async {
+    final dir = Directory.systemTemp.createTempSync('honu_album');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final music = MusicPlayer();
+    await open(
+      t,
+      const Size(1180, 820),
+      () => HonuServices(
+        store: ProfileStore(dir, SecureTokenVault(dir)),
+        settings: HonuSettings(dir),
+        music: music,
+        homeBuilder: (_) => const SizedBox(),
+        child: PhoneAlbum(jellyfin: jf, album: MediaItem(_item('a1'))),
+      ),
+    );
+    final about = find.textContaining(RegExp(r'^ALBUM · '));
+    expect(about, findsOneWidget);
+    await t.tap(find.text('Queue'));
+    await t.pumpAndSettle();
+    expect(find.text('Nothing playing'), findsOneWidget);
+    await t.tap(find.text('Album'));
+    await t.pumpAndSettle();
+    expect(find.text('Nothing playing'), findsNothing);
+    // Upright: the phone's arrangement, one line under the name.
+    t.view.physicalSize = const Size(820, 1180) * t.view.devicePixelRatio;
+    await t.pumpAndSettle();
+    expect(find.text('Queue'), findsNothing);
+    expect(about, findsNothing);
+    await close(t);
+  });
+
+  testWidgets('a film sideways: one swipe from the art to the rest and back', (
+    t,
+  ) async {
+    const size = Size(1180, 820);
+    await open(t, size, () => PhoneDetails(jellyfin: jf, item: film));
+    final pod = find.byType(PhonePod);
+    final before = t.getRect(pod);
+    await t.flingFrom(const Offset(300, 500), const Offset(0, -150), 900);
+    await t.pumpAndSettle();
+    final page = t.state<ScrollableState>(find.byType(Scrollable).first);
+    expect(page.position.pixels, size.height);
+    // Turned upright and back: still there.
+    t.view.physicalSize = size.flipped * t.view.devicePixelRatio;
+    await t.pumpAndSettle();
+    expect(page.position.pixels, greaterThan(size.height));
+    t.view.physicalSize = size * t.view.devicePixelRatio;
+    await t.pumpAndSettle();
+    expect(page.position.pixels, size.height);
+    await t.flingFrom(const Offset(300, 300), const Offset(0, 150), 900);
+    await t.pumpAndSettle();
+    expect(page.position.pixels, 0);
+    expect(t.getRect(pod), before);
+    await close(t);
+  });
+
+  for (final (name, size, display, across) in [
+    ('iPad mini', const Size(744, 1133), null, 4),
+    ('iPad', ipad, null, 4),
+    ('iPad sideways', const Size(1180, 820), null, 6),
+    ('iPad 13-inch', const Size(1032, 1376), null, 5),
+    ('iPad 13-inch sideways', const Size(1376, 1032), null, 7),
+    ('a phone-sized window on an iPad', const Size(375, 755), ipad, 3),
+    ('a short window on an iPad', const Size(820, 486), ipad, 4),
+  ]) {
+    testWidgets('$name: pods fit their page, $across films across', (t) async {
+      await open(
+        t,
+        size,
+        display: display,
+        () => Scaffold(
+          body: PhoneLibraryPage(
+            title: 'Movies',
+            jellyfin: jf,
+            library: (id: 'm', name: 'Movies', collectionType: 'movies'),
+          ),
+        ),
+      );
+      final names = find.text(_long);
+      final top = t.getTopLeft(names.first).dy;
+      final row = names.evaluate().indexed.where(
+        (e) => t.getTopLeft(names.at(e.$1)).dy == top,
+      );
+      expect(row, hasLength(across));
+      await close(t);
+
+      for (final page in [
+        () => PhoneDetails(jellyfin: jf, item: film),
+        () => PhoneAlbum(jellyfin: jf, album: MediaItem(_item('a1'))),
+      ]) {
+        await open(t, size, display: display, page);
+        final pod = t.getRect(find.byType(PhonePod).first);
+        expect(pod.width, lessThanOrEqualTo(560));
+        // A wide window: in the column right of the art, as tall as it is.
+        final left = size.width > size.height
+            ? math.min(size.height, size.width - 420)
+            : 0;
+        expect(pod.center.dx, closeTo((left + size.width) / 2, 1));
+        expect(pod.bottom, lessThanOrEqualTo(size.height));
+        await close(t);
+      }
+
+      await open(
+        t,
+        size,
+        display: display,
+        () => PlayerPage(jellyfin: jf, item: film),
+      );
+      final pod = t.getRect(find.byType(HonuVideoPod));
+      expect(pod.left, greaterThanOrEqualTo(0));
+      expect(pod.right, lessThanOrEqualTo(size.width));
       await close(t);
     });
   }

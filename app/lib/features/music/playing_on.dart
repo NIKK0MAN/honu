@@ -144,7 +144,7 @@ List<PodMenuRow> playingOnRows(
           devices.moveTo(d, music);
         },
       ),
-    // The music plays here: others can join in (MU-8). Hosting: who's
+    // The music plays here: others can join in. Hosting: who's
     // in and invites (the jam sheet), or end it.
     if (jams.hosting case final jam?) ...[
       PodMenuRow(

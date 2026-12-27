@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../note.dart';
 import '../../ui/controls.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
@@ -231,20 +232,22 @@ class _Buttons extends StatelessWidget {
   final VoidCallback onSave;
 
   @override
-  Widget build(BuildContext context) => Row(
-    spacing: 16,
-    children: [
-      Expanded(
-        child: HonuButton(label: save, stretch: true, onPressed: onSave),
-      ),
-      Expanded(
-        child: HonuButton(
-          label: 'Cancel',
-          stretch: true,
-          onPressed: () => Navigator.of(context).pop(false),
+  Widget build(BuildContext context) => RowBleed(
+    child: Row(
+      spacing: 16,
+      children: [
+        Expanded(
+          child: HonuButton(label: save, stretch: true, onPressed: onSave),
         ),
-      ),
-    ],
+        Expanded(
+          child: HonuButton(
+            label: 'Cancel',
+            stretch: true,
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+        ),
+      ],
+    ),
   );
 }
 
@@ -416,9 +419,7 @@ class _EditDetailsState extends State<_EditDetails> {
             HonuSheetRow(
               label: r.isEmpty ? 'None' : r,
               chosen: r == (_rating ?? ''),
-              trailing: r == (_rating ?? '')
-                  ? const HonuIcon(HonuIcons.check, size: 20)
-                  : null,
+              trailing: SheetRadio(r == (_rating ?? '')),
               autofocus: r == (_rating ?? ''),
               onSelect: () => Navigator.of(context).pop(r),
             ),
@@ -486,36 +487,38 @@ class _EditDetailsState extends State<_EditDetails> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SheetLabel('Genres'),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            for (final g in _genres)
-              HonuChip(
-                label: g,
-                icon: HonuIcons.close,
-                semanticLabel: 'Remove $g',
-                selected: false,
-                onPressed: () =>
-                    setState(() => _genres = [..._genres]..remove(g)),
+        RowBleed(
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final g in _genres)
+                HonuChip(
+                  label: g,
+                  icon: HonuIcons.close,
+                  semanticLabel: 'Remove $g',
+                  selected: false,
+                  onPressed: () =>
+                      setState(() => _genres = [..._genres]..remove(g)),
+                ),
+              if (_adding)
+                SheetField(
+                  label: 'Genre',
+                  controller: _genre,
+                  focusNode: _genreNode,
+                  width: 260,
+                  onDone: _addGenre,
+                ),
+              HonuIconButton(
+                icon: HonuIcons.plus,
+                semanticLabel: 'Add a genre',
+                focusNode: _plusNode,
+                diameter: phoneLayout ? 68 : 56, // 44 on a phone
+                onPressed: _startGenre,
               ),
-            if (_adding)
-              SheetField(
-                label: 'Genre',
-                controller: _genre,
-                focusNode: _genreNode,
-                width: 260,
-                onDone: _addGenre,
-              ),
-            HonuIconButton(
-              icon: HonuIcons.plus,
-              semanticLabel: 'Add a genre',
-              focusNode: _plusNode,
-              diameter: 56,
-              onPressed: _startGenre,
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -527,25 +530,29 @@ class _EditDetailsState extends State<_EditDetails> {
         if (_record == null && _problem == null)
           Text(
             HonuText.label('Loading…'),
-            style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+            style: HonuText.labelStyle.copyWith(color: c.textOnPlastic),
           ),
         if (_record != null && _song) ...[
           field('Title', _title),
-          Row(
-            spacing: 16,
-            children: [
-              Expanded(child: field('Artists', _artists)),
-              Expanded(child: field('Album artist', _albumArtist)),
-            ],
+          RowBleed(
+            child: Row(
+              spacing: 16,
+              children: [
+                Expanded(child: field('Artists', _artists)),
+                Expanded(child: field('Album artist', _albumArtist)),
+              ],
+            ),
           ),
           field('Album', _album),
-          Row(
-            spacing: 16,
-            children: [
-              Expanded(child: field('Track', _track)),
-              Expanded(child: field('Disc', _disc)),
-              Expanded(child: field('Year', _year)),
-            ],
+          RowBleed(
+            child: Row(
+              spacing: 16,
+              children: [
+                Expanded(child: field('Track', _track)),
+                Expanded(child: field('Disc', _disc)),
+                Expanded(child: field('Year', _year)),
+              ],
+            ),
           ),
           genres,
           if (_problem case final p?)
@@ -554,26 +561,28 @@ class _EditDetailsState extends State<_EditDetails> {
         ] else if (_record != null) ...[
           field('Title', _title),
           field('Sort title', _sort),
-          Row(
-            spacing: 16,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(child: field('Year', _year)),
-              if (_hasScore) Expanded(child: field('Score', _score)),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SheetLabel('Rating'),
-                    SheetPicker(
-                      label: 'Rating',
-                      value: _rating ?? 'None',
-                      onSelect: _pickRating,
-                    ),
-                  ],
+          RowBleed(
+            child: Row(
+              spacing: 16,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: field('Year', _year)),
+                if (_hasScore) Expanded(child: field('Score', _score)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SheetLabel('Rating'),
+                      SheetPicker(
+                        label: 'Rating',
+                        value: _rating ?? 'None',
+                        onSelect: _pickRating,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           genres,
           if (_hasOverview)
@@ -669,7 +678,7 @@ class _ImagesState extends State<_Images> {
       // The photos hand back a PNG as PNG (a logo keeps its see-through
       // parts) and anything else as JPEG, untouched: no size cap, no
       // recompressing (but a turned photo: [uprightPhoto]).
-      file = phoneLayout
+      file = onPhone
           ? await ImagePicker().pickImage(source: ImageSource.gallery)
           : await openFile(
               acceptedTypeGroups: const [
@@ -731,6 +740,15 @@ class _ImagesState extends State<_Images> {
   }
 
   Future<void> _remove(int index) async {
+    if (!await askFirst(
+      context,
+      eyebrow: widget.item.name,
+      title: 'Delete this picture?',
+      body: 'It goes from the server, for everyone.',
+      yes: 'Delete it',
+    )) {
+      return;
+    }
     try {
       await widget.jf.deleteImage(widget.item.id, _type, index);
       _edited = true;
@@ -822,11 +840,16 @@ class _ImagesState extends State<_Images> {
                       ),
                     )
                   else
-                    HonuSegmented<String>(
-                      options: _types,
-                      selected: _type,
-                      tint: blurHashColour(widget.item.artBlurHash),
-                      onChanged: choose,
+                    RowBleed(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: HonuSegmented<String>(
+                          options: _types,
+                          selected: _type,
+                          tint: blurHashColour(widget.item.artBlurHash),
+                          onChanged: choose,
+                        ),
+                      ),
                     ),
                 const SheetLabel('Current'),
                 grid([
@@ -1067,8 +1090,8 @@ class _CurrentImageState extends State<_CurrentImage> {
                     duration: const Duration(milliseconds: 150),
                     // Over the picture, so on its own plastic.
                     child: HonuIconButton(
-                      icon: HonuIcons.trash,
-                      diameter: 52,
+                      icon: HonuIcons.del,
+                      diameter: phoneLayout ? 68 : 52,
                       semanticLabel: 'Remove ${widget.name}',
                       focusNode: _trash,
                       onPressed: widget.onRemove,
@@ -1190,39 +1213,41 @@ class _IdentifyState extends State<_Identify> {
           'images replace these.',
           style: HonuText.bodySmall.copyWith(color: c.textSecondary),
         ),
-        Row(
-          spacing: 12,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              flex: 5,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SheetLabel('Name'),
-                  SheetField(
-                    label: 'Name',
-                    controller: _name,
-                    onDone: (_) => _search(),
-                  ),
-                ],
+        RowBleed(
+          child: Row(
+            spacing: 12,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                flex: 5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SheetLabel('Name'),
+                    SheetField(
+                      label: 'Name',
+                      controller: _name,
+                      onDone: (_) => _search(),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              flex: 2,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SheetLabel('Year'),
-                  SheetField(
-                    label: 'Year',
-                    controller: _year,
-                    onDone: (_) => _search(),
-                  ),
-                ],
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SheetLabel('Year'),
+                    SheetField(
+                      label: 'Year',
+                      controller: _year,
+                      onDone: (_) => _search(),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         HonuButton(
           label: _searching ? 'Searching…' : 'Search',
@@ -1285,58 +1310,63 @@ class _Match extends StatelessWidget {
       if (result['ProductionYear'] != null) '${result['ProductionYear']}',
       ?result['SearchProviderName'] as String?,
     ].join(' · ');
-    return HonuFocusable(
-      onSelect: onSelect,
-      semanticLabel: '${result['Name'] ?? ''}, $detail',
-      selected: chosen,
-      builder: (context, focused) {
-        final on = chosen || focused;
-        final ink = on ? c.focusOn : c.textPrimary;
-        return CustomPaint(
-          painter: on ? PlasticFace.painter(context, radius: 20) : null,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              spacing: 18,
-              children: [
-                Container(
-                  width: 52,
-                  height: 78,
-                  color: c.surfaceGlass,
-                  child: image == null
-                      ? null
-                      : Image.network(
-                          image,
-                          fit: BoxFit.cover,
-                          cacheWidth: 104,
-                          errorBuilder: (_, _, _) => const SizedBox(),
-                        ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
-                    children: [
-                      Text(
-                        result['Name'] as String? ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: HonuText.button.copyWith(color: ink),
-                      ),
-                      Text(
-                        HonuText.label(detail),
-                        style: HonuText.labelStyle.copyWith(
-                          color: on ? ink : c.textTertiary,
-                        ),
-                      ),
-                    ],
+    return RowBleed(
+      child: HonuFocusable(
+        onSelect: onSelect,
+        semanticLabel: '${result['Name'] ?? ''}, $detail',
+        selected: chosen,
+        builder: (context, focused) {
+          final ink = focused ? c.focusOn : c.textPrimary;
+          return CustomPaint(
+            painter: focused ? PlasticFace.painter(context, radius: 20) : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: RowBleed.by,
+                vertical: 10,
+              ),
+              child: Row(
+                spacing: 18,
+                children: [
+                  Container(
+                    width: 52,
+                    height: 78,
+                    color: c.surfaceGlass,
+                    child: image == null
+                        ? null
+                        : Image.network(
+                            image,
+                            fit: BoxFit.cover,
+                            cacheWidth: 104,
+                            errorBuilder: (_, _, _) => const SizedBox(),
+                          ),
                   ),
-                ),
-              ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          result['Name'] as String? ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: HonuText.button.copyWith(color: ink),
+                        ),
+                        Text(
+                          HonuText.label(detail),
+                          style: HonuText.labelStyle.copyWith(
+                            color: focused ? ink : c.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OnFocusFill(active: focused, child: SheetRadio(chosen)),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -1430,7 +1460,8 @@ mixin LibraryMenu<T extends StatefulWidget> on State<T> {
 
   /// The settings button for admins (or everyone: [always]); otherwise the
   /// space it would take (the pod's line stays centred).
-  Widget librarySettingsButton({bool always = false}) => _libraryShown || always
+  Widget? librarySettingsButton({bool always = false}) =>
+      _libraryShown || always
       ? PodButton(
           icon: HonuIcons.settings,
           semanticLabel: always ? 'Playlist options' : 'Options',
@@ -1438,7 +1469,7 @@ mixin LibraryMenu<T extends StatefulWidget> on State<T> {
           focusNode: libraryButton,
           onPressed: () => _libraryOpen ? closeLibrary() : openLibrary(),
         )
-      : const SizedBox(width: 52);
+      : null;
 
   @override
   void dispose() {

@@ -10,7 +10,7 @@ List<Cue> parseCues(String source) {
   final cues = <Cue>[];
   final blocks = source.replaceAll('\r', '').split(RegExp(r'\n\s*\n'));
   final time = RegExp(
-    r'(\d+:)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->\s*(\d+:)?(\d{1,2}):(\d{2})[.,](\d{3})',
+    r'(\d{1,4}:)?(\d{1,2}):(\d{2})[.,](\d{3})\s*-->\s*(\d{1,4}:)?(\d{1,2}):(\d{2})[.,](\d{3})',
   );
   Duration at(String? h, String m, String s, String ms) => Duration(
     hours: h == null ? 0 : int.parse(h.substring(0, h.length - 1)),
@@ -24,14 +24,18 @@ List<Cue> parseCues(String source) {
     if (i < 0) continue;
     final m = time.firstMatch(lines[i])!;
     final raw = lines.skip(i + 1).join('\n');
-    final text = raw
-        .replaceAll(RegExp(r'<[^>]*>'), '') // <i>, <b>, <c.x>, voice tags
-        .replaceAll(RegExp(r'\{\\[^}]*\}'), '') // leftover ASS overrides
+    var text = raw
+        .replaceAll(RegExp(r'<[^<>]*>'), '') // <i>, <b>, <c.x>, voice tags
+        .replaceAll(RegExp(r'\{\\[^{}]*\}'), '') // leftover ASS overrides
         .replaceAll('&amp;', '&')
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>')
         .replaceAll('&nbsp;', ' ')
         .trim();
+    // TV captions mark a new speaker with >>: a dash when there are two.
+    final speaker = RegExp(r'^>>+[ \t]*', multiLine: true);
+    final two = speaker.allMatches(text).length > 1;
+    text = text.replaceAll(speaker, two ? '- ' : '').trim();
     if (text.isEmpty) continue;
     cues.add((
       start: at(m[1], m[2]!, m[3]!, m[4]!),

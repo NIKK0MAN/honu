@@ -10,14 +10,12 @@ import '../../core/jellyfin/jellyfin_client.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
+import '../../ui/layout.dart' show canDownload;
 import '../../ui/pod.dart';
+import '../../ui/reload_on_save.dart' show userDataChanged;
 import '../../ui/sheet.dart';
+import '../downloads/download_parts.dart' show downloadChoice;
 import 'play.dart';
-
-/// Counts watched / favourite changes made from a menu, so screens that
-/// show the same titles elsewhere (Home's rows, behind a library tab) can
-/// refresh too.
-final userDataChanged = ValueNotifier<int>(0);
 
 /// Gives [child] (a tile) the context menu for [item] on X.
 class ItemMenu extends StatelessWidget {
@@ -138,6 +136,8 @@ Future<void> showItemMenu(
       ? 'Episode'
       : item.isCollection
       ? 'Collection'
+      : item.isBook
+      ? 'Book'
       : 'Movie';
   final runtime = item.runtime;
   final eyebrow = [
@@ -223,6 +223,16 @@ class _ItemSheetState extends State<_ItemSheet> {
     then();
   }
 
+  Widget _download() {
+    final c = downloadChoice(widget.jf, [_item]);
+    return HonuSheetRow(
+      label: c.label,
+      icon: c.icon,
+      danger: c.danger,
+      onSelect: () => _leave(c.act),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = _item;
@@ -243,9 +253,9 @@ class _ItemSheetState extends State<_ItemSheet> {
         ),
         if (!item.isCollection)
           HonuSheetRow(
-            label: item.played ? 'Mark as unwatched' : 'Mark as watched',
+            label:
+                'Mark as ${item.played ? 'un' : ''}${item.isBook ? 'read' : 'watched'}',
             icon: HonuIcons.check,
-            value: item.played ? 'Watched' : null,
             onSelect: () => _flip(played: !item.played),
           ),
         HonuSheetRow(
@@ -253,9 +263,9 @@ class _ItemSheetState extends State<_ItemSheet> {
               ? 'Remove from favourites'
               : 'Add to favourites',
           icon: HonuIcons.heart,
-          value: item.isFavorite ? 'Favourite' : null,
           onSelect: () => _flip(favorite: !item.isFavorite),
         ),
+        if (canDownload && !item.isSeries && !item.isCollection) _download(),
         if (widget.onOpen case final open? when item.isEpisode)
           HonuSheetRow(
             label: 'Episode details',
@@ -281,7 +291,7 @@ class _ItemSheetState extends State<_ItemSheet> {
         if (widget.onProfile case final profile?)
           for (final p in widget.people)
             HonuSheetRow(
-              label: "View ${p.name}'s profile",
+              label: 'View ${p.name}’s profile',
               icon: HonuIcons.user,
               onSelect: () => _leave(() => profile(p.id)),
             ),

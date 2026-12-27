@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
 import '../../core/playback/jams.dart';
@@ -20,7 +21,7 @@ import '../../ui/blurhash.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
-import '../../ui/logo.dart' show logoImage;
+import '../../core/image_store.dart' show serverImage;
 import '../../ui/marquee.dart';
 import '../../ui/paced_ticker.dart';
 import '../../ui/pod.dart';
@@ -29,7 +30,6 @@ import '../../ui/pod_menu.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../player/party_pod.dart';
-import 'album_page.dart';
 import 'jam_faces.dart';
 import 'playing_on.dart';
 
@@ -99,7 +99,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     };
   }
 
-  // The Playing on menu (MU-7), grown out of the pill.
+  // The Playing on menu, grown out of the pill.
   bool _menuOpen = false;
   Timer? _tick; // moves another device's progress on between reports
 
@@ -149,7 +149,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     final target = mode == LaneMode.nested ? _nestedNow : _full;
     if (mode == LaneMode.hidden) {
       _pill = false; // the disc fades where it is
-    } else if (was == LaneMode.hidden || _spot == target) {
+    } else if (was == LaneMode.hidden || _spot == target || layoutJustChanged) {
       // Appearing (or already in place): no journey, show it as it is.
       _spot = target;
       _pill = mode == LaneMode.full;
@@ -165,12 +165,11 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
   LaneMode get _mode =>
       _music.active || _remote != null ? widget.lane.mode : LaneMode.hidden;
 
-  /// On a page's pod, up with its pill when its menu opens.
-  // Follows the page's pod, centred on desktop split pages ([podRight]).
-  // (A small desktop window is narrower than the canvas, which is centred.)
+  /// Follows the page's pod, centred on desktop split pages ([podRight]).
+  /// (A small desktop window is narrower than the canvas, which is centred.)
   Rect get _nestedNow => _nested.translate(
     96 - podRight(context) - (1920 - MediaQuery.sizeOf(context).width) / 2,
-    -widget.lane.rise * podScale,
+    0,
   );
 
   @override
@@ -180,6 +179,16 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     widget.lane.addListener(_sync);
     devices.addListener(_sync);
     parties.addListener(_partiesChanged);
+  }
+
+  /// The window changed size: the page's pod moved, and the disc with it.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final at = _nestedNow; // follows the window from here on
+    if (_shown != LaneMode.nested || (_step?.isActive ?? false)) return;
+    _travel = Duration.zero;
+    _spot = at;
   }
 
   @override
@@ -214,20 +223,22 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
       _tick?.cancel();
       _tick = null;
     }
-    if (_menuOpen && _mode != LaneMode.full) _menuOpen = false;
+    if (_menuOpen && (_mode != LaneMode.full || phoneLayout)) {
+      _menuOpen = false;
+    }
     // Phones draw their own (see build): this one would turn unseen.
     if (!_playing || phoneLayout) {
       _spin.stop();
-    } else if (!_spin.isAnimating) {
+    } else if (!_spin.isAnimating && _mode != LaneMode.hidden) {
       _spin.repeat();
     }
     // The part with focus is going away: give focus back to the page.
     final mode = _mode;
     if (mode != _shown) {
-      _travel = _move;
+      _travel = layoutJustChanged ? Duration.zero : _move;
       _choreograph(mode);
     } else if (mode == LaneMode.nested && _spot != _nestedNow) {
-      // The page's pod grew or shrank: in step with it.
+      // The page's pod moved: in step with it.
       _travel = HonuPod.growTime;
       _spot = _nestedNow;
     }
@@ -274,35 +285,11 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
 
   void _openNowPlaying() {
     // Another device's music: Now Playing shows (and controls) it.
-    if (_remote case final r?) {
-      final jf = devices.jellyfin, track = r.playing;
-      if (jf == null || track == null) return;
-      _back = null;
-      widget.navigatorKey.currentState?.push(
-        MaterialPageRoute<void>(
-          builder: (_) => AlbumPage(
-            jellyfin: jf,
-            album: MediaItem({
-              'Id': track.id,
-              'Type': 'Audio',
-              'Name': track.name,
-            }),
-            queueOnly: true,
-          ),
-        ),
-      );
-      return;
-    }
-    final jf = _music.jellyfin, track = _music.current;
-    if (jf == null || track == null) return;
-    final album =
-        _music.playingFrom ??
-        MediaItem({'Id': track.id, 'Type': 'Audio', 'Name': track.name});
+    final music = _playingMusic;
+    if (music.current == null) return;
     _back = null;
     widget.navigatorKey.currentState?.push(
-      MaterialPageRoute<void>(
-        builder: (_) => AlbumPage(jellyfin: jf, album: album, queueOnly: true),
-      ),
+      MaterialPageRoute<void>(builder: (_) => nowPlayingPage(music)),
     );
   }
 
@@ -436,6 +423,12 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
                                   child: AnimatedOpacity(
                                     opacity: mode == LaneMode.hidden ? 0 : 1,
                                     duration: _fade,
+                                    // Nobody sees it turn.
+                                    onEnd: () {
+                                      if (_mode == LaneMode.hidden) {
+                                        _spin.stop();
+                                      }
+                                    },
                                     child: MusicDisc(
                                       music: _music,
                                       remote: _remote,
@@ -464,7 +457,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
 }
 
 /// The pod without its disc (the disc is drawn on top so it can move).
-/// With another device's music (MU-7) it shows that song, "On Desktop",
+/// With another device's music it shows that song, "On Desktop",
 /// and its buttons control that device. The last button opens Playing on.
 class _Pod extends StatelessWidget {
   const _Pod({
@@ -542,7 +535,7 @@ class _Pod extends StatelessWidget {
                   // Scrolls through when it doesn't fit.
                   HonuMarquee(
                     HonuText.label(
-                      // In a jam (MU-8, Figma 11j): how many are in it.
+                      // In a jam (Figma 11j): how many are in it.
                       switch (jams.current) {
                         final jam? =>
                           'Jam · ${jam.people} '
@@ -668,13 +661,13 @@ class MusicDisc extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   if (jf != null && cover != null)
-                    // logoImage: on a phone through the picture store,
+                    // serverImage: on a phone through the picture store,
                     // so a download's kept art shows offline.
                     Image(
                       image: ResizeImage.resizeIfNeeded(
                         260,
                         null,
-                        logoImage(
+                        serverImage(
                           jf.imageUrl(cover, maxWidth: 260),
                           jf.headers,
                         ),

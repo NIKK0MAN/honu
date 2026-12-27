@@ -38,7 +38,10 @@ Future<void> applyRemote(
   if (!music.active) return;
   // Shuffle, repeat and volume, from your other device's Now Playing.
   if (command.type == 'GeneralCommand') {
-    final args = (d['Arguments'] as Map?) ?? const {};
+    final args = switch (d['Arguments']) {
+      final Map m => m,
+      _ => const {},
+    };
     switch (d['Name']) {
       case 'SetRepeatMode':
         music.repeat = switch (args['RepeatMode']) {
@@ -49,7 +52,7 @@ Future<void> applyRemote(
       case 'SetShuffleQueue':
         music.shuffle = args['ShuffleMode'] == 'Shuffle';
       case 'SetVolume':
-        if (num.tryParse('${args['Volume']}') case final v?) {
+        if (num.tryParse('${args['Volume']}') case final v? when v.isFinite) {
           appVolume.value = (v / 100).clamp(0.0, 1.0);
         }
     }

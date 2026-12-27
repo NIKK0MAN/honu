@@ -3,6 +3,7 @@
 // and biography, then the films and series they're in, three across.
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../features/details/person_page.dart' show personRoles, personTitles;
 import '../ui/reload_on_save.dart';
 import '../core/jellyfin/jellyfin_client.dart';
@@ -23,9 +24,7 @@ void openPhonePerson(
   CastMember person, {
   String job = 'Actor',
 }) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (_) => PhonePerson(jellyfin: jf, person: person, job: job),
-  ),
+  MaterialPageRoute<void>(builder: (_) => personPage(jf, person, job: job)),
 );
 
 class PhonePerson extends StatefulWidget {
@@ -77,6 +76,22 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
     }
   }
 
+  Widget get _picture {
+    final p = widget.person;
+    return p.imageTag == null
+        ? ProfileTone(name: p.name)
+        : HonuImage(
+            url: _jf.personImageUrl(
+              p.id,
+              p.imageTag!,
+              maxWidth: phoneArtPixels,
+            ),
+            headers: _jf.headers,
+            width: phoneArtPixels,
+            alignment: const Alignment(0, -0.6),
+          );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -86,60 +101,59 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
     final count = _titles == null
         ? null
         : '${titles.length} title${titles.length == 1 ? '' : 's'}';
+    final about = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
+      children: [
+        Text(p.name, style: HonuPhoneText.title.copyWith(color: c.textPrimary)),
+        Text(
+          HonuText.label(
+            [personRoles(p.id, _titles, widget.job), ?count].join(' · '),
+          ),
+          style: HonuPhoneText.meta.copyWith(color: c.textSecondary),
+        ),
+        if (_bio case final bio? when bio.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          PhoneLongText(bio),
+        ],
+      ],
+    );
     return Scaffold(
       body: Stack(
         children: [
           CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
-                // As tall as a film's art, the face kept in view.
-                child: SizedBox(
-                  height: 420 + top,
-                  child: p.imageTag == null
-                      ? ProfileTone(name: p.name)
-                      : HonuImage(
-                          url: _jf.personImageUrl(
-                            p.id,
-                            p.imageTag!,
-                            maxWidth: 1200,
+                child:
+                    // With room: a portrait beside it, as the desktop's.
+                    phoneWide(context)
+                    ? Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          24,
+                          top + phoneBackRoom,
+                          24,
+                          0,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 28,
+                          children: [
+                            SizedBox(width: 200, height: 267, child: _picture),
+                            Expanded(child: about),
+                          ],
+                        ),
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // As tall as a film's art, the face kept in view.
+                          SizedBox(height: 420 + top, child: _picture),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                            child: about,
                           ),
-                          headers: _jf.headers,
-                          width: 1200,
-                          alignment: const Alignment(0, -0.6),
-                        ),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      Text(
-                        p.name,
-                        style: HonuPhoneText.title.copyWith(
-                          color: c.textPrimary,
-                        ),
+                        ],
                       ),
-                      Text(
-                        HonuText.label(
-                          [
-                            personRoles(p.id, _titles, widget.job),
-                            ?count,
-                          ].join(' · '),
-                        ),
-                        style: HonuPhoneText.meta.copyWith(
-                          color: c.textSecondary,
-                        ),
-                      ),
-                      if (_bio case final bio? when bio.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        PhoneLongText(bio),
-                      ],
-                    ],
-                  ),
-                ),
               ),
               if (_failed)
                 SliverToBoxAdapter(
@@ -193,6 +207,8 @@ class _PhonePersonState extends State<PhonePerson> with ReloadOnSave {
   /// As the library grid's: poster, title, year.
   Widget _tile(MediaItem item, double w) {
     return PhoneTap(
+      look: PhoneLook.art,
+
       label: spokenItem(item, item.years),
       onTap: () => openPhoneItem(context, _jf, item),
       onHold: () => showPhoneHoldMenu(context, _jf, item),

@@ -18,16 +18,34 @@ public sealed class QueueStore
     /// <summary>Songs in one queue, or added to a jam at once.</summary>
     public const int SongsMax = 5000;
 
+    /// <summary>A device id's length: Honu's have 36 characters.</summary>
+    public const int DeviceIdMax = 256;
+
     private readonly object _lock = new();
     private readonly Dictionary<Guid, List<QueueBody>> _queues = new();
+
+    /// <summary>Whether <paramref name="id"/> is an id as Jellyfin writes them: the parser alone also takes one in a million spaces.</summary>
+    /// <param name="id">What was sent.</param>
+    /// <returns>Whether it may be kept.</returns>
+    public static bool IsId(string? id) => id?.Length <= 36 && Guid.TryParse(id, out _);
+
+    /// <summary>Drops the queues of someone whose account is gone.</summary>
+    /// <param name="user">Who.</param>
+    public void Forget(Guid user)
+    {
+        lock (_lock)
+        {
+            _queues.Remove(user);
+        }
+    }
 
     /// <summary>Remembers a device's queue, in place of its last.</summary>
     /// <param name="user">Whose device.</param>
     /// <param name="queue">Its queue.</param>
-    /// <returns>Whether it was kept (not too long).</returns>
+    /// <returns>Whether it was kept (not too long, and only songs' ids).</returns>
     public bool Set(Guid user, QueueBody queue)
     {
-        if (queue.ItemIds.Length > SongsMax)
+        if (queue.ItemIds.Length > SongsMax || queue.DeviceId.Length > DeviceIdMax || !queue.ItemIds.All(IsId))
         {
             return false;
         }

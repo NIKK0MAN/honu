@@ -325,9 +325,9 @@ void main() {
     await t.pump();
     final fields = t.widgetList<HonuField>(find.byType(HonuField)).toList();
     expect(fields.first.value, 'hi');
-    expect(fields.first.active, isFalse);
+    expect(fields.first.bare, isFalse);
     expect(fields.last.value, 'x');
-    expect(fields.last.active, isTrue);
+    expect(fields.last.bare, isTrue);
     expect(find.text('SIGN IN'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     jf.close();

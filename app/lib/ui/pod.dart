@@ -16,6 +16,7 @@ import 'icons.dart';
 import 'layout.dart';
 import 'plastic.dart';
 import 'pod_lane.dart';
+import '../phone/phone_ui.dart' show phonePodBase, phonePodWidth;
 import 'theme.dart';
 import 'tokens.dart';
 
@@ -163,7 +164,8 @@ class _HonuPodState extends State<HonuPod> {
   ) {
     final c = context.colors;
     // Held narrower than itself (the phone's mini player beside the folded
-    // tab bar): its pill shortens, the pod as tall.
+    // tab bar) or, on an iPad, wider: its pill's length changes, the pod as
+    // tall.
     return LayoutBuilder(
       builder: (context, box) => _sized(
         context,
@@ -174,7 +176,7 @@ class _HonuPodState extends State<HonuPod> {
         // Its height sets the scale, the width what's left of the pill.
         box.hasTightWidth && box.hasTightHeight
             ? math.min(
-                HonuSize.pod.width,
+                phoneLayout ? double.infinity : HonuSize.pod.width,
                 box.maxWidth / box.maxHeight * HonuSize.pod.height,
               )
             : HonuSize.pod.width,
@@ -201,11 +203,12 @@ class _HonuPodState extends State<HonuPod> {
       },
       // Drawn at full size, scaled down on desktop ([podScale]).
       builder: (context, up, _) {
-        // The faces sit on the pod's top edge, riding up as it grows.
+        // The faces sit on the pod's top edge, riding up as it grows, as far
+        // from its right end whatever its length.
+        final longer = width - HonuSize.pod.width;
         final perches = [
-          for (final f in faces)
-            if (f.$2 > 0.02) f,
-          if (disc.$2 > 0.02) disc,
+          for (final (x, t) in [...faces, disc])
+            if (t > 0.02) (x + longer, t),
         ];
         return SizedBox(
           width: width * podScale,
@@ -301,9 +304,9 @@ class _HonuPodState extends State<HonuPod> {
                   if (widget.nest case final nest?)
                     Positioned(
                       key: const ValueKey('nest'),
-                      right: 52,
-                      top: podTop(up) + 56 / 3 - 56,
-                      height: 56,
+                      right: 660 - podPerchX - podPerchSize / 2,
+                      top: podTop(up) - 28 / 3 - podPerchSize / 2,
+                      height: podPerchSize,
                       child: nest,
                     ),
                   // On a phone from the ridge's ends, 8 in: the buttons

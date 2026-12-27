@@ -4,7 +4,6 @@
 // them); a PDF's own pages. Only the parts of the file that say so are read
 // (a book's text, not its pictures), and the answer is kept on the device.
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -120,7 +119,7 @@ Future<String?> _pdfPages(FileParts from, String id) async {
 
 /// Off the main thread, as opening the book is.
 Future<String?> _epubPages(List<Zipped> zipped) =>
-    Isolate.run(() => epubPages(unpack(zipped)));
+    readWithin(() => epubPages(unpack(zipped)));
 
 /// The length of the EPUB made of these files (name to text).
 String? epubPages(Map<String, String> files) {

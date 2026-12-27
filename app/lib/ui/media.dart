@@ -90,9 +90,17 @@ class HonuWideTile extends StatelessWidget {
     this.autofocus = false,
     this.width = 400,
     this.focusNode,
+    this.selected,
+    this.status,
   });
 
   final FocusNode? focusNode;
+
+  /// While choosing from the tiles: whether this one is chosen.
+  final bool? selected;
+
+  /// Said after the subtitle, not shown ("downloaded").
+  final String? status;
 
   final String title;
   final String? subtitle;
@@ -115,6 +123,8 @@ class HonuWideTile extends StatelessWidget {
     onSelect: onSelect,
     autofocus: autofocus,
     focusNode: focusNode,
+    selected: selected,
+    status: status,
   );
 }
 
@@ -134,8 +144,12 @@ class _Tile extends StatelessWidget {
     this.badge,
     this.under,
     this.centered = false,
+    this.selected,
+    this.status,
   });
 
+  final bool? selected;
+  final String? status;
   final FocusNode? focusNode;
   final bool reveal;
   final ValueChanged<bool>? onFocusChange;
@@ -163,7 +177,12 @@ class _Tile extends StatelessWidget {
       focusNode: focusNode,
       reveal: reveal,
       onFocusChange: onFocusChange,
-      semanticLabel: spokenTile(title, subtitle: subtitle, progress: progress),
+      selected: selected,
+      semanticLabel: spokenTile(
+        title,
+        subtitle: [?subtitle, ?status].join(', '),
+        progress: progress,
+      ),
       builder: (context, focused) => SizedBox(
         width: width,
         child: Column(

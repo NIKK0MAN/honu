@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/ui/media.dart';
 import 'package:honu/ui/nav.dart';
 import 'package:honu/ui/controls.dart';
+import 'package:honu/core/desktop_bridge.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/features/home/home_page.dart';
 import 'package:honu/ui/focusable.dart';
@@ -168,6 +169,7 @@ void main() {
 
     await settle();
     expect(find.text('Reef'), findsOneWidget, reason: 'the hero');
+    expect(settingsMenu, isNotNull, reason: "the Mac's Settings… menu");
     expect(find.text('CONTINUE WATCHING'), findsOneWidget);
     expect(find.text('RECENTLY ADDED · MOVIES'), findsNothing);
     expect(find.text('Nothing to watch yet'), findsNothing);

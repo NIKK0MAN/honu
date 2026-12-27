@@ -8,6 +8,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../features/playback/play.dart';
 
 import '../ui/reload_on_save.dart';
@@ -33,11 +34,8 @@ import 'phone_song_menu.dart';
 import 'phone_ui.dart';
 
 void openPhoneArtist(BuildContext context, Jellyfin jf, MediaItem artist) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PhoneArtist(jellyfin: jf, artist: artist),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => itemPage(jf, artist)));
 
 /// A song's or album's artist ([MediaItem.artistRef]): their page, once
 /// their item is in.
@@ -162,19 +160,29 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
     if (mounted) setState(() {});
   });
 
+  Widget get _picture => switch (_artist.cover) {
+    final cover? => HonuImage(
+      url: _jf.imageUrl(cover, maxWidth: phoneArtPixels),
+      headers: _jf.headers,
+      width: phoneArtPixels,
+      blurHash: _artist.artBlurHash,
+    ),
+    null => ProfileTone(name: _artist.name),
+  };
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PhoneArtPage(art: _picture, builder: _page);
+
+  Widget _page(BuildContext context) {
     final c = context.colors;
     final artist = _artist;
-    final top = MediaQuery.paddingOf(context).top;
     final tint = blurHashColour(artist.artBlurHash);
-    final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
-    final cover = artist.cover;
+    final base = artGround(context, tint);
     String count(int n, String what) => '$n $what${n == 1 ? '' : 's'}';
     final screen = MediaQuery.sizeOf(context).height;
-    // The picture's bottom edge: Settings rises to it (as an album's).
-    final pictureBottom =
-        math.max(0.0, top - 11) + MediaQuery.sizeOf(context).width;
+    // Settings rises to the picture's bottom edge (as to an album's cover).
+    final pictureBottom = PhoneCoverHead.bottom(context);
     // Back closes Settings first.
     return PopScope(
       canPop: !_menu,
@@ -197,30 +205,9 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
                 physics: _menu ? const NeverScrollableScrollPhysics() : null,
                 padding: EdgeInsets.only(bottom: phoneBottomRoom(context)),
                 children: [
-                  // The page's colour behind the clock and camera; the picture
-                  // in from the sides and under the camera as an album's cover.
-                  SizedBox(height: math.max(0.0, top - 11) + 2 * phoneArtSide),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: phoneArtSide,
-                    ),
-                    child: LayoutBuilder(
-                      builder: (context, box) => SizedBox.square(
-                        dimension: box.maxWidth,
-                        child: cover == null
-                            ? ProfileTone(name: artist.name)
-                            : HonuImage(
-                                url: _jf.imageUrl(cover, maxWidth: 1200),
-                                headers: _jf.headers,
-                                width: 1200,
-                                blurHash: artist.artBlurHash,
-                              ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-                    child: Column(
+                  PhoneCoverHead(
+                    cover: _picture,
+                    about: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 6,
                       children: [
@@ -254,7 +241,7 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
                       // Rebuilt as songs play (the playing one's bars).
                       listenable: Listenable.merge([
                         devices,
-                        HonuServices.maybeOf(context)?.music,
+                        HonuServices.maybeOf(context)?.music?.changes,
                       ]),
                       builder: (context, _) {
                         final music = HonuServices.maybeOf(context)?.music;
@@ -310,7 +297,10 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
                     if (row.isNotEmpty) ...[
                       PhoneHeading(title),
                       SizedBox(
-                        height: 120 + textRoom(context, 42 + phoneTitleLine),
+                        height:
+                            phoneTile(context, 112) +
+                            8 +
+                            textRoom(context, 42 + phoneTitleLine),
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -319,7 +309,7 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
                           itemBuilder: (_, i) => PhoneMusicTile(
                             jellyfin: _jf,
                             item: row[i],
-                            width: 112,
+                            width: phoneTile(context, 112),
                             onTap: () => openPhoneAlbum(context, _jf, row[i]),
                             onHold: () =>
                                 showPhoneAlbumMenu(context, _jf, row[i]),
@@ -331,8 +321,8 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
               ),
               PhoneClockShade(ground: base),
               Positioned(
-                left: 24,
-                right: 24,
+                left: phonePodSide(context),
+                right: phonePodSide(context),
                 bottom: phoneFloor(context),
                 child: LayoutBuilder(
                   builder: (context, box) => PhonePod(
@@ -406,19 +396,22 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
                 height: screen - pictureBottom,
                 child: !_library
                     ? const SizedBox()
-                    : ColoredBox(
-                        color: base,
-                        child: PhoneSettingsPanel(
-                          eyebrow: artist.name,
-                          title: 'Options',
-                          rows: libraryRows(
-                            _body.currentContext ?? context,
-                            _jf,
-                            artist,
-                            changed: _load,
+                    : BlockSemantics(
+                        blocking: _menu,
+                        child: ColoredBox(
+                          color: base,
+                          child: PhoneSettingsPanel(
+                            eyebrow: artist.name,
+                            title: 'Options',
+                            rows: libraryRows(
+                              _body.currentContext ?? context,
+                              _jf,
+                              artist,
+                              changed: _load,
+                            ),
+                            onBack: _closeMenu,
+                            onClose: _closeMenu,
                           ),
-                          onBack: _closeMenu,
-                          onClose: _closeMenu,
                         ),
                       ),
               ),

@@ -120,10 +120,8 @@ class HonuField extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onSelect,
-    this.active = false,
     this.obscure = false,
     this.error = false,
-    this.width = 560,
   }) : bare = false;
 
   /// The text on a faint face, for the pill on top of the keyboard: being typed
@@ -135,9 +133,7 @@ class HonuField extends StatelessWidget {
     this.obscure = false,
     this.error = false,
   }) : bare = true,
-       active = true,
-       onSelect = null,
-       width = 0;
+       onSelect = null;
 
   /// Shown while empty, and the field's spoken name.
   final String label;
@@ -145,11 +141,8 @@ class HonuField extends StatelessWidget {
   final VoidCallback? onSelect;
   final bool bare;
 
-  /// Being typed into: outline and caret.
-  final bool active;
   final bool obscure;
   final bool error;
-  final double width;
 
   @override
   Widget build(BuildContext context) {
@@ -171,15 +164,14 @@ class HonuField extends StatelessWidget {
       semanticLabel: label,
       value: obscure ? '${value.length} characters' : value,
       builder: (context, focused) => _Pill(
-        width: width,
+        width: 560,
         child: _Inner(
           focused: focused,
-          active: active,
           error: error,
           child: _Text(
             label: label,
             shown: shown,
-            caret: active,
+            caret: false,
             ink: focused ? context.colors.focusOn : null,
           ),
         ),
@@ -241,7 +233,6 @@ class HonuTextField extends StatefulWidget {
     this.obscure = false,
     this.error = false,
     this.autofocus = false,
-    this.width = 560,
     this.trailing,
     this.onSubmitted,
     this.onChanged,
@@ -254,7 +245,6 @@ class HonuTextField extends StatefulWidget {
   final bool obscure;
   final bool error;
   final bool autofocus;
-  final double width;
 
   /// At the field's right end (a password's Show).
   final Widget? trailing;
@@ -287,7 +277,7 @@ class _HonuTextFieldState extends State<HonuTextField> {
           child: MouseRegion(
             cursor: SystemMouseCursors.text,
             child: _Pill(
-              width: widget.width,
+              width: 560,
               child: _Inner(
                 active: _node.hasFocus,
                 error: widget.error,

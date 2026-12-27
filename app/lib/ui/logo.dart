@@ -3,13 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/image_store.dart';
 
-/// A logo's picture, through the picture store (kept on disk, as posters
-/// are).
-ImageProvider logoImage(String url, Map<String, String>? headers) =>
-    ImageStore.used
-    ? StoredImage(url, headers ?? const {})
-    : NetworkImage(url, headers: headers);
-
 class HonuLogo extends StatelessWidget {
   const HonuLogo({
     super.key,
@@ -33,7 +26,7 @@ class HonuLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Image(
-      image: logoImage(url, headers),
+      image: serverImage(url, headers),
       width: width,
       height: height,
       fit: BoxFit.contain,

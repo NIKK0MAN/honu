@@ -4,12 +4,17 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/music.dart';
 import '../../core/session/profiles.dart';
 import '../../core/session/settings.dart';
 import '../../ui/layout.dart' show phoneLayout;
 import '../../ui/pod_lane.dart';
+
+/// What was typed to sign in, kept as a computer's window changes between the
+/// desktop's and the phone's sign-in. Never the password.
+({String server, String user}) signInTyped = (server: '', user: '');
 
 class HonuServices extends InheritedWidget {
   const HonuServices({
@@ -45,6 +50,8 @@ class HonuServices extends InheritedWidget {
   /// Replaces the whole onboarding stack with home, in that profile's look.
   void goHome(BuildContext context, Jellyfin jellyfin) {
     settings.activeUser = jellyfin.userId;
+    signInTyped = (server: '', user: '');
+    downloads.signedIn(jellyfin.userId, only: store.profiles.length == 1);
     // Its name or picture may have changed on the server.
     unawaited(store.refresh(jellyfin));
     // Someone else's music doesn't carry over to this profile.

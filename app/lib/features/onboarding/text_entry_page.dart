@@ -20,6 +20,7 @@ class TextEntryPage extends StatefulWidget {
     required this.action,
     this.initial = '',
     this.symbols = false,
+    this.onTyped,
   });
 
   final String title;
@@ -29,6 +30,9 @@ class TextEntryPage extends StatefulWidget {
   final String action;
   final String initial;
   final bool symbols;
+
+  /// Told each change on desktop.
+  final ValueChanged<String>? onTyped;
 
   @override
   State<TextEntryPage> createState() => _TextEntryPageState();
@@ -70,7 +74,10 @@ class _TextEntryPageState extends State<TextEntryPage> {
                       label: widget.label,
                       controller: _field,
                       autofocus: true,
-                      onChanged: (v) => setState(() => _text = v),
+                      onChanged: (v) {
+                        setState(() => _text = v);
+                        widget.onTyped?.call(v);
+                      },
                       onSubmitted: (_) => _submit(),
                     )
                   else

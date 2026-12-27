@@ -3,29 +3,30 @@
 // sections, Downloads, Settings) — you mostly stay in one.
 import 'dart:async';
 import 'dart:io' show Directory;
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/downloads/download_parts.dart';
+
 import '../app.dart' show startPage;
+import '../core/desktop_bridge.dart' show setSettingsMenu;
 import '../core/downloads.dart';
 import '../core/home_dir.dart';
 import '../core/image_store.dart';
 import '../core/jellyfin/jellyfin_client.dart';
-import '../core/jellyfin/live.dart';
 import '../core/playback/devices.dart';
-import '../core/playback/jams.dart';
 import '../core/playback/music.dart';
 import '../core/playback/parties.dart';
-import '../core/playback/remote.dart';
 import '../core/playback/remote_film.dart';
 import '../core/playback/remote_music.dart';
+import '../features/home/signed_in.dart' show HomePlace;
 import '../features/onboarding/services.dart';
-import '../features/player/player_page.dart';
 import '../features/settings/settings_page.dart';
+import '../ui/focusable.dart' show SearchIntent;
 import '../ui/icons.dart';
-import '../ui/layout.dart' show phoneAway;
+import '../ui/layout.dart' show phoneAway, phoneWindow;
 import '../ui/motion.dart';
 import '../ui/plastic.dart' show PlasticFace, PlasticScope;
 import '../ui/blurhash.dart';
@@ -55,8 +56,17 @@ part 'phone_nav_tray.dart';
 part 'phone_tab_bar.dart';
 
 class PhoneShell extends StatefulWidget {
-  const PhoneShell({super.key, required this.jellyfin});
+  const PhoneShell({
+    super.key,
+    required this.jellyfin,
+    this.social,
+    this.place,
+  });
   final Jellyfin jellyfin;
+
+  /// From [SignedIn] (null in single-screen tests).
+  final Social? social;
+  final HomePlace? place;
 
   @override
   State<PhoneShell> createState() => _PhoneShellState();
@@ -66,6 +76,7 @@ class _PhoneShellState extends State<PhoneShell>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const tabs = ['Home', 'Movies', 'TV', 'Music', 'Books'];
   static const _musicTab = 3;
+  late final _place = widget.place ?? HomePlace();
   int _tab = 0;
 
   /// Music mode (per profile, from ☰): the Music page's views are the
@@ -80,12 +91,18 @@ class _PhoneShellState extends State<PhoneShell>
       _musicMode = on;
       if (on) _tab = _musicTab;
     });
+    if (on) _place.section = tabs[_musicTab];
     if (on) _musicView.value = 0;
   }
 
   /// A section chosen: any but Music ends Music mode.
   void _choose(int i) {
     if (_musicMode && i != _musicTab) _setMusicMode(false);
+    _show(i);
+  }
+
+  void _show(int i) {
+    _place.section = tabs[i];
     setState(() => _tab = i);
   }
 
@@ -127,24 +144,10 @@ class _PhoneShellState extends State<PhoneShell>
   }
 
   /// The server's libraries; a tab shows the first of its kind.
-  List<Library>? _libraries;
+  late List<Library>? _libraries = _place.libraries;
 
   /// They didn't load, which isn't the same as the server having none.
   bool _noLibraries = false;
-
-  /// Your other devices can hand music to this phone or control it, and
-  /// it sees theirs (Playing on), as the TV's Home does.
-  late final _live = JellyfinLive(widget.jellyfin);
-  // Friends and your status (Home's avatars, Playing on's invites).
-  late final _social = Social(widget.jellyfin);
-
-  /// The music on another of your devices, shown and controlled when
-  /// nothing plays here (made when first needed).
-  RemoteMusic? _remoteMusic;
-
-  /// A film on another of your devices (the box), its remote shown when no
-  /// music plays anywhere (made when first needed).
-  RemoteFilm? _remoteFilm;
 
   bool _started = false;
 
@@ -161,7 +164,7 @@ class _PhoneShellState extends State<PhoneShell>
   void initState() {
     super.initState();
     // Phones keep each page's last answer, to show offline.
-    if (ImageStore.used) {
+    if (ImageStore.used && !phoneWindow) {
       widget.jellyfin.pageCache ??= Directory('$homeDir/Caches/Pages');
     }
     _loadLibraries();
@@ -170,6 +173,25 @@ class _PhoneShellState extends State<PhoneShell>
     // Notices the network going (or coming back) without a tap: a quiet
     // check when nothing's asked the server for 15 s, every 5 s offline.
     _checkIn = Timer.periodic(const Duration(seconds: 5), (_) => _check());
+    _wasWatching = parties.watching;
+    parties.addListener(_partyChanged);
+    setSettingsMenu(
+      this,
+      () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SettingsPage(jellyfin: widget.jellyfin),
+        ),
+      ),
+    );
+    // (A computer's window that got narrow: where you were.)
+    _tab = max(0, tabs.indexOf(_place.section));
+    if (_place.search.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        // Not over a film or page open on top of Home.
+        if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+        openPhoneSearch(context, widget.jellyfin, place: _place);
+      });
+    }
   }
 
   void _reachable() => widget.jellyfin.reachable.value ? _back() : _gone();
@@ -225,10 +247,10 @@ class _PhoneShellState extends State<PhoneShell>
 
   bool _checking = false;
 
-  Future<void> _check({bool now = false}) async {
-    if (phoneAway && !now) return; // unlocking asks again
+  Future<void> _check() async {
+    if (phoneAway) return; // unlocking asks again
     final quiet = DateTime.now().difference(widget.jellyfin.lastAnswer);
-    if (!now && !_offline && quiet < const Duration(seconds: 15)) return;
+    if (!_offline && quiet < const Duration(seconds: 15)) return;
     if (_checking) return; // the last check still trying addresses
     _checking = true;
     try {
@@ -248,7 +270,7 @@ class _PhoneShellState extends State<PhoneShell>
     widget.jellyfin.libraries().then(
       (l) => mounted
           ? setState(() {
-              _libraries = l;
+              _libraries = _place.libraries = l;
               _noLibraries = false;
             })
           : null,
@@ -266,34 +288,13 @@ class _PhoneShellState extends State<PhoneShell>
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    // Music mode: open on For you.
-    if (HonuServices.maybeOf(context)?.settings.musicMode ?? false) {
+    // Music mode: open on For you (not when a computer's window gets narrow
+    // on another section).
+    if ((HonuServices.maybeOf(context)?.settings.musicMode ?? false) &&
+        (_place.libraries == null || _place.section == tabs[_musicTab])) {
       _musicMode = true;
       _tab = _musicTab;
     }
-    // Not in single-screen tests (no app around): it polls the server.
-    final music = HonuServices.maybeOf(context)?.music;
-    if (music == null) return;
-    _live.start();
-    devices.attach(widget.jellyfin);
-    // Songs started here go to the device with the music, if another.
-    music.elsewhere = devices.sendSongs;
-    _live.commands
-        .where((c) => remoteCommands.contains(c.type))
-        .listen((c) => applyRemote(music, widget.jellyfin, c));
-    jams.attach(widget.jellyfin, music); // MU-8
-    // Watch parties (SO-13), as the TV's Home: joining opens the player
-    // in step.
-    parties
-      ..attach(widget.jellyfin, _live.commands)
-      ..openPlayer = (item, at) => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              PlayerPage(jellyfin: widget.jellyfin, item: item, startAt: at),
-        ),
-      );
-    parties.addListener(_partyChanged);
-    _social.start();
   }
 
   /// What the player showed when last heard: closing it in a watch party
@@ -319,15 +320,9 @@ class _PhoneShellState extends State<PhoneShell>
     _checkIn?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.jellyfin.reachable.removeListener(_reachable);
-    _live.close();
-    _social.dispose();
-    devices.detach();
-    jams.detach();
-    parties
-      ..removeListener(_partyChanged)
-      ..detach();
-    _remoteMusic?.dispose();
-    _remoteFilm?.dispose();
+    parties.removeListener(_partyChanged);
+    setSettingsMenu(this, null);
+    if (widget.place == null) _place.dispose();
     super.dispose();
   }
 
@@ -358,8 +353,8 @@ class _PhoneShellState extends State<PhoneShell>
             },
             musicMode: _musicMode,
             onMusicMode: () => _setMusicMode(!_musicMode),
-            onSearch: () => openPhoneSearch(context, jf),
-            onDownloads: () => openPhoneDownloads(context, jf),
+            onSearch: () => openPhoneSearch(context, jf, place: _place),
+            onDownloads: () => openDownloads(context, jf),
             onSettings: () => push(SettingsPage(jellyfin: jf)),
             onProfile: () => openPhoneProfile(context, jf, jf.userId!),
             onSwitch: () {
@@ -389,9 +384,9 @@ class _PhoneShellState extends State<PhoneShell>
     final playing = music.playing
         ? music
         : filmPlaying
-        ? _remoteFilm ??= RemoteFilm()
+        ? _place.remoteFilm ??= RemoteFilm()
         : otherPlaying
-        ? _remoteMusic ??= RemoteMusic()
+        ? _place.remoteMusic ??= RemoteMusic()
         : null;
     if (playing != null) return _last = playing;
     final last = _last;
@@ -399,18 +394,22 @@ class _PhoneShellState extends State<PhoneShell>
         ? false
         : identical(last, music)
         ? music.active
-        : identical(last, _remoteFilm)
+        : identical(last, _place.remoteFilm)
         ? film != null
         : !music.active && other != null;
     if (last != null && stillThere) return last;
     return _last = music.active
         ? music
         : other != null
-        ? _remoteMusic ??= RemoteMusic()
+        ? _place.remoteMusic ??= RemoteMusic()
         : film != null
-        ? _remoteFilm ??= RemoteFilm()
+        ? _place.remoteFilm ??= RemoteFilm()
         : music;
   }
+
+  /// The sections built: a phone's all from the start; in a computer's
+  /// window, which comes and goes, each when first opened.
+  final _opened = <int>{};
 
   /// Each section's subtree, to find its scroll (new ones each era, so
   /// the sections start fresh when the server's back).
@@ -528,7 +527,8 @@ class _PhoneShellState extends State<PhoneShell>
   Widget build(BuildContext context) {
     final c = context.colors;
     final floor = phoneFloor(context);
-    return Scaffold(
+    _opened.addAll(phoneWindow ? [_tab] : [for (var i = 0; i < 5; i++) i]);
+    final page = Scaffold(
       body: Stack(
         children: [
           // Each section keeps its place (scroll) while another is open.
@@ -539,18 +539,22 @@ class _PhoneShellState extends State<PhoneShell>
               key: ValueKey(_era),
               index: _tab,
               children: [
-                PhoneHome(
-                  key: _sectionKey(0),
-                  jellyfin: widget.jellyfin,
-                  onSection: (type) => setState(
-                    () => _tab =
-                        1 +
-                        const [
-                          'movies',
-                          'tvshows',
-                          'music',
-                          'books',
-                        ].indexOf(type),
+                // (Tab doesn't go into a section that's not showing.)
+                ExcludeFocus(
+                  excluding: _tab != 0,
+                  child: PhoneHome(
+                    key: _sectionKey(0),
+                    jellyfin: widget.jellyfin,
+                    place: _place,
+                    onSection: (type) => _show(
+                      1 +
+                          const [
+                            'movies',
+                            'tvshows',
+                            'music',
+                            'books',
+                          ].indexOf(type),
+                    ),
                   ),
                 ),
                 for (final (t, type) in [
@@ -559,9 +563,12 @@ class _PhoneShellState extends State<PhoneShell>
                   ('Music', 'music'),
                   ('Books', 'books'),
                 ])
-                  KeyedSubtree(
+                  ExcludeFocus(
                     key: _sectionKey(tabs.indexOf(t)),
-                    child: _section(t, type, c),
+                    excluding: _tab != tabs.indexOf(t),
+                    child: _opened.contains(tabs.indexOf(t))
+                        ? _section(t, type, c)
+                        : const SizedBox(),
                   ),
               ],
             ),
@@ -583,6 +590,18 @@ class _PhoneShellState extends State<PhoneShell>
         ],
       ),
     );
+    // "/" on a computer's keyboard: Search.
+    return !phoneWindow
+        ? page
+        : Actions(
+            actions: {
+              SearchIntent: CallbackAction<SearchIntent>(
+                onInvoke: (_) =>
+                    openPhoneSearch(context, widget.jellyfin, place: _place),
+              ),
+            },
+            child: Focus(autofocus: true, skipTraversal: true, child: page),
+          );
   }
 
   /// The mini player over the tab bar; scrolled down, the bar folds right
@@ -590,7 +609,7 @@ class _PhoneShellState extends State<PhoneShell>
   /// a circle round it out of its pill (as iOS's Music, mirrored). A watch
   /// party's pod, which has no such circle, sits beside it instead.
   Widget _bottom(BuildContext context, double floor) {
-    final full = MediaQuery.sizeOf(context).width - 48;
+    final full = phonePodWidth(context);
     final h = phonePodPill(full);
     // The pod drops onto the bar, its end parts into the circle, then its
     // buttons space out.
@@ -616,12 +635,15 @@ class _PhoneShellState extends State<PhoneShell>
       children: [
         if (HonuServices.maybeOf(context)?.music case final music?)
           Positioned(
-            left: 24,
-            right: 24,
+            left: phonePodSide(context),
+            right: phonePodSide(context),
             bottom: lerpDouble(floor + h + 8, floor + (h - pod) / 2, t)!,
             // Which music shows changes as it plays, pauses or moves.
             child: ListenableBuilder(
-              listenable: Listenable.merge([music, devices, parties]),
+              listenable: Listenable.merge([
+                music.changes, // not its clock
+                devices, parties,
+              ]),
               builder: (_, _) {
                 // In a watch party with the player closed: the party
                 // holds this place (Figma M20b), Rejoin on it.
@@ -656,7 +678,7 @@ class _PhoneShellState extends State<PhoneShell>
             ),
           ),
         Positioned(
-          right: 24,
+          right: phonePodSide(context),
           bottom: floor,
           width: lerpDouble(full, h, t)!,
           height: h,

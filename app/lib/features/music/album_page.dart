@@ -10,12 +10,16 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../open_page.dart';
+import '../../core/image_store.dart' show serverImage;
 import '../../core/downloads.dart';
+import '../downloads/download_parts.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/devices.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/music.dart';
 import '../../core/playback/remote_music.dart';
+import '../playback/play.dart' show toggleFavourite;
 import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
 import '../../ui/fitted_title.dart';
@@ -38,7 +42,6 @@ import 'add_to_playlist.dart';
 import 'cover_tint.dart';
 import 'jam_faces.dart';
 import '../../phone/phone_playlist_settings.dart';
-import 'artist_page.dart';
 import 'playing_on.dart';
 import 'playlist_makers.dart';
 import 'song_menu.dart';
@@ -72,6 +75,10 @@ enum _Tab { album, queue, lyrics }
 
 const _rowHeight = 64.0, _tallRow = 76.0; // tall: with a second line
 
+/// How far the songs' list reaches past the text on both sides: the rows'
+/// highlight, and on the right the scrollbar's own lane.
+const _aside = EdgeInsets.only(left: 16, right: 28);
+
 class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   Jellyfin get _jf => widget.jellyfin;
   late MediaItem _album = widget.album;
@@ -86,7 +93,7 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   ({bool edit, bool own}) _rights = (edit: false, own: false);
   late _Tab _tab = widget.queueOnly ? _Tab.queue : _Tab.album;
 
-  /// Now Playing follows the music (MU-7): this device's while it plays
+  /// Now Playing follows the music: this device's while it plays
   /// here, else another device's, as it moves between them.
   MusicPlayer? get _music {
     final here = HonuServices.maybeOf(context)?.music;
@@ -103,11 +110,9 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   /// Now Playing: had music to show, and is closing now it's gone.
   bool _hadMusic = false, _closed = false;
 
-  void _openAlbum(MediaItem album) => Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => AlbumPage(jellyfin: _jf, album: album),
-    ),
-  );
+  void _openAlbum(MediaItem album) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => itemPage(_jf, album)));
 
   /// Opens [item]'s artist (an album's, or a song's), if it has one.
   VoidCallback? _artistOpener(MediaItem item) {
@@ -115,13 +120,9 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
     if (a == null) return null;
     return () => Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => ArtistPage(
-          jellyfin: _jf,
-          artist: MediaItem({
-            'Id': a.id,
-            'Type': 'MusicArtist',
-            'Name': a.name,
-          }),
+        builder: (_) => itemPage(
+          _jf,
+          MediaItem({'Id': a.id, 'Type': 'MusicArtist', 'Name': a.name}),
         ),
       ),
     );
@@ -136,11 +137,11 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
   // grows out of the pod; B or the settings button closes it.
   bool _menuOpen = false;
 
-  // Or the Playing on menu (MU-7), from its own button.
+  // Or the Playing on menu, from its own button.
   bool _playingOn = false;
   final _playingOnNode = FocusNode();
 
-  // Or the Volume menu (desktop, PL-14), from its own button.
+  // Or the Volume menu (desktop), from its own button.
   bool _volume = false;
   final _volumeNode = FocusNode();
 
@@ -495,20 +496,29 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
         });
       }
     } on Object {
-      // Keep what we have; the page still shows the album.
-      if (mounted && !_loaded) setState(() => _failed = true);
+      // Keep what we have; the page still shows the album, with its songs
+      // saved on this computer when there's no server.
+      if (!mounted || _loaded) return;
+      final saved = [
+        if (canDownload)
+          for (final d in downloads.songsOf(widget.album))
+            if (d.done) d.item,
+      ];
+      setState(() {
+        _tracks = saved;
+        _failed = saved.isEmpty;
+      });
     }
   }
 
   Widget? _cover(MediaItem track) {
     final cover = track.cover;
     if (cover == null) return null;
-    return Image.network(
-      _jf.imageUrl(cover, maxWidth: 96),
+    return HonuImage(
+      url: _jf.imageUrl(cover, maxWidth: 96),
       headers: _jf.headers,
-      fit: BoxFit.cover,
-      cacheWidth: 96,
-      errorBuilder: (_, _, _) => const SizedBox(),
+      width: 96,
+      blurHash: track.blurHash(cover),
     );
   }
 
@@ -606,13 +616,18 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
     Widget row(int i, MediaItem track) => TrackRow(
       key: ValueKey((_tab, track.id, i)),
       focusNode: _rowNode(i),
+      songId: track.id,
       // A playlist's songs: their place in it, not on their album.
       number: _album.isPlaylist ? i + 1 : track.indexNumber ?? i + 1,
       title: track.name,
       length: track.runtime,
       playing: inQueue ? i == 0 : current?.id == track.id,
       paused: !(music?.playing ?? false),
-      accent: artAccent(context, blurHashColour(current?.artBlurHash)),
+      // The queue's: the playing song's art; else the page's.
+      accent: artAccent(
+        context,
+        inQueue ? blurHashColour(current?.artBlurHash) : _tint,
+      ),
       // Queue and playlist songs come from anywhere: art and artist
       // instead of a number (Figma M22e).
       showArt: inQueue || _album.isPlaylist,
@@ -622,7 +637,7 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
       subtitle: inQueue
           ? [
               ?track.artist,
-              // In a jam: who added it (MU-8).
+              // In a jam: who added it.
               if (jams.addedBy(music, music.index + i) case final who?)
                 'Added by $who',
             ].join(' · ')
@@ -735,12 +750,13 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                             width: artSide(context) - 2 * backLeft,
                             bottom:
                                 50 +
-                                (podSize.height - _SeekBar.height * podScale) /
+                                (podSize.height -
+                                        MusicSeekBar.height * podScale) /
                                     2,
-                            height: _SeekBar.height * podScale,
+                            height: MusicSeekBar.height * podScale,
                             child: ExcludeFocus(
                               excluding: _menuOpen,
-                              child: _SeekBar(
+                              child: MusicSeekBar(
                                 podArea: _podArea,
                                 scrubbing: _scrubbing,
                                 onScrub: (on) =>
@@ -802,8 +818,10 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                           ),
                         Positioned(
                           key: const ValueKey('songs'),
-                          left: besideArt(context),
-                          right: podRight(context),
+                          // Wider than the text by [_aside], in reach of
+                          // the mouse.
+                          left: besideArt(context) - _aside.left,
+                          right: podRight(context) - _aside.right,
                           top: HonuSpace.besideBack,
                           // Lyrics carry on behind the glass pod and fade out under
                           // it (the lists stop a little above it).
@@ -817,156 +835,188 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Desktop: the album (Now Playing) or the
-                                // artist (an album) opens with a click.
-                                // A playlist: who made it, in the
-                                // artist's place (a click lists everyone
-                                // who may edit it; on TV, Settings does).
-                                if (album.isPlaylist && !queueOnly)
-                                  PlaylistMakersBuilder(
-                                    jellyfin: _jf,
-                                    item: album,
-                                    builder: (context, makers) => _Line(
-                                      [
-                                        if (makers != null)
-                                          (
-                                            makers.line,
-                                            () => showPlaylistMakers(
-                                              context,
-                                              album,
-                                              makers,
-                                            ),
+                                Padding(
+                                  padding: _aside,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      // Desktop: the album (Now Playing) or the
+                                      // artist (an album) opens with a click.
+                                      // A playlist: who made it, in the
+                                      // artist's place (a click lists everyone
+                                      // who may edit it; on TV, Settings does).
+                                      if (album.isPlaylist && !queueOnly)
+                                        PlaylistMakersBuilder(
+                                          jellyfin: _jf,
+                                          item: album,
+                                          builder: (context, makers) => _Line(
+                                            [
+                                              if (makers != null)
+                                                (
+                                                  makers.line,
+                                                  () => showPlaylistMakers(
+                                                    context,
+                                                    album,
+                                                    makers,
+                                                  ),
+                                                ),
+                                            ],
+                                            separator: '',
+                                            colour: c.textSecondary,
                                           ),
+                                        )
+                                      else
+                                        _Line(
+                                          queueOnly
+                                              ? [
+                                                  ('Now playing', null),
+                                                  if (music?.playingFrom
+                                                      case final from?)
+                                                    (
+                                                      from.name,
+                                                      () => _openAlbum(from),
+                                                    ),
+                                                ]
+                                              : [
+                                                  if (album.artist
+                                                      case final a?)
+                                                    (a, _artistOpener(album)),
+                                                  if (album.year != null)
+                                                    ('${album.year}', null),
+                                                ],
+                                          separator: '   /   ',
+                                          colour: c.textSecondary,
+                                        ),
+                                      const SizedBox(height: 20),
+                                      FittedTitle(
+                                        queueOnly
+                                            ? current?.name ?? ''
+                                            : album.name,
+                                        color: c.textPrimary,
+                                      ),
+                                      const SizedBox(height: 20),
+                                      _Line(
+                                        queueOnly
+                                            ? [
+                                                if (current?.artist
+                                                    case final a?)
+                                                  (a, _artistOpener(current!)),
+                                              ]
+                                            : [
+                                                (
+                                                  album.isPlaylist
+                                                      ? 'Playlist'
+                                                      : 'Album',
+                                                  null,
+                                                ),
+                                                if (_tracks.isNotEmpty)
+                                                  (count, null),
+                                                if (total > Duration.zero)
+                                                  (shortLength(total), null),
+                                                if (!album.isPlaylist)
+                                                  if (songFormats(_tracks)
+                                                      case final f?)
+                                                    (f, null),
+                                              ],
+                                        separator: ' · ',
+                                        colour: c.textTertiary,
+                                      ),
+                                      const SizedBox(height: 32),
+                                      // Always there (not only once playing), so starting a song
+                                      // never shifts the list under you.
+                                      if (tabs.length > 1) ...[
+                                        Actions(
+                                          actions: {
+                                            DirectionalFocusIntent:
+                                                CallbackAction<
+                                                  DirectionalFocusIntent
+                                                >(
+                                                  onInvoke: (i) => _fromTabs(
+                                                    i.direction,
+                                                    tabs.keys.toList(),
+                                                    rows.length,
+                                                  ),
+                                                ),
+                                          },
+                                          child: HonuSegmented<_Tab>(
+                                            options: tabs,
+                                            selected: tab,
+                                            onChanged: _setTab,
+                                            tint: podTint,
+                                            focusNodes: [
+                                              for (final t in tabs.keys)
+                                                _tabNodes[t]!,
+                                            ],
+                                          ),
+                                        ),
+                                        // Lyrics fade in right under the tabs.
+                                        SizedBox(
+                                          height: tab == _Tab.lyrics ? 4 : 24,
+                                        ),
                                       ],
-                                      separator: '',
-                                      colour: c.textSecondary,
-                                    ),
-                                  )
-                                else
-                                  _Line(
-                                    queueOnly
-                                        ? [
-                                            ('Now playing', null),
-                                            if (music?.playingFrom
-                                                case final from?)
-                                              (
-                                                from.name,
-                                                () => _openAlbum(from),
-                                              ),
-                                          ]
-                                        : [
-                                            if (album.artist case final a?)
-                                              (a, _artistOpener(album)),
-                                            if (album.year != null)
-                                              ('${album.year}', null),
-                                          ],
-                                    separator: '   /   ',
-                                    colour: c.textSecondary,
+                                    ],
                                   ),
-                                const SizedBox(height: 20),
-                                FittedTitle(
-                                  queueOnly ? current?.name ?? '' : album.name,
-                                  color: c.textPrimary,
                                 ),
-                                const SizedBox(height: 20),
-                                _Line(
-                                  queueOnly
-                                      ? [
-                                          if (current?.artist case final a?)
-                                            (a, _artistOpener(current!)),
-                                        ]
-                                      : [
-                                          (
-                                            album.isPlaylist
-                                                ? 'Playlist'
-                                                : 'Album',
-                                            null,
-                                          ),
-                                          if (_tracks.isNotEmpty) (count, null),
-                                          if (total > Duration.zero)
-                                            (shortLength(total), null),
-                                          if (!album.isPlaylist)
-                                            if (songFormats(_tracks)
-                                                case final f?)
-                                              (f, null),
-                                        ],
-                                  separator: ' · ',
-                                  colour: c.textTertiary,
-                                ),
-                                const SizedBox(height: 32),
-                                // Always there (not only once playing), so starting a song
-                                // never shifts the list under you.
-                                if (tabs.length > 1) ...[
-                                  Actions(
-                                    actions: {
-                                      DirectionalFocusIntent:
-                                          CallbackAction<
-                                            DirectionalFocusIntent
-                                          >(
-                                            onInvoke: (i) => _fromTabs(
-                                              i.direction,
-                                              tabs.keys.toList(),
-                                              rows.length,
-                                            ),
-                                          ),
-                                    },
-                                    child: HonuSegmented<_Tab>(
-                                      options: tabs,
-                                      selected: tab,
-                                      onChanged: _setTab,
-                                      tint: podTint,
-                                      focusNodes: [
-                                        for (final t in tabs.keys)
-                                          _tabNodes[t]!,
-                                      ],
-                                    ),
-                                  ),
-                                  // Lyrics fade in right under the tabs.
-                                  SizedBox(height: tab == _Tab.lyrics ? 4 : 24),
-                                ],
                                 Expanded(
                                   child: tab == _Tab.lyrics
-                                      ? ListenableBuilder(
-                                          listenable: music!, // the clock too
-                                          builder: (context, _) => _LyricsView(
-                                            // Left: the tab before Lyrics.
-                                            onSide: (d) => _fromTabs(
-                                              d,
-                                              tabs.keys.toList(),
-                                              0,
+                                      ? Padding(
+                                          padding: _aside,
+                                          child: ListenableBuilder(
+                                            listenable: music!, // the clock too
+                                            builder: (context, _) => _LyricsView(
+                                              // Left: the tab before Lyrics.
+                                              onSide: (d) => _fromTabs(
+                                                d,
+                                                tabs.keys.toList(),
+                                                0,
+                                              ),
+                                              tabNode: _tabNodes[_Tab.lyrics]!,
+                                              focusNode: _lyricsNode,
+                                              lines: _lyrics,
+                                              position: music.value.position,
                                             ),
-                                            tabNode: _tabNodes[_Tab.lyrics]!,
-                                            focusNode: _lyricsNode,
-                                            lines: _lyrics,
-                                            position: music.value.position,
                                           ),
                                         )
                                       : inQueue && rows.isEmpty
-                                      ? HonuMessage(
-                                          icon: HonuIcons.song,
-                                          compact: true,
-                                          title: 'Nothing playing',
-                                          body: desktopLayout
-                                              ? 'Play a song, or right-click one to add it.'
-                                              : 'Play a song, or press X on one to add it.',
+                                      ? Padding(
+                                          padding: _aside,
+                                          child: HonuMessage(
+                                            icon: HonuIcons.song,
+                                            compact: true,
+                                            title: 'Nothing playing',
+                                            body: desktopLayout
+                                                ? 'Play a song, or right-click one to add it.'
+                                                : 'Play a song, or press X on one to add it.',
+                                          ),
                                         )
                                       : !inQueue && rows.isEmpty && _failed
-                                      ? HonuLoadFailed(onRetry: _load)
+                                      ? Padding(
+                                          padding: _aside,
+                                          child: HonuLoadFailed(onRetry: _load),
+                                        )
                                       : !inQueue &&
                                             rows.isEmpty &&
                                             _loaded &&
                                             _edits != null
-                                      ? Align(
-                                          alignment: Alignment.topLeft,
-                                          child: AddSongsPrompt(
-                                            accent: artAccent(context, _tint),
+                                      ? Padding(
+                                          padding: _aside,
+                                          child: Align(
+                                            alignment: Alignment.topLeft,
+                                            child: AddSongsPrompt(
+                                              accent: artAccent(context, _tint),
+                                            ),
                                           ),
                                         )
+                                      // The rows' highlight reaches 16 past
+                                      // both margins (as an artist's top songs),
+                                      // so their numbers and times stay on
+                                      // them, level with the pod's ends.
                                       : SingleChildScrollView(
                                           controller: _list,
                                           // The scrollbar gets its own lane on the right.
                                           padding: const EdgeInsets.only(
-                                            right: 24,
+                                            right: 12,
                                           ),
                                           child: Column(
                                             crossAxisAlignment:
@@ -1195,40 +1245,51 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                                 ? 'Remove from favourites'
                                                 : 'Add to favourites',
                                             selected: album.isFavorite,
-                                            onPressed: () async {
-                                              try {
-                                                await _jf.setFavorite(
-                                                  album.id,
-                                                  !album.isFavorite,
-                                                );
-                                              } on JellyfinException {
-                                                return; // unchanged
-                                              }
-                                              _load();
-                                            },
+                                            onPressed: () =>
+                                                toggleFavourite(_jf, album, () {
+                                                  if (mounted) setState(() {});
+                                                }),
                                           ),
                                           Expanded(
                                             child: Center(
                                               // An album's: its format
-                                              // too; too long, it scrolls.
+                                              // (its songs are numbered);
+                                              // too long, it scrolls.
                                               child: HonuMarquee(
                                                 [
-                                                  if (_tracks.isNotEmpty) count,
-                                                  if (total > Duration.zero)
-                                                    shortLength(total),
-                                                  if (!album.isPlaylist)
-                                                    ?songFormats(_tracks),
-                                                ].join(' · '),
+                                                      if (_tracks.isNotEmpty &&
+                                                          (album.isPlaylist ||
+                                                              !canDownload))
+                                                        count,
+                                                      if (total > Duration.zero)
+                                                        shortLength(total),
+                                                      if (!album.isPlaylist)
+                                                        ?songFormats(_tracks),
+                                                    ]
+                                                    .map(HonuText.label)
+                                                    .join(' · '),
                                                 active: true,
                                                 align: TextAlign.center,
                                                 style: podLabel(context),
                                               ),
                                             ),
                                           ),
+                                          // On the right as on the phone,
+                                          // Settings (if there) after it.
+                                          if (canDownload)
+                                            DownloadButton(
+                                              jellyfin: _jf,
+                                              items: _tracks,
+                                              from: album,
+                                            ),
                                           // A playlist's: for everyone.
-                                          librarySettingsButton(
-                                            always: album.isPlaylist,
-                                          ),
+                                          if (librarySettingsButton(
+                                                always: album.isPlaylist,
+                                              )
+                                              case final settings?)
+                                            settings
+                                          else if (!canDownload)
+                                            const SizedBox(width: 52),
                                         ],
                                       ),
                                     ),
@@ -1442,10 +1503,11 @@ class _FadeArtState extends State<_FadeArt> {
 
   Widget _image((String, String, String) cover, {bool fadeIn = false}) {
     final jf = widget.jellyfin;
-    return Image.network(
-      jf.fullImageUrl(cover), // full quality: half the screen
+    final url = jf.fullImageUrl(cover); // full quality: half the screen
+    final image = serverImage(url, jf.headers);
+    return Image(
+      image: image,
       key: ValueKey(cover),
-      headers: jf.headers,
       fit: BoxFit.cover,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) => const SizedBox(),
@@ -1461,7 +1523,13 @@ class _FadeArtState extends State<_FadeArt> {
                         Opacity(opacity: t, child: child),
                     child: child,
                   )
-          : null,
+          : (context, child, frame, sync) => frame == null
+                ? PictureMeanwhile(
+                    url: url,
+                    image: image,
+                    otherwise: const SizedBox(),
+                  )
+                : child,
     );
   }
 

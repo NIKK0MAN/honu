@@ -107,11 +107,7 @@ class _SearchViewState extends State<SearchView> {
 
   /// Opening a result remembers the search.
   void _open(MediaItem item) {
-    final store = HonuServices.maybeOf(context)?.store;
-    if (store != null && _jf.userId != null) {
-      store.addRecentSearch(_jf.userId!, _query);
-      setState(() => _recent = store.recentSearches(_jf.userId!));
-    }
+    _remember();
     widget.onOpen(item);
   }
 

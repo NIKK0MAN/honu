@@ -4,7 +4,7 @@
 // on the pill, then the pill fades in (the mini player's disc moves the
 // same way). A friend's pod: what they're watching. Yours: your status
 // and Settings. Back closes it the other way round. A jam nearby, or an
-// invite to one (MU-8, Figma 11l), opens the same way as the host's pod
+// invite to one (Figma 11l), opens the same way as the host's pod
 // with Join and Decline, without holding focus: the bumpers and Right from
 // the nav bar reach it.
 import 'dart:async';
@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/image_store.dart' show serverImage;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/parties.dart';
@@ -151,7 +152,7 @@ class PresenceState extends State<Presence> {
   _Invite? get _offer => _open == null ? _invite() : null;
 
   /// A watch party invite first (Figma 16b), else a jam (11l). None in
-  /// Do not disturb (SO-3); a live one shows again when you're back.
+  /// Do not disturb; a live one shows again when you're back.
   _Invite? _invite() {
     if (_social.mine == HonuStatus.doNotDisturb) return null;
     if (parties.offer case final p?) {
@@ -223,7 +224,15 @@ class PresenceState extends State<Presence> {
 
   /// At most this many friends in the row; a "+N" bead past them shows
   /// the next ones (and, after the last, the first again).
-  int get _max => phoneLayout ? 3 : 5;
+  int get _max {
+    if (phoneLayout) return 3;
+    if (!narrowDesktop(context)) return 5;
+    // What's left right of the nav, open to type in and with Downloads (912
+    // in all), but for your bead and the "+N".
+    final room = MediaQuery.sizeOf(context).width - 96 - _meBead - 912;
+    return (room ~/ _beadStep - 1).clamp(1, 5);
+  }
+
   int _page = 0;
   final _more = FocusNode();
 
@@ -675,8 +684,11 @@ class PresenceState extends State<Presence> {
                   child: Center(
                     child: Text(
                       '+${_present.length - _visible.length}',
-                      style: (phoneLayout ? HonuPhoneText.body : HonuText.title)
-                          .copyWith(color: context.colors.textPrimary),
+                      style:
+                          (phoneLayout
+                                  ? HonuPhoneText.body
+                                  : HonuText.tileTitle)
+                              .copyWith(color: context.colors.textPrimary),
                     ),
                   ),
                 ),
@@ -943,11 +955,7 @@ class _FriendLine extends StatelessWidget {
                 if (friend.status != null)
                   HonuStatusGlyph(friend.status!, size: 10),
                 Text(
-                  HonuText.label(switch (friend.status) {
-                    HonuStatus.away => 'Away',
-                    HonuStatus.doNotDisturb => 'Do not disturb',
-                    _ => 'Online',
-                  }),
+                  HonuText.label(presentStatus(friend.status)),
                   style: label,
                 ),
               ],
@@ -983,9 +991,12 @@ class _FriendLine extends StatelessWidget {
             width: (square ? 76 : 56) * h / 76,
             height: h,
             radius: r,
-            child: Image.network(
-              jellyfin.imageUrl((a.artId, 'Primary', ''), maxWidth: 160),
-              headers: jellyfin.headers,
+            child: Image(
+              image: serverImage(
+                jellyfin.imageUrl((a.artId, 'Primary', ''), maxWidth: 160),
+                jellyfin.headers,
+                fresh: true,
+              ),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => ColoredBox(color: c.surfaceGlass),
@@ -1196,13 +1207,6 @@ class _StatusButtons extends StatelessWidget {
   final ValueChanged<HonuStatus> onPick;
   final VoidCallback onSettings;
 
-  static String _name(HonuStatus s) => switch (s) {
-    HonuStatus.online => 'Online',
-    HonuStatus.away => 'Away',
-    HonuStatus.doNotDisturb => 'Do not disturb',
-    HonuStatus.invisible => 'Invisible',
-  };
-
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -1223,14 +1227,16 @@ class _StatusButtons extends StatelessWidget {
                 (phone ? podTouch : (Widget w) => w)(
                   HonuFocusable(
                     focusNode: nodes[i],
-                    semanticLabel: _name(s),
+                    semanticLabel: statusName(s),
                     onSelect: () => onPick(s),
                     selected: s == mine,
                     // Plastic domes as the pod's buttons; cream is focus. Your
                     // current status is the one named.
                     builder: (context, focused) => _Named(
                       // The one that's yours says its name itself.
-                      name: focused && !phone && s != mine ? _name(s) : null,
+                      name: focused && !phone && s != mine
+                          ? statusName(s)
+                          : null,
                       child: PlasticFace(
                         focused: focused,
                         radius: h / 2,
@@ -1251,7 +1257,7 @@ class _StatusButtons extends StatelessWidget {
                               HonuStatusGlyph(s, size: glyph, onFocus: focused),
                               if (s == mine)
                                 Text(
-                                  _name(s),
+                                  statusName(s),
                                   style: HonuText.body.copyWith(
                                     color: focused ? c.focusOn : c.textPrimary,
                                     fontSize: 20,

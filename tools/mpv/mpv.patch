@@ -1,0 +1,103 @@
+diff -ru a/audio/out/ao_audiounit.m b/audio/out/ao_audiounit.m
+--- a/audio/out/ao_audiounit.m	2026-12-26 16:49:21
++++ b/audio/out/ao_audiounit.m	2026-12-26 16:49:21
+@@ -24,6 +24,8 @@
+ #include "ao_coreaudio_utils.h"
+ #include "ao_coreaudio_chmap.h"
+ 
++#include <pthread.h>
++
+ #import <AudioUnit/AudioUnit.h>
+ #import <CoreAudio/CoreAudioTypes.h>
+ #import <AudioToolbox/AudioToolbox.h>
+@@ -33,8 +35,28 @@
+ struct priv {
+     AudioUnit audio_unit;
+     double device_latency;
++    bool has_session;
+ };
+ 
++// Players share the app's one audio session: the last to close ends it.
++static pthread_mutex_t session_lock = PTHREAD_MUTEX_INITIALIZER;
++static int session_users;
++
++static void leave_session(struct priv *p)
++{
++    if (!p->has_session)
++        return;
++    p->has_session = false;
++    pthread_mutex_lock(&session_lock);
++    if (--session_users == 0) {
++        [AVAudioSession.sharedInstance
++            setActive:NO
++            withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
++            error:nil];
++    }
++    pthread_mutex_unlock(&session_lock);
++}
++
+ static OSStatus au_get_ary(AudioUnit unit, AudioUnitPropertyID inID, AudioUnitScope inScope, AudioUnitElement inElement, void **data, UInt32 *outDataSize)
+ {
+     OSStatus err;
+@@ -120,10 +142,15 @@
+         options |= AVAudioSessionCategoryOptionMixWithOthers;
+     }
+ 
+-    [instance setCategory:AVAudioSessionCategoryPlayback withOptions:options error:nil];
+-    [instance setMode:AVAudioSessionModeMoviePlayback error:nil];
+-    [instance setActive:YES error:nil];
+-    [instance setPreferredOutputNumberOfChannels:prefChannels error:nil];
++    pthread_mutex_lock(&session_lock);
++    if (session_users++ == 0) {
++        [instance setCategory:AVAudioSessionCategoryPlayback withOptions:options error:nil];
++        [instance setMode:AVAudioSessionModeMoviePlayback error:nil];
++        [instance setActive:YES error:nil];
++        [instance setPreferredOutputNumberOfChannels:prefChannels error:nil];
++    }
++    p->has_session = true;
++    pthread_mutex_unlock(&session_lock);
+ 
+     AudioComponentDescription desc = (AudioComponentDescription) {
+         .componentType         = kAudioUnitType_Output,
+@@ -208,6 +235,7 @@
+ coreaudio_error_component:
+     AudioComponentInstanceDispose(p->audio_unit);
+ coreaudio_error:
++    leave_session(p);
+     talloc_free(layout);
+     return false;
+ }
+@@ -237,10 +265,7 @@
+     AudioUnitUninitialize(p->audio_unit);
+     AudioComponentInstanceDispose(p->audio_unit);
+ 
+-    [AVAudioSession.sharedInstance
+-        setActive:NO
+-        withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+-        error:nil];
++    leave_session(p);
+ }
+ 
+ static int init(struct ao *ao)
+diff -ru a/meson.build b/meson.build
+--- a/meson.build	2026-12-26 16:49:21
++++ b/meson.build	2026-12-26 16:49:21
+@@ -327,6 +327,9 @@
+ endif
+ 
+ darwin = host_machine.system() == 'darwin'
++if darwin
++    add_languages('objc', native: false)
++endif
+ win32 = host_machine.system() == 'cygwin' or host_machine.system() == 'windows'
+ posix = not win32
+ 
+@@ -1584,7 +1587,7 @@
+ 
+ macos_sdk_path = ''
+ macos_sdk_version = '0.0'
+-if darwin and macos_sdk_version_py.found()
++if features['cocoa'] and macos_sdk_version_py.found()
+     macos_sdk_info = run_command(macos_sdk_version_py, check: true).stdout().split(',')
+     macos_sdk_path = macos_sdk_info[0]
+     macos_sdk_version = macos_sdk_info[1]

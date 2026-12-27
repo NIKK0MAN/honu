@@ -321,7 +321,7 @@ void main() {
     expect(find.text('Lily Pads'), findsOneWidget);
     expect(find.text('ALBUM · 3 SONGS · 9 MIN · FLAC'), findsOneWidget);
     // The pod says it too.
-    expect(find.text('3 songs · 9 min · FLAC'), findsOneWidget);
+    expect(find.text('3 SONGS · 9 MIN · FLAC'), findsOneWidget);
     expect(find.bySemanticsLabel('Shuffle'), findsOneWidget);
 
     // On TV the page opens on the first song, not Play.

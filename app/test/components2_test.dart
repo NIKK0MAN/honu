@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/features/downloads/download_parts.dart';
+import 'package:flutter/rendering.dart';
 import 'package:honu/core/input/gamepad_navigator.dart';
 import 'package:honu/ui/controls.dart';
 import 'package:honu/ui/nav.dart';
@@ -15,6 +17,44 @@ Widget _app(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('the saved mark\'s arrow reads on a light row and a dark page', (
+    t,
+  ) async {
+    Future<double> arrow(Color mark) async {
+      final key = GlobalKey();
+      await t.pumpWidget(
+        MaterialApp(
+          theme: honuTheme(),
+          home: Center(
+            child: RepaintBoundary(
+              key: key,
+              child: SizedBox.square(
+                dimension: 100,
+                child: DownloadMark(progress: 1, color: mark),
+              ),
+            ),
+          ),
+        ),
+      );
+      final px = (await t.runAsync(() async {
+        final box =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        return (await (await box.toImage()).toByteData())!;
+      }))!;
+      final i = (50 * 100 + 50) * 4;
+      return Color.fromARGB(
+        255,
+        px.getUint8(i),
+        px.getUint8(i + 1),
+        px.getUint8(i + 2),
+      ).computeLuminance();
+    }
+
+    final c = honuTheme().extension<HonuColors>()!;
+    expect(await arrow(c.focusOn), greaterThan(0.8));
+    expect(await arrow(c.accentSage), lessThan(0.05));
+  });
+
   test('pod time format', () {
     expect(formatTime(const Duration(minutes: 21, seconds: 12)), '21:12');
     expect(

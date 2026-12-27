@@ -11,6 +11,7 @@ import '../features/music/add_to_playlist.dart';
 import '../features/onboarding/services.dart';
 import 'phone_album.dart';
 import 'phone_artist.dart';
+import '../features/playback/play.dart' show toggleFavourite;
 import '../ui/icons.dart';
 import '../ui/theme.dart';
 import 'phone_menu.dart';
@@ -23,9 +24,6 @@ Future<void> showPhoneSongMenu(
 
   /// The album page it's held on (no "Go to album" for that one).
   String? hereAlbumId,
-
-  /// After the favourite changed.
-  VoidCallback? onChanged,
 
   /// Its place in the queue, when held in the queue.
   int? queueIndex,
@@ -79,16 +77,7 @@ Future<void> showPhoneSongMenu(
       PhoneMenuItem(
         HonuIcons.heart,
         track.isFavorite ? 'Remove from favourites' : 'Add to favourites',
-        () async {
-          final on = !track.isFavorite;
-          try {
-            await jf.setFavorite(track.id, on);
-          } on JellyfinException {
-            return;
-          }
-          track.setUserData(favorite: on);
-          onChanged?.call();
-        },
+        () => toggleFavourite(jf, track, () {}),
       ),
       phoneDownloadRow(jf, [track]),
       null,
@@ -115,19 +104,13 @@ Future<void> showPhoneSongMenu(
 /// A list row's place: in from the sides, its hairline under it. Outside
 /// any swipe, so the line stays put and a swipe's colour fills flush to it.
 class PhoneRowLine extends StatelessWidget {
-  const PhoneRowLine({
-    super.key,
-    this.side = 24,
-    this.line = true,
-    required this.child,
-  });
-  final double side;
+  const PhoneRowLine({super.key, this.line = true, required this.child});
   final bool line;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: side),
+    padding: EdgeInsets.symmetric(horizontal: 24),
     child: line
         ? DecoratedBox(
             position: DecorationPosition.foreground,
@@ -171,7 +154,6 @@ class PhoneSwipeToQueue extends StatefulWidget {
     required this.track,
     required this.child,
     this.color,
-    this.side = 24,
     this.line = true,
   });
   final Jellyfin jf;
@@ -182,7 +164,6 @@ class PhoneSwipeToQueue extends StatefulWidget {
 
   /// Its album's colour; sage if null.
   final Color? color;
-  final double side;
   final bool line;
 
   @override
@@ -214,7 +195,6 @@ class _PhoneSwipeToQueueState extends State<PhoneSwipeToQueue> {
     final tint = widget.color ?? c.accentSage;
     final on = _reached || _added;
     return PhoneRowLine(
-      side: widget.side,
       line: widget.line,
       child: music == null
           ? child

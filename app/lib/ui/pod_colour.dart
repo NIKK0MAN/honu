@@ -45,6 +45,10 @@ Color _tone(Color art, double luminance, double maxSaturation) {
   return HSLColor.fromAHSL(1, hsl.hue, saturation, lo).toColor();
 }
 
+/// The page behind [tint]'s art, the same in every layout.
+Color artGround(BuildContext context, Color? tint) =>
+    tint == null ? context.colors.ground : sheetTone(tint);
+
 /// A page beside its art (details, album, Now Playing, artist, book)
 /// grounded in the art's colour ([sheetTone]): the background and
 /// everything drawn in the ground. No art: the plain ground.
@@ -95,14 +99,17 @@ Color trayColour(Color ring) {
 }
 
 /// The small label on a page's pod or the mini player. A phone draws its
-/// pods at about half size: there it comes out at 11 pt, the app's smallest.
+/// pods at about half size: there it comes out at 11 pt, the app's smallest,
+/// on an iPad at 13.
 TextStyle podLabel(BuildContext context) {
   final style = HonuText.labelStyle.copyWith(
     color: context.colors.textOnPlastic,
   );
   if (!phoneLayout) return style;
   final size =
-      11 * HonuSize.pod.width / (MediaQuery.sizeOf(context).width - 48);
+      (isTablet ? 13 : 11) *
+      HonuSize.pod.width /
+      phonePodBase(phonePodWidth(context));
   return style.copyWith(fontSize: size, letterSpacing: size * 0.08);
 }
 

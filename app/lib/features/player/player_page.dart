@@ -4,19 +4,22 @@
 // settings) at the bottom. Any press brings the controls back; B leaves.
 // Playback is reported to Jellyfin so resume and watched state sync.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/desktop_bridge.dart';
 import '../../core/playback/volume.dart';
 
-import 'package:fvp/fvp.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/downloads.dart';
+import '../../core/image_store.dart' show serverImage;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/jellyfin/live.dart';
 import '../../core/log.dart';
+import '../../core/playback/engine.dart';
 import '../../core/playback/keep_awake.dart';
 import '../../core/playback/music.dart';
 import '../../core/playback/parties.dart';
@@ -30,6 +33,7 @@ import '../../ui/icons.dart';
 import '../../ui/message.dart';
 import '../../ui/nav.dart';
 import '../../ui/pod.dart';
+import '../../ui/reload_on_save.dart' show userDataChanged;
 import '../../ui/layout.dart';
 import '../../ui/pod_menu.dart';
 import '../../ui/pod_lane.dart';
@@ -56,6 +60,16 @@ const videoQualities = <int?, String>{
 /// keep their own fonts and placement, so the engine draws them.
 bool honuDrawsSubtitle(MediaTrack t) =>
     t.isText && t.codec != 'ass' && t.codec != 'ssa';
+
+/// The end of a film: its page goes, once, with whatever is open on top of it
+/// (Back would only hide the controls).
+void closePlayer(BuildContext context) {
+  final route = ModalRoute.of(context);
+  if (route == null || !route.isActive) return;
+  route.navigator!
+    ..popUntil((r) => r == route)
+    ..pop();
+}
 
 class PlayerPage extends StatelessWidget {
   const PlayerPage({
@@ -85,6 +99,8 @@ class PlayerPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = _Player(
+      // Plays on as a computer's window changes layout.
+      key: GlobalObjectKey(ModalRoute.of(context) ?? this),
       jellyfin: jellyfin,
       item: item,
       tracks: tracks,
@@ -97,21 +113,26 @@ class PlayerPage extends StatelessWidget {
       // Phones (Figma M05): the desktop player, sideways, scaled so the
       // pod's buttons are 44 points on every phone.
       child: phoneLayout
-          ? TvCanvas(
-              width:
-                  MediaQuery.sizeOf(context).longestSide *
-                  PodButton.phoneSize *
-                  podScale /
-                  44,
-              child: player,
-            )
+          ? TvCanvas(width: playerWidth(context), child: player)
           : player,
     );
   }
 }
 
+/// The width a video's controls are drawn at in the phone layout: its pod's
+/// buttons come out 44 points.
+double playerWidth(BuildContext context) =>
+    // A tablet plays however it's held (in a narrow window, smaller).
+    (isTablet || phoneWindow
+        ? math.max(520, MediaQuery.sizeOf(context).width)
+        : MediaQuery.sizeOf(context).longestSide) *
+    PodButton.phoneSize *
+    podScale /
+    44;
+
 class _Player extends StatefulWidget {
   const _Player({
+    super.key,
     required this.jellyfin,
     required this.item,
     this.tracks,
@@ -199,9 +220,12 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                   -spot.column * t.width.toDouble(),
                   -spot.row * t.height.toDouble(),
                 ),
-                child: Image.network(
-                  _jf.trickplayTileUrl(details, t, spot.tile),
-                  headers: _jf.headers,
+                child: Image(
+                  image: serverImage(
+                    _jf.trickplayTileUrl(details, t, spot.tile),
+                    _jf.headers,
+                    fresh: true,
+                  ),
                   width: t.width * t.columns.toDouble(),
                   height: t.height * t.rows.toDouble(),
                   fit: BoxFit.fill,
@@ -249,6 +273,12 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     }
   }
 
+  /// Styled subtitles the engine has no font for: Honu draws their words.
+  final _unreadable = <int>{};
+
+  bool _honuDraws(MediaTrack t) =>
+      honuDrawsSubtitle(t) || _unreadable.contains(t.index);
+
   /// A subtitle file loaded beside the video; it keeps drawing until it's
   /// unloaded, whatever the file's own tracks are set to.
   bool _subtitleFile = false;
@@ -263,6 +293,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   final _play = FocusNode();
   final _playNow = FocusNode(); // the up-next pod's Play now
   bool _controls = true;
+  Object? _looks;
   Timer? _hide;
   Timer? _report;
   bool _wasPlaying = false;
@@ -282,12 +313,10 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    holdSettingsMenu(this, true);
     _players++;
-    if (phoneLayout) {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+    if (onPhone) {
+      turnScreen(sideways: true);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
     appVolume.addListener(_volumeChanged);
@@ -307,7 +336,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       }
       _open(widget.startAt ?? widget.item.position, keepTracks: picked != null);
     });
-    // A watch party (SO-13): this player follows the group.
+    // A watch party: this player follows the group.
     parties
       ..watching = widget.item.id
       ..watcher = this;
@@ -520,7 +549,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     final mine = ++_opens;
     // Closed, or opened again meanwhile (which closed this one's player).
     bool over() => !mounted || mine != _opens;
-    _at = at;
+    _at = _last = at;
     final old = _video;
     if (old != null) {
       _stopReporting();
@@ -598,7 +627,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       if (over()) return;
       setState(
         () => _problem = e is JellyfinException
-            ? 'Couldn’t play this. Try again, or pick another version.'
+            ? e.error == JellyfinError.unreachable
+                  ? 'Your server isn’t answering. Your place is kept.'
+                  : 'Try again, or pick another version.'
             : _v.errorDescription ?? 'The file wouldn’t start.',
       );
       return;
@@ -629,62 +660,54 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
         .firstOrNull;
     if (chosen != null &&
         chosen.deliveryMethod != 'Encode' &&
-        honuDrawsSubtitle(chosen)) {
+        _honuDraws(chosen)) {
       if (_drawn != chosen.index) _loadCues(chosen);
     } else {
       _drawn = null;
       _cues = const [];
     }
     try {
-      final info = video.getMediaInfo();
       log(
-        '[tracks] want audio=$_audio subtitle=$_subtitle direct=${source.direct} '
-        'file has audio=${info?.audio?.length} subtitles=${info?.subtitle?.length}; '
+        '[tracks] want audio=$_audio subtitle=$_subtitle direct=${source.direct}; '
         'server audio=${[for (final t in source.audio) '${t.index}${t.external ? 'x' : ''}']} '
         'subs=${[for (final t in source.subtitles) '${t.index}${t.external ? 'x' : ''}${t.isText ? '' : 'img'}:${t.deliveryMethod}']}',
       );
-      if (source.direct) {
-        final inFile = [
-          for (final t in source.audio)
-            if (!t.external) t,
-        ];
-        final a = inFile.indexWhere((t) => t.index == _audio);
-        if (a >= 0) video.setAudioTracks([a]);
-      }
-      final sub = source.subtitles
-          .where((t) => t.index == _subtitle)
-          .firstOrNull;
+      // Off, burned into the picture by the server, or drawn by Honu: the
+      // engine shows none.
+      final sub =
+          chosen == null ||
+              chosen.deliveryMethod == 'Encode' ||
+              _honuDraws(chosen)
+          ? null
+          : chosen;
       final file =
-          sub != null &&
-          !honuDrawsSubtitle(sub) &&
-          sub.deliveryUrl != null &&
-          (sub.external || sub.deliveryMethod == 'External');
-      if (_subtitleFile && !file) {
-        video.setExternalSubtitle(''); // unload the subtitle file
-        _subtitleFile = false;
+          sub?.deliveryUrl != null &&
+          (sub!.external || sub.deliveryMethod == 'External');
+      // Where a track is among the file's own of its kind.
+      int? inFile(List<MediaTrack> tracks, int? index) {
+        final at = [
+          for (final t in tracks)
+            if (!t.external) t.index,
+        ].indexOf(index ?? -1);
+        return source.direct && at >= 0 ? at : null;
       }
-      if (sub == null ||
-          sub.deliveryMethod == 'Encode' ||
-          honuDrawsSubtitle(sub)) {
-        // Off, burned into the picture by the server, or drawn by Honu:
-        // the engine shows none.
-        video.setSubtitleTracks([]);
-      } else if (file) {
-        video.setExternalSubtitle('${_jf.baseUrl}${sub.deliveryUrl}');
-        video.setSubtitleTracks([0]);
-        _subtitleFile = true;
-      } else if (source.direct) {
-        final inFile = [
-          for (final t in source.subtitles)
-            if (!t.external) t,
-        ];
-        video.setSubtitleTracks([inFile.indexOf(sub)]);
-      }
-      log(
-        '[tracks] now audio=${video.getActiveAudioTracks()} '
-        'subtitles=${video.getActiveSubtitleTracks()}',
+
+      chooseTracks(
+        video,
+        audio: inFile(source.audio, _audio),
+        subtitle: inFile(source.subtitles, sub?.index),
+        subtitleFile: file ? '${_jf.baseUrl}${sub.deliveryUrl}' : null,
+        hadFile: _subtitleFile,
+        nudge: nudge,
+        onUnreadable: sub == null
+            ? null
+            : () {
+                if (!mounted || _subtitle != sub.index) return;
+                _unreadable.add(sub.index);
+                _applyTracks();
+              },
       );
-      if (nudge) video.seekTo(video.value.position);
+      _subtitleFile = file;
     } on Object catch (e) {
       log('[tracks] $e'); // the film still plays
     }
@@ -758,6 +781,14 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   /// Playing, and the server knows.
   bool _started = false;
 
+  /// Where it last really was: an engine that gives up mid-film says 0:00,
+  /// one that lost the connection the film's end.
+  Duration _last = Duration.zero;
+
+  /// Broken off, not over; and where that was opened again before.
+  bool _cut = false;
+  Duration? _reopened;
+
   /// Where the film is, also while it opens again.
   Duration get _place => _started ? _v.position : _at;
 
@@ -765,8 +796,12 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   /// would lose its place (a stop at 0:00).
   void _stopReporting() {
     _report?.cancel();
-    if (_started) _sendReport(PlaybackPhase.stopped);
-    _started = false;
+    // Then the pages underneath show your new place.
+    if (_started) {
+      _sendReport(PlaybackPhase.stopped)
+          .whenComplete(() => userDataChanged.value++);
+    }
+    _started = _cut = false;
   }
 
   /// This player gives way to another item's: whatever is open on top of it
@@ -780,14 +815,14 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       ..pushReplacement(MaterialPageRoute<void>(builder: (_) => next));
   }
 
-  void _sendReport(PlaybackPhase phase) {
+  Future<void> _sendReport(PlaybackPhase phase) {
     final v = _v;
     // Fire and forget: a missed report must never interrupt playback.
-    _jf
+    return _jf
         .reportPlayback(
           phase,
           widget.item,
-          v.position,
+          _cut || v.hasError ? _last : v.position,
           paused: !v.isPlaying,
           source: _source,
         )
@@ -796,6 +831,20 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   void _changed() {
     final v = _v;
+    if (!v.isCompleted && !v.hasError) _last = v.position;
+    // Well before its end the connection went: opened again from there. The
+    // same place twice is its end (a file that says it's longer).
+    if (v.isCompleted &&
+        mounted &&
+        v.duration - _last > const Duration(seconds: 30) &&
+        (_reopened == null ||
+            (_last - _reopened!).abs() > const Duration(seconds: 5))) {
+      log('[play] broke off at ${_last.inSeconds} s');
+      _reopened = _last;
+      _cut = true;
+      _open(_last);
+      return;
+    }
     if (v.isPlaying != _wasPlaying) {
       _wasPlaying = v.isPlaying;
       keepAwake(this, v.isPlaying);
@@ -824,11 +873,21 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     if (v.isCompleted && mounted) {
       // The end: straight on to the next episode unless it was cancelled.
       if (_next != null && !_upNextCancelled) return _playNext();
-      Navigator.of(context).maybePop();
+      closePlayer(context);
       return;
     }
     _maybeUpNext(v);
     _followSegments(v.position);
+    // About 10 times a second: with the controls away only what still shows.
+    final looks = (
+      v.isInitialized,
+      v.hasError,
+      v.aspectRatio,
+      v.isPlaying,
+      v.isBuffering,
+    );
+    if (!_controls && _drawn == null && looks == _looks) return;
+    _looks = looks;
     setState(() {});
   }
 
@@ -904,12 +963,13 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   }
 
   /// A tap on the picture. A phone: the controls go, or come back; not
-  /// when it closed a menu (that tap's job), nor over Up next.
+  /// when it closed a menu (that tap's job), nor over Up next. With a
+  /// pointer they only come: moving it has just shown them.
   void _tapped() {
     final closedMenu =
         DateTime.now().difference(_menuDismissed) <
         const Duration(milliseconds: 500);
-    phoneLayout && _controls && _countdown == null && !closedMenu
+    onPhone && _controls && _countdown == null && !closedMenu
         ? _hideControls()
         : _showControls();
   }
@@ -933,7 +993,11 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     }
     _hide = Timer(stay, () {
       // Not while paused, the up-next card or the menu is up, or a sheet.
-      if (!mounted || !_v.isPlaying || _countdown != null || _menu != null) {
+      if (!mounted ||
+          !_v.isPlaying ||
+          _countdown != null ||
+          _menu != null ||
+          screenReaderOn) {
         return;
       }
       if (!(ModalRoute.of(context)?.isCurrent ?? true)) return _showControls();
@@ -995,7 +1059,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   void _playPause() {
     if (_inParty) {
-      // Everyone pauses and plays together (SO-14).
+      // Everyone pauses and plays together.
       _v.isPlaying ? parties.sync?.pause() : parties.sync?.unpause();
     } else {
       _v.isPlaying ? _video?.pause() : _video?.play();
@@ -1062,7 +1126,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                   (_menuFrom == null && source.subtitles.isEmpty),
               onSelect: () => _openMenu(_Menu.audio),
             ),
-          if (source != null && source.subtitles.any(honuDrawsSubtitle))
+          if (source != null && source.subtitles.any(_honuDraws))
             PodMenuRow(
               label: 'Subtitle style',
               value: _style.size.label,
@@ -1228,8 +1292,14 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     );
   }
 
-  // Closer to the screen's edges on a phone, which has less room.
-  double get _side => phoneLayout ? 64 : backLeft;
+  // Closer to the screen's edges on a phone, which has less room, but clear
+  // of the Dynamic Island: it hid the scrub bar's dot.
+  double get _side {
+    if (!phoneLayout) return backLeft;
+    final p = MediaQuery.paddingOf(context);
+    return math.max(64, math.max(p.left, p.right) + 20);
+  }
+
   double get _top => phoneLayout ? 36 : 60;
   double get _low => phoneLayout ? 36 : 50; // under the pod
 
@@ -1257,10 +1327,11 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    holdSettingsMenu(this, false);
     if (--_players == 0) {
       _music?.underVideo = false;
-      if (phoneLayout) {
-        SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+      if (onPhone) {
+        turnScreen(sideways: false);
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       }
     }
@@ -1306,8 +1377,15 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
           body: _problem ?? v.errorDescription ?? 'The file wouldn’t start.',
           actions: [
             HonuButton(
-              label: 'Back',
+              label: 'Try again',
               autofocus: true,
+              onPressed: () {
+                setState(() => _problem = null);
+                _open(_last);
+              },
+            ),
+            HonuButton(
+              label: 'Back',
               onPressed: () => Navigator.of(context).maybePop(),
             ),
           ],
@@ -1354,6 +1432,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
             child: GestureDetector(
               // The black bars too, where there's nothing to hit.
               behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
               onTap: _tapped,
               child: Stack(
                 fit: StackFit.expand,
@@ -1381,7 +1460,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                     },
                     child: Focus(
                       focusNode: _wake,
-                      child: const SizedBox.expand(),
+                      child: ShowControls(hidden: !_controls, _showControls),
                     ),
                   ),
                   IgnorePointer(
@@ -1602,6 +1681,11 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                                                   // and focus each time.
                                                   key: ValueKey(_menu),
                                                   title: _menuTitle,
+                                                  onBack: _menu == _Menu.root
+                                                      ? null
+                                                      : () => _openMenu(
+                                                          _Menu.root,
+                                                        ),
                                                   rows: _menuRows(),
                                                   fit: _fit(context),
                                                   onDownFromLast:
@@ -1673,9 +1757,11 @@ class _UpNextPod extends StatelessWidget {
               child: ClipOval(
                 child: still == null
                     ? ColoredBox(color: c.surfaceGlass)
-                    : Image.network(
-                        jellyfin.imageUrl(still, maxWidth: 240),
-                        headers: jellyfin.headers,
+                    : Image(
+                        image: serverImage(
+                          jellyfin.imageUrl(still, maxWidth: 240),
+                          jellyfin.headers,
+                        ),
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) =>
                             ColoredBox(color: c.surfaceGlass),

@@ -6,7 +6,7 @@
 // MENU grows the ring itself up over the art (Figma M07 C · Menu open · D):
 // one plastic shape, the ring, a curved neck as the pods have, and a body to
 // the screen's edges holding the menu (queue, shuffle, repeat). A swipe down
-// closes it.
+// closes it. Sideways on an iPad: phone_now_playing_wide.dart.
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -16,26 +16,28 @@ import 'package:flutter/semantics.dart' show SemanticsBinding;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../features/playback/play.dart';
 
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/playback/devices.dart';
+import '../core/playback/jams.dart';
 import '../core/playback/music.dart';
 import '../core/playback/remote_film.dart';
 import '../ui/baked_paint.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
-import '../ui/layout.dart' show closeOwnPage;
+import '../ui/layout.dart' show closeOwnPage, phoneWindow, podScale;
 import '../ui/paced_ticker.dart';
 import '../ui/plastic.dart';
 import '../ui/pod.dart';
+import '../ui/sheet.dart' show SheetRadio;
 import '../ui/theme.dart';
-import '../features/music/album_page.dart' show MusicEqualiser;
+import '../features/music/jam_faces.dart';
+import '../features/music/album_page.dart' show MusicEqualiser, MusicSeekBar;
 import '../ui/tokens.dart';
 import '../features/onboarding/services.dart';
-import 'phone_album.dart' show PhoneAlbum;
-import 'phone_artist.dart' show PhoneArtist;
 import 'phone_details.dart' show PhoneTabsPill;
 import 'phone_playing_on.dart';
 import 'phone_song_menu.dart';
@@ -43,24 +45,20 @@ import 'phone_ui.dart';
 import '../ui/focusable.dart';
 
 part 'phone_click_wheel.dart';
+part 'phone_now_playing_wide.dart';
 part 'phone_queue.dart';
 
 void openPhoneNowPlaying(BuildContext context, MusicPlayer music) =>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true, // up from the bottom; swipe down to close
-        builder: (_) => PhoneNowPlaying(music: music),
+        builder: (_) => nowPlayingPage(music),
       ),
     );
 
 /// Opens the page of item [id] (the song's album or artist) over Now
 /// Playing, once it's in, so back comes back here; offline, stays.
-Future<void> _leaveFor(
-  BuildContext context,
-  Jellyfin jf,
-  String? id,
-  Widget Function(Jellyfin, MediaItem) page,
-) async {
+Future<void> _leaveFor(BuildContext context, Jellyfin jf, String? id) async {
   if (id == null) return;
   final nav = Navigator.of(context);
   final MediaItem item;
@@ -70,7 +68,7 @@ Future<void> _leaveFor(
     return;
   }
   if (!nav.mounted) return;
-  nav.push(MaterialPageRoute<void>(builder: (_) => page(jf, item)));
+  nav.push(MaterialPageRoute<void>(builder: (_) => itemPage(jf, item)));
 }
 
 // The pull-down pill over the art.
@@ -215,6 +213,18 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
   /// When a pull down at a list's top last did something.
   DateTime _pulled = DateTime(0);
 
+  void _showTab(_Tab t) => setState(() => _tab = t);
+
+  void _showPlayingOn(PlayingOnPage? p) => setState(() => _playingOn = p);
+
+  void _togglePlayingOn() {
+    if (_playingOn == null) devices.lookNow();
+    _showPlayingOn(_playingOn == null ? PlayingOnPage.devices : null);
+  }
+
+  void _nextRepeat() => _music.repeat =
+      MusicRepeat.values[(_music.repeat.index + 1) % MusicRepeat.values.length];
+
   void _setMenu(_Menu m) {
     setState(() {
       _menu = m;
@@ -234,7 +244,8 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Still while its page is covered by another.
-    _clock.muted = !TickerMode.valuesOf(context).enabled;
+    // Nor sideways, which has no ring.
+    _clock.muted = !TickerMode.valuesOf(context).enabled || _wide;
   }
 
   @override
@@ -290,6 +301,110 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
     });
   }
 
+  /// The song's name, its artist, and its heart.
+  Widget _song(
+    BuildContext context,
+    MediaItem track,
+    Color? tint,
+    double nameSize, {
+    int lines = 1,
+  }) {
+    final c = context.colors;
+    final jf = _music.jellyfin!;
+    final film = _film;
+    final nameLine = _nameLine * nameSize / 24;
+    return PhoneFixedText(
+      child: Row(
+        // The heart in line with the song's name.
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                // A song's name: its album; its artist:
+                // theirs.
+                TouchArea(
+                  reach: const EdgeInsets.only(top: 12),
+                  child: PhoneTap(
+                    label: film ? track.title : track.name,
+                    onTap: film
+                        ? null
+                        : () => _leaveFor(context, jf, track.albumId),
+                    child: Text(
+                      film ? track.title : track.name,
+                      maxLines: lines,
+                      overflow: TextOverflow.ellipsis,
+                      style: HonuPhoneText.title.copyWith(
+                        fontSize: nameSize,
+                        height: nameLine / nameSize,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+                TouchArea(
+                  reach: const EdgeInsets.only(bottom: 24, top: 4),
+                  child: PhoneTap(
+                    label: film ? _filmLine(track) : track.artist ?? '',
+                    onTap: film
+                        ? null
+                        : () => _leaveFor(context, jf, track.artistRef?.id),
+                    child: Text(
+                      HonuText.label(
+                        film ? _filmLine(track) : track.artist ?? '',
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: HonuPhoneText.label.copyWith(
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!film)
+            // 44 to a finger: down beside the artist,
+            // and over the name's end.
+            TouchArea(
+              reach: const EdgeInsets.only(left: 20),
+              child: PhoneTap(
+                label: track.isFavorite
+                    ? 'Remove from favourites'
+                    : 'Add to favourites',
+                onTap: () => _favourite(track),
+                child: Container(
+                  height: phoneControl,
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    height: nameLine,
+                    child: HonuIcon(
+                      track.isFavorite
+                          ? HonuIcons.heartFilled
+                          : HonuIcons.heart,
+                      size: 24,
+                      // The wheel's colour, the art's.
+                      color: track.isFavorite
+                          ? artAccent(context, tint)
+                          : c.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Sideways on an iPad, a song is laid out as the desktop's Now Playing
+  /// (a film on another device keeps the wheel: the desktop has no page for
+  /// one).
+  bool get _wide => !_film && PhoneArtPage.side(context) > 0;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _music,
@@ -314,7 +429,15 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
       final cover = film ? track.backdrop ?? track.cover : track.cover;
       final coverHash = film ? track.blurHash(cover) : track.artBlurHash;
       final tint = blurHashColour(coverHash);
-      final base = Color.alphaBlend(plasticBase(context, tint), c.ground);
+      final base = artGround(context, tint);
+      final picture = cover == null
+          ? ColoredBox(color: tint ?? c.surfaceGlass)
+          : HonuImage(
+              url: jf.imageUrl(cover, maxWidth: phoneArtPixels),
+              headers: jf.headers,
+              width: phoneArtPixels,
+              blurHash: coverHash,
+            );
       final top = MediaQuery.paddingOf(context).top;
       final bottom = MediaQuery.paddingOf(context).bottom;
       final value = _music.value;
@@ -335,499 +458,485 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
               Transform.translate(offset: Offset(0, _drop.value), child: page),
           child: Scaffold(
             backgroundColor: base,
-            body: LayoutBuilder(
-              builder: (context, box) {
-                final w = box.maxWidth;
-                // Layout C: the page's colour behind the clock and camera, the
-                // full square art below, the song on the art, the time in the
-                // wheel's hole, the wheel as big as the room left.
-                // The pull-down pill (the page closes with a swipe down) as
-                // far below the camera as above the art, which moves down
-                // only that far.
-                final camera = math.max(0.0, top - 11); // the island's bottom
-                final artTop = camera + 2 * phoneArtSide;
-                final pillTop = camera + phoneArtSide - _pillHeight / 2;
-                // Smaller on a short phone (an SE), whose wheel would be
-                // too small to use.
-                final art = math.min(
-                  w - 2 * phoneArtSide,
-                  // (Never less than nothing, sideways for a moment.)
-                  math.max(
-                    120.0,
-                    box.maxHeight - bottom - artTop - 14 - 54 - 24 - 270,
-                  ),
-                );
-                final artLeft = (w - art) / 2;
-                final artBottom = artTop + art;
-                // The song under the art.
-                final textTop = artBottom + 14;
-                final textBottom = textTop + 54;
-                // The wheel as big as the room left, as far below the song
-                // as above the phone's bottom.
-                final wheel = math.min(
-                  w - 56,
-                  box.maxHeight - bottom - textBottom - 24,
-                );
-                // Centred between the screen's bottom and where the song's
-                // letters end (the artist's 11 pt capitals, below the name and
-                // its 4 gap), not the text box's bottom, which is lower.
-                final inkBottom = textTop + _nameLine + 4 + 11;
-                final wheelTop =
-                    inkBottom + (box.maxHeight - inkBottom - wheel) / 2;
-                // The menu's body comes down over the art and the song, but
-                // stops high enough above the ring that its necks fit inside
-                // its sides ([phoneArtSide] in, as at its top).
-                final r = 148 * wheel / 310, rf = r * 0.335, thick = r * 0.4;
-                final neckOut = w / 2 - phoneArtSide - thick;
-                final menuBottom = math.min(
-                  textBottom + 4,
-                  wheelTop +
-                      wheel / 2 -
-                      rf -
-                      math.sqrt(
-                        math.max(0, math.pow(r + rf, 2) - neckOut * neckOut),
-                      ),
-                );
-                final centre = Offset(w / 2, wheelTop + wheel / 2);
-                final ringR = 148 * wheel / 310;
-                _ringPixels =
-                    2 *
-                    math.pi *
-                    ringR *
-                    MediaQuery.devicePixelRatioOf(context);
-                final side = _sideAngle(
-                  Offset(w / 2, wheelTop + wheel / 2),
-                  ringR,
-                  menuBottom,
-                );
-                return AnimatedBuilder(
-                  animation: _grow,
-                  builder: (context, _) {
-                    final t = _grow.value;
-                    // The ring in the art's colour (the equaliser's), its
-                    // labels dark or light to read on it; back to plastic as
-                    // the tray grows out of it, so the tray's text reads.
-                    final ring = artAccent(context, tint);
-                    final open = (t / 0.4).clamp(0.0, 1.0);
-                    final tray = trayColour(ring);
-                    final ink = Color.lerp(
-                      onColour(ring),
-                      context.colors.textPrimary,
-                      open,
-                    )!;
-                    // The seek ring beside it: light, so it parts from the
-                    // ring; the art's colour once the ring is plastic again.
-                    final seek = Color.lerp(
-                      context.colors.textPrimary,
-                      ring,
-                      open,
-                    )!;
-                    final shape = _menuShape(
-                      centre,
-                      ringR,
-                      w,
-                      artTop,
-                      menuBottom,
-                      t,
-                    );
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Positioned(
-                          left: artLeft,
-                          top: artTop,
-                          width: art,
-                          height: art,
-                          // Its top corners round with the tray's as it
-                          // opens, so they don't poke out behind them.
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.vertical(
-                              top: Radius.circular(ringR * 0.2 * t),
-                            ),
-                            child: SizedBox.expand(
-                              child: cover == null
-                                  ? ColoredBox(color: tint ?? c.surfaceGlass)
-                                  : HonuImage(
-                                      url: jf.imageUrl(cover, maxWidth: 1200),
-                                      headers: jf.headers,
-                                      width: 1200,
-                                      blurHash: coverHash,
+            body: PhoneArtPage(
+              art: _wide
+                  ? _SeekArt(music: _music, tint: tint, child: picture)
+                  : picture,
+              builder: (context) => _wide
+                  ? _besideArt(context, track, tint, at)
+                  : LayoutBuilder(
+                      builder: (context, box) {
+                        final w = box.maxWidth;
+                        // The art beside it all: the song at the column's top, the
+                        // wheel at its bottom.
+                        final beside = PhoneArtPage.beside(context) != null;
+                        final wide = phoneWide(context);
+                        // An iPad's song is set bigger.
+                        final nameSize = beside || wide ? 32.0 : 24.0;
+                        final nameLine = _nameLine * nameSize / 24;
+                        // Layout C: the page's colour behind the clock and camera, the
+                        // full square art below, the song on the art, the time in the
+                        // wheel's hole, the wheel as big as the room left.
+                        // The pull-down pill (the page closes with a swipe down) as
+                        // far below the camera as above the art, which moves down
+                        // only that far.
+                        final camera = math.max(
+                          0.0,
+                          top - 11,
+                        ); // the island's bottom
+                        // In a window, under its Back button, the pill level
+                        // with that.
+                        final under = phoneWindow
+                            ? top + phoneBackRoom
+                            : camera + 2 * phoneArtSide;
+                        final pillTop =
+                            (phoneWindow
+                                ? top + 8 + phoneControl / 2
+                                : camera + phoneArtSide) -
+                            _pillHeight / 2;
+                        final textHeight = 54 + nameLine - _nameLine;
+                        // The art and the wheel keep an iPhone's proportions
+                        // (370 to 295) on any screen: both grow and shrink with
+                        // the room, neither at the other's cost.
+                        final room =
+                            box.maxHeight -
+                            bottom -
+                            under -
+                            14 -
+                            textHeight -
+                            24;
+                        final art = beside
+                            ? 0.0
+                            : math.min(
+                                w - 2 * phoneArtSide,
+                                // (Never less than nothing, sideways for a moment.)
+                                math.max(120.0, room / 1.8),
+                              );
+                        // A tall, thin window: what's left over goes above and
+                        // below them all.
+                        final artTop =
+                            under +
+                            (phoneWindow
+                                ? math.max(0, (room - art * 1.83 - 24) / 2)
+                                : 0);
+                        // The page's width as the tray has it: as wide as art
+                        // narrower than the page, never less than a phone's.
+                        final span = wide || phoneWindow
+                            ? math.max(
+                                art + 2 * phoneArtSide,
+                                math.min(w, 402.0),
+                              )
+                            : w;
+                        final artLeft = beside ? 24.0 : (w - art) / 2;
+                        final artBottom = artTop + art;
+                        // The song under the art.
+                        final textTop = artBottom + 14;
+                        final textBottom = textTop + textHeight;
+                        // The wheel as big as the room left, as far below the song
+                        // as above the phone's bottom.
+                        final wheel = math.min(
+                          beside ? w - 56 : art * 0.83,
+                          // Beside the art, room over it for the tray's list.
+                          box.maxHeight -
+                              bottom -
+                              textBottom -
+                              (beside ? 250 : 24),
+                        );
+                        // Centred between the screen's bottom and where the song's
+                        // letters end (the artist's 11 pt capitals, below the name and
+                        // its 4 gap), not the text box's bottom, which is lower.
+                        final inkBottom = textTop + nameLine + 4 + 11;
+                        final wheelTop = beside
+                            ? box.maxHeight - wheel - 28
+                            : inkBottom +
+                                  (box.maxHeight - inkBottom - wheel) / 2;
+                        // The menu's body comes down over the art and the song, but
+                        // stops high enough above the ring that its necks fit inside
+                        // its sides ([phoneArtSide] in, as at its top).
+                        final r = 148 * wheel / 310,
+                            rf = r * 0.335,
+                            thick = r * 0.4;
+                        final neckOut = span / 2 - phoneArtSide - thick;
+                        final menuBottom = math.min(
+                          beside ? double.infinity : textBottom + 4,
+                          wheelTop +
+                              wheel / 2 -
+                              rf -
+                              math.sqrt(
+                                math.max(
+                                  0,
+                                  math.pow(r + rf, 2) - neckOut * neckOut,
+                                ),
+                              ),
+                        );
+                        final centre = Offset(w / 2, wheelTop + wheel / 2);
+                        final ringR = 148 * wheel / 310;
+                        _ringPixels =
+                            2 *
+                            math.pi *
+                            ringR *
+                            MediaQuery.devicePixelRatioOf(context);
+                        final side = _sideAngle(
+                          Offset(w / 2, wheelTop + wheel / 2),
+                          ringR,
+                          menuBottom,
+                        );
+                        return AnimatedBuilder(
+                          animation: _grow,
+                          builder: (context, _) {
+                            final t = _grow.value;
+                            // The ring in the art's colour (the equaliser's), its
+                            // labels dark or light to read on it; back to plastic as
+                            // the tray grows out of it, so the tray's text reads.
+                            final ring = artAccent(context, tint);
+                            final open = (t / 0.4).clamp(0.0, 1.0);
+                            final tray = trayColour(ring);
+                            final ink = Color.lerp(
+                              onColour(ring),
+                              context.colors.textPrimary,
+                              open,
+                            )!;
+                            // The seek ring beside it: light, so it parts from the
+                            // ring; the art's colour once the ring is plastic again.
+                            final seek = Color.lerp(
+                              context.colors.textPrimary,
+                              ring,
+                              open,
+                            )!;
+                            final shape = _menuShape(
+                              centre,
+                              ringR,
+                              span,
+                              artTop,
+                              menuBottom,
+                              t,
+                            );
+                            return Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Positioned(
+                                  left: artLeft,
+                                  top: artTop,
+                                  width: art,
+                                  height: art,
+                                  // Its top corners round with the tray's as it
+                                  // opens, so they don't poke out behind them.
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.vertical(
+                                      top: Radius.circular(ringR * 0.2 * t),
                                     ),
-                            ),
-                          ),
-                        ),
-                        // The song under the art, in line with its edges.
-                        Positioned(
-                          left: artLeft,
-                          right: artLeft,
-                          top: textTop,
-                          height: textBottom - textTop,
-                          child: // Gone as the menu grows (it no longer covers it).
-                          Opacity(
-                            opacity: (1 - 2 * t).clamp(0.0, 1.0),
-                            child: PhoneFixedText(
-                              child: Row(
-                                // The heart in line with the song's name.
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      spacing: 4,
-                                      children: [
-                                        // A song's name: its album; its artist:
-                                        // theirs.
-                                        GestureDetector(
-                                          onTap: film
-                                              ? null
-                                              : () => _leaveFor(
-                                                  context,
-                                                  jf,
-                                                  track.albumId,
-                                                  (jf, a) => PhoneAlbum(
-                                                    jellyfin: jf,
-                                                    album: a,
-                                                  ),
+                                    child: SizedBox.expand(
+                                      child: beside ? null : picture,
+                                    ),
+                                  ),
+                                ),
+                                // The song under the art, in line with its edges.
+                                Positioned(
+                                  left: artLeft,
+                                  right: artLeft,
+                                  top: textTop,
+                                  height: textBottom - textTop,
+                                  child: // Gone as the menu grows (it no longer covers it).
+                                  Opacity(
+                                    opacity: (1 - 2 * t).clamp(0.0, 1.0),
+                                    child: _song(
+                                      context,
+                                      track,
+                                      tint,
+                                      nameSize,
+                                    ),
+                                  ),
+                                ),
+                                // The seek ring's part under the tray, beneath its
+                                // blur and plastic as the art is.
+                                if (t > 0)
+                                  Positioned(
+                                    left: (w - wheel) / 2,
+                                    top: wheelTop,
+                                    width: wheel,
+                                    height: wheel,
+                                    child: IgnorePointer(
+                                      child: ValueListenableBuilder(
+                                        valueListenable: _progress,
+                                        builder: (context, progress, _) =>
+                                            _SeekRing(
+                                              progress: progress,
+                                              sage: seek,
+                                              cover: shape.shift(
+                                                Offset(
+                                                  -(w - wheel) / 2,
+                                                  -wheelTop,
                                                 ),
-                                          child: Text(
-                                            film ? track.title : track.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: HonuPhoneText.title.copyWith(
-                                              fontSize: 24,
-                                              height: _nameLine / 24,
-                                              color: c.textPrimary,
+                                              ),
+                                              underTray: true,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                if (t > 0)
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: ClipPath(
+                                        clipper: _PathClip(shape),
+                                        child: BackdropFilter(
+                                          // Fades in, so it doesn't pop on or off.
+                                          filter: ui.ImageFilter.blur(
+                                            sigmaX:
+                                                7 * (t / 0.4).clamp(0.0, 1.0),
+                                            sigmaY:
+                                                7 * (t / 0.4).clamp(0.0, 1.0),
+                                          ),
+                                          child: const SizedBox.expand(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: BakedPaint(
+                                      bleed: 0, // the whole page
+                                      painter: _ShapePainter(
+                                        shape: shape,
+                                        t: t,
+                                        artTop: artTop,
+                                        menuBottom: menuBottom,
+                                        centre: centre,
+                                        ringR: ringR,
+                                        base: base,
+                                        ring: ring,
+                                        tray: tray,
+                                        open: open,
+                                        socket: (1 - t / 0.4).clamp(0.0, 1.0),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: (w - wheel) / 2,
+                                  top: wheelTop,
+                                  child: _ClickWheel(
+                                    size: wheel,
+                                    accent: seek,
+                                    ink: ink,
+                                    // The tray covers the seek ring where it grows out.
+                                    cover: t > 0
+                                        ? shape.shift(
+                                            Offset(-(w - wheel) / 2, -wheelTop),
+                                          )
+                                        : null,
+                                    progress: _progress,
+                                    total: total,
+                                    onSeek: _music.seekTo,
+                                    playing: _music.playing || _music.starting,
+                                    film: film,
+                                    onMenu: () => _setMenu(
+                                      _menu == _Menu.closed
+                                          ? _Menu.list
+                                          : _Menu.closed,
+                                    ),
+                                    onPrevious: _music.previous,
+                                    onNext: _music.next,
+                                    onPlayPause: _music.toggle,
+                                    onScrub: (at) {
+                                      if (total == Duration.zero) {
+                                        return; // opening
+                                      }
+                                      // Once round is the whole song (or film): the
+                                      // ring's end stays under the finger.
+                                      _feel(at, at <= 0 || at >= 1);
+                                      setState(
+                                        () => _scrub = total * at.clamp(0, 1),
+                                      );
+                                      _pace();
+                                    },
+                                    onScrubEnd: () {
+                                      if (_scrub case final to?) {
+                                        _music.seekTo(to);
+                                      }
+                                      _slice = null;
+                                      _atEdge = false;
+                                      setState(() => _scrub = null);
+                                      _pace();
+                                    },
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  top: wheelTop + wheel / 2 - 14,
+                                  height: 28,
+                                  child: IgnorePointer(
+                                    // The song opening: the loader, then its time.
+                                    child: AnimatedSwitcher(
+                                      duration: const Duration(
+                                        milliseconds: 200,
+                                      ),
+                                      child: _music.starting
+                                          ? PhoneLoading(size: 28, color: ring)
+                                          : PhoneFixedText(
+                                              child: Text(
+                                                '${formatTime(at)} / ${formatTime(total)}',
+                                                style: HonuPhoneText.label
+                                                    .copyWith(
+                                                      color: c.textSecondary,
+                                                    ),
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                                // The tray, in the grown body (Figma M07 · Tray): the
+                                // Queue | Lyrics tabs, then the queue or the lyrics.
+                                // Pulled down past its top, a list closes the tray too
+                                // (it takes the swipe otherwise).
+                                Positioned(
+                                  left: (w - span) / 2 + phoneArtSide,
+                                  right: (w - span) / 2 + phoneArtSide,
+                                  top: artTop,
+                                  // The buttons' gap to the seek ring's outer edge, the same above
+                                  // them to the queue.
+                                  bottom:
+                                      box.maxHeight -
+                                      (centre.dy -
+                                          (2 * ringR * 1.26 -
+                                              ringR * 155 / 148)),
+                                  child: IgnorePointer(
+                                    ignoring: _menu == _Menu.closed,
+                                    child: Opacity(
+                                      opacity: ((t - 0.7) / 0.3).clamp(
+                                        0.0,
+                                        1.0,
+                                      ),
+                                      child:
+                                          NotificationListener<
+                                            OverscrollNotification
+                                          >(
+                                            // A finger pulling down at a list's top
+                                            // (the app doesn't bounce): Playing on
+                                            // goes down, else the tray.
+                                            onNotification: (n) {
+                                              final now = DateTime.now();
+                                              if (n.overscroll < -4 &&
+                                                  n.dragDetails != null &&
+                                                  _menu != _Menu.closed &&
+                                                  // One step per pull, not one per
+                                                  // report of it.
+                                                  now.difference(_pulled) >
+                                                      const Duration(
+                                                        milliseconds: 700,
+                                                      )) {
+                                                _pulled = now;
+                                                _playingOn != null
+                                                    ? setState(
+                                                        () => _playingOn = null,
+                                                      )
+                                                    : _setMenu(_Menu.closed);
+                                              }
+                                              return false;
+                                            },
+                                            // Closed, nothing in it moves: its
+                                            // equaliser, unseen, redrew the page
+                                            // on every frame.
+                                            child: TickerMode(
+                                              enabled: t > 0,
+                                              child: _Tray(
+                                                music: _music,
+                                                accent: artAccent(
+                                                  context,
+                                                  tint,
+                                                ),
+                                                tab: _tab,
+                                                onTab: _showTab,
+                                                lyrics: _lyrics,
+                                                position: at,
+                                                playingOn: _playingOn,
+                                                onPlayingOn: _showPlayingOn,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        GestureDetector(
-                                          onTap: film
-                                              ? null
-                                              : () => _leaveFor(
-                                                  context,
-                                                  jf,
-                                                  track.artistRef?.id,
-                                                  (jf, a) => PhoneArtist(
-                                                    jellyfin: jf,
-                                                    artist: a,
-                                                  ),
-                                                ),
-                                          child: Text(
-                                            HonuText.label(
-                                              film
-                                                  ? _filmLine(track)
-                                                  : track.artist ?? '',
-                                            ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: HonuPhoneText.label.copyWith(
-                                              color: c.textSecondary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                    ),
+                                  ),
+                                ),
+                                // Shuffle, Playing on · Jam and Repeat: the pod's
+                                // buttons on an arc over the ring (Figma M07 · Tray).
+                                for (final (angle, button) in [
+                                  if (!film)
+                                    (
+                                      -side,
+                                      _TrayButton(
+                                        icon: HonuIcons.shuffle,
+                                        label: 'Shuffle',
+                                        on: _music.shuffle,
+                                        onPressed: () =>
+                                            _music.shuffle = !_music.shuffle,
+                                      ),
+                                    ),
+                                  (
+                                    0.0,
+                                    _TrayButton(
+                                      icon: HonuIcons.devices,
+                                      label: 'Playing on',
+                                      on: _playingOn != null,
+                                      // Raises the tray's colour over the queue with
+                                      // the devices; again lowers it.
+                                      onPressed: _togglePlayingOn,
                                     ),
                                   ),
                                   if (!film)
-                                    // 44 to a finger: down beside the artist,
-                                    // and over the name's end.
-                                    TouchArea(
-                                      reach: const EdgeInsets.only(left: 20),
-                                      child: PhoneTap(
-                                        label: track.isFavorite
-                                            ? 'Remove from favourites'
-                                            : 'Add to favourites',
-                                        onTap: () => _favourite(track),
-                                        child: Container(
-                                          height: phoneControl,
-                                          alignment: Alignment.topCenter,
-                                          child: SizedBox(
-                                            height: _nameLine,
-                                            child: HonuIcon(
-                                              track.isFavorite
-                                                  ? HonuIcons.heartFilled
-                                                  : HonuIcons.heart,
-                                              size: 24,
-                                              // The wheel's colour, the art's.
-                                              color: track.isFavorite
-                                                  ? artAccent(context, tint)
-                                                  : c.textPrimary,
-                                            ),
-                                          ),
+                                    (
+                                      side,
+                                      _TrayButton(
+                                        icon: _music.repeat == MusicRepeat.one
+                                            ? HonuIcons.repeatOne
+                                            : HonuIcons.repeat,
+                                        label: 'Repeat, ${_music.repeat.label}',
+                                        on: _music.repeat != MusicRepeat.off,
+                                        onPressed: _nextRepeat,
+                                      ),
+                                    ),
+                                ])
+                                  Positioned(
+                                    left:
+                                        centre.dx +
+                                        ringR * 1.26 * math.sin(angle) -
+                                        22,
+                                    top:
+                                        centre.dy -
+                                        ringR * 1.26 * math.cos(angle) -
+                                        22,
+                                    child: IgnorePointer(
+                                      ignoring: _menu == _Menu.closed,
+                                      child: Opacity(
+                                        opacity: ((t - 0.7) / 0.3).clamp(
+                                          0.0,
+                                          1.0,
+                                        ),
+                                        child: button,
+                                      ),
+                                    ),
+                                  ),
+                                Positioned(
+                                  left: (w - _pillWidth) / 2,
+                                  top: pillTop,
+                                  child: IgnorePointer(
+                                    child: Container(
+                                      width: _pillWidth,
+                                      height: _pillHeight,
+                                      decoration: BoxDecoration(
+                                        color: c.textOnPlastic,
+                                        borderRadius: BorderRadius.circular(
+                                          _pillHeight / 2,
                                         ),
                                       ),
                                     ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        // The seek ring's part under the tray, beneath its
-                        // blur and plastic as the art is.
-                        if (t > 0)
-                          Positioned(
-                            left: (w - wheel) / 2,
-                            top: wheelTop,
-                            width: wheel,
-                            height: wheel,
-                            child: IgnorePointer(
-                              child: ValueListenableBuilder(
-                                valueListenable: _progress,
-                                builder: (context, progress, _) => _SeekRing(
-                                  progress: progress,
-                                  sage: seek,
-                                  cover: shape.shift(
-                                    Offset(-(w - wheel) / 2, -wheelTop),
                                   ),
-                                  underTray: true,
                                 ),
-                              ),
-                            ),
-                          ),
-                        if (t > 0)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: ClipPath(
-                                clipper: _PathClip(shape),
-                                child: BackdropFilter(
-                                  // Fades in, so it doesn't pop on or off.
-                                  filter: ui.ImageFilter.blur(
-                                    sigmaX: 7 * (t / 0.4).clamp(0.0, 1.0),
-                                    sigmaY: 7 * (t / 0.4).clamp(0.0, 1.0),
-                                  ),
-                                  child: const SizedBox.expand(),
-                                ),
-                              ),
-                            ),
-                          ),
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: BakedPaint(
-                              bleed: 0, // the whole page
-                              painter: _ShapePainter(
-                                shape: shape,
-                                t: t,
-                                artTop: artTop,
-                                menuBottom: menuBottom,
-                                centre: centre,
-                                ringR: ringR,
-                                base: base,
-                                ring: ring,
-                                tray: tray,
-                                open: open,
-                                socket: (1 - t / 0.4).clamp(0.0, 1.0),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: (w - wheel) / 2,
-                          top: wheelTop,
-                          child: _ClickWheel(
-                            size: wheel,
-                            accent: seek,
-                            ink: ink,
-                            // The tray covers the seek ring where it grows out.
-                            cover: t > 0
-                                ? shape.shift(
-                                    Offset(-(w - wheel) / 2, -wheelTop),
-                                  )
-                                : null,
-                            progress: _progress,
-                            total: total,
-                            onSeek: _music.seekTo,
-                            playing: _music.playing || _music.starting,
-                            film: film,
-                            onMenu: () => _setMenu(
-                              _menu == _Menu.closed ? _Menu.list : _Menu.closed,
-                            ),
-                            onPrevious: _music.previous,
-                            onNext: _music.next,
-                            onPlayPause: _music.toggle,
-                            onScrub: (at) {
-                              if (total == Duration.zero) return; // opening
-                              // Once round is the whole song (or film): the
-                              // ring's end stays under the finger.
-                              _feel(at, at <= 0 || at >= 1);
-                              setState(() => _scrub = total * at.clamp(0, 1));
-                              _pace();
-                            },
-                            onScrubEnd: () {
-                              if (_scrub case final to?) _music.seekTo(to);
-                              _slice = null;
-                              _atEdge = false;
-                              setState(() => _scrub = null);
-                              _pace();
-                            },
-                          ),
-                        ),
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          top: wheelTop + wheel / 2 - 14,
-                          height: 28,
-                          child: IgnorePointer(
-                            // The song opening: the loader, then its time.
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 200),
-                              child: _music.starting
-                                  ? PhoneLoading(size: 28, color: ring)
-                                  : PhoneFixedText(
-                                      child: Text(
-                                        '${formatTime(at)} / ${formatTime(total)}',
-                                        style: HonuPhoneText.label.copyWith(
-                                          color: c.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        ),
-                        // The tray, in the grown body (Figma M07 · Tray): the
-                        // Queue | Lyrics tabs, then the queue or the lyrics.
-                        // Pulled down past its top, a list closes the tray too
-                        // (it takes the swipe otherwise).
-                        Positioned(
-                          left: phoneArtSide,
-                          right: phoneArtSide,
-                          top: artTop,
-                          // The buttons' gap to the seek ring's outer edge, the same above
-                          // them to the queue.
-                          bottom:
-                              box.maxHeight -
-                              (centre.dy -
-                                  (2 * ringR * 1.26 - ringR * 155 / 148)),
-                          child: IgnorePointer(
-                            ignoring: _menu == _Menu.closed,
-                            child: Opacity(
-                              opacity: ((t - 0.7) / 0.3).clamp(0.0, 1.0),
-                              child:
-                                  NotificationListener<OverscrollNotification>(
-                                    // A finger pulling down at a list's top
-                                    // (the app doesn't bounce): Playing on
-                                    // goes down, else the tray.
-                                    onNotification: (n) {
-                                      final now = DateTime.now();
-                                      if (n.overscroll < -4 &&
-                                          n.dragDetails != null &&
-                                          _menu != _Menu.closed &&
-                                          // One step per pull, not one per
-                                          // report of it.
-                                          now.difference(_pulled) >
-                                              const Duration(
-                                                milliseconds: 700,
-                                              )) {
-                                        _pulled = now;
-                                        _playingOn != null
-                                            ? setState(() => _playingOn = null)
-                                            : _setMenu(_Menu.closed);
-                                      }
-                                      return false;
-                                    },
-                                    // Closed, nothing in it moves: its
-                                    // equaliser, unseen, redrew the page
-                                    // on every frame.
-                                    child: TickerMode(
-                                      enabled: t > 0,
-                                      child: _Tray(
-                                        music: _music,
-                                        accent: artAccent(context, tint),
-                                        tab: _tab,
-                                        onTab: (t) => setState(() => _tab = t),
-                                        lyrics: _lyrics,
-                                        position: at,
-                                        playingOn: _playingOn,
-                                        onPlayingOn: (p) =>
-                                            setState(() => _playingOn = p),
-                                      ),
-                                    ),
-                                  ),
-                            ),
-                          ),
-                        ),
-                        // Shuffle, Playing on · Jam and Repeat: the pod's
-                        // buttons on an arc over the ring (Figma M07 · Tray).
-                        for (final (angle, button) in [
-                          if (!film)
-                            (
-                              -side,
-                              _TrayButton(
-                                icon: HonuIcons.shuffle,
-                                label: 'Shuffle',
-                                on: _music.shuffle,
-                                onPressed: () =>
-                                    _music.shuffle = !_music.shuffle,
-                              ),
-                            ),
-                          (
-                            0.0,
-                            _TrayButton(
-                              icon: HonuIcons.devices,
-                              label: 'Playing on',
-                              on: _playingOn != null,
-                              // Raises the tray's colour over the queue with
-                              // the devices; again lowers it.
-                              onPressed: () {
-                                if (_playingOn == null) devices.lookNow();
-                                setState(
-                                  () => _playingOn = _playingOn == null
-                                      ? PlayingOnPage.devices
-                                      : null,
-                                );
-                              },
-                            ),
-                          ),
-                          if (!film)
-                            (
-                              side,
-                              _TrayButton(
-                                icon: _music.repeat == MusicRepeat.one
-                                    ? HonuIcons.repeatOne
-                                    : HonuIcons.repeat,
-                                label: 'Repeat, ${_music.repeat.label}',
-                                on: _music.repeat != MusicRepeat.off,
-                                onPressed: () => _music.repeat =
-                                    MusicRepeat.values[(_music.repeat.index +
-                                            1) %
-                                        MusicRepeat.values.length],
-                              ),
-                            ),
-                        ])
-                          Positioned(
-                            left:
-                                centre.dx + ringR * 1.26 * math.sin(angle) - 22,
-                            top:
-                                centre.dy - ringR * 1.26 * math.cos(angle) - 22,
-                            child: IgnorePointer(
-                              ignoring: _menu == _Menu.closed,
-                              child: Opacity(
-                                opacity: ((t - 0.7) / 0.3).clamp(0.0, 1.0),
-                                child: button,
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          left: (w - _pillWidth) / 2,
-                          top: pillTop,
-                          child: IgnorePointer(
-                            child: Container(
-                              width: _pillWidth,
-                              height: _pillHeight,
-                              decoration: BoxDecoration(
-                                color: c.textOnPlastic,
-                                borderRadius: BorderRadius.circular(
-                                  _pillHeight / 2,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                );
-              },
+                              ],
+                            );
+                          },
+                        );
+                      },
+                    ),
             ),
           ),
         ),
@@ -844,7 +953,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
     final route = ModalRoute.of(context);
     // With the tray down, the page follows the finger, as the held menus:
     // back up before letting go, and it stays.
-    if (_menu == _Menu.closed &&
+    if ((_menu == _Menu.closed || _wide) &&
         _playingOn == null &&
         route is PageRoute &&
         route.isCurrent &&
@@ -876,7 +985,7 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
       if (speed <= 300 && _dragged < 80) return;
       // Playing on goes down first, then the tray, then the page.
       if (_playingOn != null) return setState(() => _playingOn = null);
-      _menu == _Menu.closed
+      _menu == _Menu.closed || _wide
           ? Navigator.of(context).maybePop()
           : _setMenu(_Menu.closed);
       return;

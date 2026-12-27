@@ -15,7 +15,7 @@ import 'package:flutter/semantics.dart';
 import '../../core/input/gamepad_navigator.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../phone/phone_downloads.dart' show PhoneOffline;
-import '../../phone/phone_ui.dart' show PhoneBack, phoneControl;
+import '../../phone/phone_ui.dart' show PhoneBack, phoneControl, phoneTile;
 import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
 import '../../ui/placeholders.dart';
@@ -118,12 +118,14 @@ class _ExplorePageState extends State<ExplorePage>
   bool get _music => widget.kind == ExploreKind.music;
   bool get _books => widget.kind == ExploreKind.books;
 
-  /// A phone's wall: the TV's, a little over half the size.
-  static final _k = phoneLayout ? 0.6 : 1.0;
+  /// A phone's wall: the TV's, a little over half the size (an iPad's in
+  /// between).
+  double get _k => phoneLayout ? phoneTile(context, 0.6) : 1.0;
   double get _dx => (_music ? 340 : 300) * _k;
   // Posters and books are tall: on a phone, more room between rows for the
   // lifted one's caption.
-  double get _dy => _music ? 330 * _k : 380 * (phoneLayout ? 0.7 : 1);
+  double get _dy =>
+      _music ? 330 * _k : 380 * _k * (phoneLayout ? 0.7 / 0.6 : 1);
   Size get _cover =>
       (_music ? const Size(170, 170) : const Size(150, 225)) * _k;
   final _items = <int, MediaItem>{};

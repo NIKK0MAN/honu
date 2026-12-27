@@ -50,6 +50,12 @@ public sealed record Watched(Guid UserId, Guid ItemId, DateTime At, Kind Kind = 
 /// </summary>
 public sealed record Review(Guid UserId, Guid ItemId, double Stars, string? Text, DateTime At);
 
+/// <summary>
+/// Someone reported <paramref name="About"/>: their review of
+/// <paramref name="ItemId"/>, or (null) their name or picture.
+/// </summary>
+public sealed record Report(Guid By, Guid About, Guid? ItemId, DateTime At);
+
 /// <summary>Statuses, check-ins and the watch log, kept in one JSON file.</summary>
 public sealed class SocialStore
 {
@@ -102,6 +108,11 @@ public sealed class SocialStore
     {
         lock (_lock)
         {
+            if (_saved.Statuses.TryGetValue(user, out var was) && was == status)
+            {
+                return;
+            }
+
             _saved.Statuses[user] = status;
             Save();
         }
@@ -114,6 +125,11 @@ public sealed class SocialStore
     /// <param name="device">Which of their devices.</param>
     public void CheckIn(Guid user, bool idle, Guid? reading = null, string device = "")
     {
+        if (device.Length > QueueStore.DeviceIdMax)
+        {
+            device = device[..QueueStore.DeviceIdMax];
+        }
+
         bool opened;
         lock (_lock)
         {
@@ -128,6 +144,11 @@ public sealed class SocialStore
             foreach (var gone in devices.Where(s => _now() - s.Value.At >= CheckInWindow).Select(s => s.Key).ToList())
             {
                 devices.Remove(gone);
+            }
+
+            if (devices.Count >= QueueStore.DevicesMax && !devices.ContainsKey(device))
+            {
+                devices.Remove(devices.MinBy(s => s.Value.At).Key);
             }
 
             devices[device] = (_now(), idle, reading);
@@ -347,7 +368,8 @@ public sealed class SocialStore
     /// <returns>The review as saved.</returns>
     public Review SetReview(Guid user, Guid item, double stars, string? text)
     {
-        var whole = Math.Clamp(Math.Round(stars, MidpointRounding.AwayFromZero), 1, 10);
+        // One that isn't a number can't be written, and nothing after it saves.
+        var whole = double.IsNaN(stars) ? 1 : Math.Clamp(Math.Round(stars, MidpointRounding.AwayFromZero), 1, 10);
         var words = text?.Trim();
         if (words?.Length > ReviewMax)
         {
@@ -382,20 +404,140 @@ public sealed class SocialStore
 
     /// <summary>
     /// Reviews of <paramref name="item"/>: <paramref name="viewer"/>'s first,
-    /// then everyone else's, newest first.
+    /// then everyone else's, newest first. Leaves out anyone
+    /// <see cref="Apart"/>, and a review the viewer reported (until it's
+    /// written anew).
     /// </summary>
     /// <param name="item">The film or show.</param>
     /// <param name="viewer">Who's asking.</param>
+    /// <param name="admin">They run the server: only whom they blocked themselves is left out, so blocking them hides nothing they'd delete.</param>
     /// <returns>The reviews.</returns>
-    public IReadOnlyList<Review> ReviewsOf(Guid item, Guid viewer)
+    public IReadOnlyList<Review> ReviewsOf(Guid item, Guid viewer, bool admin = false)
     {
         lock (_lock)
         {
             return _saved.Reviews
-                .Where(r => r.ItemId == item)
+                .Where(r => r.ItemId == item && !(admin ? BlockedBy(viewer).Contains(r.UserId) : Apart(viewer, r.UserId)))
+                .Where(r => admin || !_saved.Reports.Any(p => p.By == viewer && p.About == r.UserId && p.ItemId == item && p.At >= r.At))
                 .OrderByDescending(r => r.UserId == viewer)
                 .ThenByDescending(r => r.At)
                 .ToList();
+        }
+    }
+
+    /// <summary><paramref name="user"/> blocks <paramref name="other"/>, or stops.</summary>
+    /// <param name="user">Who blocks.</param>
+    /// <param name="other">Whom.</param>
+    /// <param name="on">Block, or unblock.</param>
+    public void Block(Guid user, Guid other, bool on)
+    {
+        lock (_lock)
+        {
+            if (!_saved.Blocks.TryGetValue(user, out var blocked))
+            {
+                blocked = _saved.Blocks[user] = new();
+            }
+
+            if (on ? blocked.Add(other) : blocked.Remove(other))
+            {
+                Save();
+            }
+        }
+    }
+
+    /// <summary>Whom <paramref name="user"/> blocked.</summary>
+    /// <param name="user">The user.</param>
+    /// <returns>Their ids.</returns>
+    public IReadOnlyList<Guid> BlockedBy(Guid user)
+    {
+        lock (_lock)
+        {
+            return _saved.Blocks.TryGetValue(user, out var blocked) ? blocked.ToList() : Array.Empty<Guid>();
+        }
+    }
+
+    /// <summary>Whether either blocked the other: neither sees anything of the other.</summary>
+    /// <param name="a">One.</param>
+    /// <param name="b">The other.</param>
+    /// <returns>Whether to keep them apart.</returns>
+    public bool Apart(Guid a, Guid b)
+    {
+        lock (_lock)
+        {
+            return (_saved.Blocks.TryGetValue(a, out var by) && by.Contains(b))
+                || (_saved.Blocks.TryGetValue(b, out by) && by.Contains(a));
+        }
+    }
+
+    /// <summary>How many of one person's reports reach the admin in a day: two accounts together could make any number, one rewriting reviews for the other to report.</summary>
+    public const int AlertsMax = 20;
+
+    private readonly Dictionary<Guid, List<DateTime>> _alerts = new();
+
+    /// <summary>Whether <paramref name="by"/> has made all the reports they may today.</summary>
+    /// <param name="by">Who reports.</param>
+    /// <returns>Whether another is too many.</returns>
+    public bool AlertsFull(Guid by)
+    {
+        lock (_lock)
+        {
+            return _alerts.TryGetValue(by, out var told) && told.Count(at => _now() - at < TimeSpan.FromDays(1)) >= AlertsMax;
+        }
+    }
+
+    /// <summary>Remembers a report, so what it's about is hidden from whoever made it.</summary>
+    /// <param name="by">Who reports.</param>
+    /// <param name="about">Whom.</param>
+    /// <param name="item">The film or show their review is on; null: the person.</param>
+    /// <returns>False when there's no such review, or they reported it already: nobody can flood the admin.</returns>
+    public bool AddReport(Guid by, Guid about, Guid? item)
+    {
+        lock (_lock)
+        {
+            var written = _saved.Reviews.FirstOrDefault(r => r.UserId == about && r.ItemId == item)?.At;
+            if (item != null && written == null)
+            {
+                return false; // no such review
+            }
+
+            if (_saved.Reports.Any(p => p.By == by && p.About == about && p.ItemId == item && !(p.At < written)))
+            {
+                return false;
+            }
+
+            _saved.Reports.RemoveAll(p => p.By == by && p.About == about && p.ItemId == item);
+            if (!_alerts.TryGetValue(by, out var told))
+            {
+                told = _alerts[by] = new();
+            }
+
+            told.RemoveAll(at => _now() - at >= TimeSpan.FromDays(1));
+            told.Add(_now());
+            _saved.Reports.Add(new Report(by, about, item, _now()));
+            Save();
+            return true;
+        }
+    }
+
+    /// <summary>Drops everything kept about someone whose account is gone.</summary>
+    /// <param name="user">Who.</param>
+    public void Forget(Guid user)
+    {
+        lock (_lock)
+        {
+            _saved.Statuses.Remove(user);
+            _saved.Opened!.Remove(user);
+            _saved.Log.RemoveAll(w => w.UserId == user);
+            _saved.Reviews.RemoveAll(r => r.UserId == user);
+            _alerts.Remove(user);
+            _saved.Reports.RemoveAll(r => r.By == user || r.About == user);
+            _saved.Blocks.Remove(user);
+            foreach (var blocked in _saved.Blocks.Values)
+            {
+                blocked.Remove(user);
+            }
+
+            Save();
         }
     }
 
@@ -480,5 +622,10 @@ public sealed class SocialStore
         public List<Watched> Log { get; set; } = new();
 
         public List<Review> Reviews { get; set; } = new();
+
+        /// <summary>Gets or sets whom each person blocked.</summary>
+        public Dictionary<Guid, HashSet<Guid>> Blocks { get; set; } = new();
+
+        public List<Report> Reports { get; set; } = new();
     }
 }

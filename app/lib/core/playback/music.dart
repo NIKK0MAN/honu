@@ -75,7 +75,7 @@ class MusicPlayer extends ChangeNotifier {
   @override
   void notifyListeners() {
     // Only sound from this device keeps it awake.
-    keepAwake(this, !phoneLayout && (_player?.value.isPlaying ?? false));
+    keepAwake(this, !onPhone && (_player?.value.isPlaying ?? false));
     _shareQueue();
     final now = (
       value.copyWith(position: Duration.zero, buffered: const []),
@@ -102,7 +102,7 @@ class MusicPlayer extends ChangeNotifier {
   Object? _state;
   List<MediaItem> _songs = const [];
 
-  /// What was last shared with your other devices (MU-7).
+  /// What was last shared with your other devices.
   Object? _shared;
 
   /// Seeks so far: each one is shared (see [_shareQueue]).
@@ -227,8 +227,8 @@ class MusicPlayer extends ChangeNotifier {
 
   bool get playing => value.isPlaying;
 
-  /// While nothing plays here, the music may be on another of your devices
-  /// (MU-7): then songs started or queued here go there. [command] is
+  /// While nothing plays here, the music may be on another of your devices:
+  /// then songs started or queued here go there. [command] is
   /// PlayNow, PlayNext or PlayLast; true when that device took them.
   Future<bool> Function(String command, List<MediaItem> tracks, int start)?
   elsewhere;
@@ -247,6 +247,7 @@ class MusicPlayer extends ChangeNotifier {
     bool wait = true,
   }) async {
     if (tracks.isEmpty) return;
+    start = start.clamp(0, tracks.length - 1); // another device's say
     if (!here && !active) {
       if (await elsewhere?.call('PlayNow', tracks, start) ?? false) return;
     }
@@ -256,7 +257,7 @@ class MusicPlayer extends ChangeNotifier {
     _from = List.filled(tracks.length, from);
     _order = _orderFrom = null;
     if (_shuffle) {
-      _shuffleFrom(start.clamp(0, tracks.length - 1));
+      _shuffleFrom(start);
       start = 0;
     }
     final loaded = _load(start, paused: paused);
@@ -272,7 +273,7 @@ class MusicPlayer extends ChangeNotifier {
   bool _starting = false, _opening = false, _silent = false;
 
   // The next song, opened during the last seconds of this one, so it
-  // starts the moment this ends (MU-3: no pause to load between songs).
+  // starts the moment this ends (no pause to load between songs).
   VideoPlayerController? _ready;
   MediaItem? _readyTrack;
 
@@ -297,19 +298,41 @@ class MusicPlayer extends ChangeNotifier {
     final next = _song(_songUri(jf, track), jf.headers);
     _ready = next;
     _readyTrack = track;
-    next.initialize().catchError((Object _) {
+    _open(next, jf).catchError((Object _) {
       if (_ready == next) _dropReady();
     });
   }
 
-  /// Opens song [i] and plays it ([paused]: ready, but not started).
-  Future<void> _load(int i, {bool paused = false}) async {
+  static Future<void> _open(VideoPlayerController song, Jellyfin jf) async {
+    if (song.dataSource.startsWith('http')) await jf.makeSure();
+    await song.initialize();
+  }
+
+  /// Where a song broke off (the connection went) and is opened again.
+  Duration? _cutAt;
+
+  /// Waiting to try the song that didn't open again.
+  Timer? _retry;
+
+  /// Where the song now opening starts, for the next try.
+  Duration? _openAt;
+
+  /// Opens song [i] and plays it ([paused]: ready, but not started), from
+  /// [at], trying [tries] times more while the server doesn't answer.
+  Future<void> _load(
+    int i, {
+    bool paused = false,
+    Duration? at,
+    int tries = 0,
+  }) async {
     final jf = _jf;
     if (jf == null || i < 0 || i >= _queue.length) return;
     _stopReporting();
     _held = false;
     final old = _player;
     old?.removeListener(_changed);
+    _retry?.cancel();
+    _openAt = at;
     _index = i;
     _opening = true;
     _starting = !paused;
@@ -328,15 +351,26 @@ class MusicPlayer extends ChangeNotifier {
     notifyListeners(); // the old song's clock and state are gone
     unawaited(old?.dispose()); // closing the last song never holds up the next
     try {
-      if (!player.value.isInitialized) await player.initialize();
+      if (!player.value.isInitialized) await _open(player, jf);
       if (_player != player) return; // skipped again meanwhile
+      if (at != null) await player.seekTo(at);
+      if (_player != player) return;
       await player.setVolume(appVolume.value);
       // Paused while it opened: it stays so.
       if (_starting) await player.play();
     } on Object catch (e) {
       log('[music] ${track.name}: $e');
-      if (_player == player) _opening = _starting = false;
+      if (_player != player) return;
+      // Paused while it opened: no more tries.
+      final wanted = _starting;
+      _opening = _starting = false;
       notifyListeners();
+      if (tries > 0 && wanted) {
+        _retry = Timer(const Duration(seconds: 5), () {
+          // The queue may have moved round it meanwhile.
+          if (_player == player) _load(_index, at: at, tries: tries - 1);
+        });
+      }
       return;
     }
     if (_player != player) return;
@@ -370,7 +404,20 @@ class MusicPlayer extends ChangeNotifier {
   void _changed() {
     final v = value;
     if (v.position > Duration.zero) _silent = false;
+    final player = _player;
+    if (v.isCompleted &&
+        player is NativeSongController &&
+        player.cut &&
+        (_cutAt == null ||
+            (v.position - _cutAt!).abs() > const Duration(seconds: 3))) {
+      // The connection went: on from there, for as long
+      // as a minute without the server.
+      _cutAt = v.position;
+      _load(_index, at: _cutAt, tries: 12);
+      return;
+    }
     if (v.isCompleted) {
+      _cutAt = null;
       // On to the next song (or this one again); the end of the queue
       // clears it (the mini player goes, Now Playing closes), or starts
       // over when repeating everything.
@@ -408,7 +455,7 @@ class MusicPlayer extends ChangeNotifier {
           // Started: playing, though the player may not say so yet (other
           // devices showed it paused until the next report, 10 s later).
           paused: phase == PlaybackPhase.started ? false : !playing,
-          // The whole queue, so another device can take it over (MU-7).
+          // The whole queue, so another device can take it over.
           queue: [for (final t in _queue) t.id],
           repeat: _repeat.server,
           shuffle: _shuffle,
@@ -427,6 +474,7 @@ class MusicPlayer extends ChangeNotifier {
   /// Pauses (a film or episode is starting).
   void pause() {
     _starting = false;
+    _retry?.cancel(); // or it would start by itself, over the film
     _player?.pause();
   }
 
@@ -435,16 +483,19 @@ class MusicPlayer extends ChangeNotifier {
       _starting = !_starting;
       notifyListeners();
     } else if (_player?.value.isInitialized == false) {
-      _load(_index); // it didn't open: try again
+      // It didn't open: try again, from the same place.
+      _load(_index, at: _openAt, tries: _retry?.isActive ?? false ? 12 : 0);
     } else {
       playing ? _player?.pause() : _player?.play();
     }
   }
 
-  /// Carries on (remote control, MU-7).
-  void resume() => _player?.play();
+  /// Carries on (remote control).
+  void resume() => !_starting && _player?.value.isInitialized == false
+      ? toggle()
+      : _player?.play();
 
-  /// Jumps within the song (remote control, MU-7).
+  /// Jumps within the song (remote control).
   void seekTo(Duration at) {
     _seeks++;
     _player?.seekTo(at);

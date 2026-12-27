@@ -6,8 +6,9 @@ part of 'album_page.dart';
 /// pointer is over the art. TV shows it while the pod (or it) is lit:
 /// Left from Play lights it, Select starts moving along it (Left and Right
 /// seek 10 s), Select or Back stops, Right goes back to Play.
-class _SeekBar extends StatefulWidget {
-  const _SeekBar({
+class MusicSeekBar extends StatefulWidget {
+  const MusicSeekBar({
+    super.key,
     required this.music,
     required this.focusNode,
     required this.playNode,
@@ -37,10 +38,10 @@ class _SeekBar extends StatefulWidget {
   final ValueChanged<bool> onHover;
 
   @override
-  State<_SeekBar> createState() => _SeekBarState();
+  State<MusicSeekBar> createState() => _SeekBarState();
 }
 
-class _SeekBarState extends State<_SeekBar> {
+class _SeekBarState extends State<MusicSeekBar> {
   /// Where a drag is (0–1), until it's let go.
   double? _drag;
 
@@ -136,7 +137,7 @@ class _SeekBarState extends State<_SeekBar> {
                         alignment: Alignment.centerLeft,
                         child: SizedBox(
                           width: outer.maxWidth / podScale,
-                          height: _SeekBar.height,
+                          height: MusicSeekBar.height,
                           child: PlasticPill.soft(
                             base: plasticBase(context, widget.tint),
                             child: Padding(
@@ -187,7 +188,7 @@ class _SeekBarState extends State<_SeekBar> {
                                           onHorizontalDragCancel: () =>
                                               setState(() => _drag = null),
                                           child: SizedBox(
-                                            height: _SeekBar.height,
+                                            height: MusicSeekBar.height,
                                             child: Stack(
                                               alignment: Alignment.centerLeft,
                                               clipBehavior: Clip.none,

@@ -24,6 +24,11 @@ Future<T?> showPhoneSheet<T>(BuildContext context, WidgetBuilder builder) {
     backgroundColor: Colors.transparent,
     barrierLabel: 'Close',
     barrierColor: context.colors.overlayDim,
+    // An iPad: a tray in the middle, not the screen's width.
+    // (Asked of the app's own page: the video player's is a scaled canvas.)
+    constraints: phoneWide(Navigator.of(context).context)
+        ? const BoxConstraints(maxWidth: 520)
+        : null,
     builder: (sheet) => PhoneTint(
       tint: tint,
       child: Builder(builder: builder),
@@ -223,7 +228,11 @@ class PhoneMenuRow extends StatefulWidget {
     this.gap = 14,
     this.chosen,
     this.on,
+    this.reach = 12,
   });
+
+  /// How far its cream face goes past it on each side.
+  final double reach;
   final String label;
 
   /// Out loud: the one chosen of several; a switch, on or off (its
@@ -257,11 +266,8 @@ class _PhoneMenuRowState extends State<PhoneMenuRow> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final ink = _down
-        ? c.focusOn
-        : widget.danger
-        ? c.error
-        : c.textPrimary;
+    // Large text needs the room to finish.
+    final lines = MediaQuery.textScalerOf(context).scale(10) > 14 ? 2 : 1;
     return Semantics(
       container: true,
       button: widget.onTap != null,
@@ -273,26 +279,26 @@ class _PhoneMenuRowState extends State<PhoneMenuRow> {
       enabled: widget.on == null ? null : widget.onTap != null,
       excludeSemantics: true,
       onTap: widget.onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: widget.onTap == null ? null : (_) => _press(true),
-        onTapUp: (_) => _press(false),
-        onTapCancel: () => _press(false),
+      child: PhoneKeys(
         onTap: widget.onTap,
-        child: SizedBox(
-          height: math.max(52, textRoom(context, 30)),
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              if (_down)
-                const Positioned(
-                  left: -12,
-                  right: -12,
-                  top: 4,
-                  bottom: 4,
-                  child: PhoneFace(lit: true, child: SizedBox.expand()),
-                ),
-              Positioned.fill(
+        look: PhoneLook.face,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: widget.onTap == null ? null : (_) => _press(true),
+          onTapUp: (_) => _press(false),
+          onTapCancel: () => _press(false),
+          onTap: widget.onTap,
+          child: PhoneRowFace(
+            reach: widget.reach,
+            pressed: _down,
+            builder: (context, lit) {
+              final ink = lit
+                  ? c.focusOn
+                  : widget.danger
+                  ? c.error
+                  : c.textPrimary;
+              return SizedBox(
+                height: math.max(52, textRoom(context, 30.0 * lines)),
                 child: Row(
                   spacing: widget.gap,
                   children: [
@@ -303,7 +309,7 @@ class _PhoneMenuRowState extends State<PhoneMenuRow> {
                     Expanded(
                       child: Text(
                         widget.label,
-                        maxLines: 1,
+                        maxLines: lines,
                         overflow: TextOverflow.ellipsis,
                         style: HonuPhoneText.body.copyWith(color: ink),
                       ),
@@ -316,17 +322,15 @@ class _PhoneMenuRowState extends State<PhoneMenuRow> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: HonuPhoneText.label.copyWith(
-                            color: _down || widget.danger
-                                ? ink
-                                : c.textOnPlastic,
+                            color: lit || widget.danger ? ink : c.textOnPlastic,
                           ),
                         ),
                       ),
                     ?widget.trailing,
                   ],
                 ),
-              ),
-            ],
+              );
+            },
           ),
         ),
       ),
@@ -353,9 +357,14 @@ class PhoneMenuSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 14, bottom: 4),
-    child: Text(
-      HonuText.label(label),
-      style: HonuPhoneText.label.copyWith(color: context.colors.textOnPlastic),
+    child: Semantics(
+      header: true,
+      child: Text(
+        HonuText.label(label),
+        style: HonuPhoneText.label.copyWith(
+          color: context.colors.textOnPlastic,
+        ),
+      ),
     ),
   );
 }
@@ -369,9 +378,17 @@ class PhoneSheetRow extends StatelessWidget {
     required this.chosen,
     required this.onTap,
     this.value = '',
+    this.many = false,
+    this.leading,
   });
   final String label;
   final bool chosen;
+
+  /// Whose row it is (a friend's face).
+  final Widget? leading;
+
+  /// More than one can be chosen: a tick, not a radio.
+  final bool many;
   final VoidCallback onTap;
 
   /// Shown at the row's end (Playing, Host, 2 people).
@@ -382,36 +399,10 @@ class PhoneSheetRow extends StatelessWidget {
     label: label,
     value: value.isEmpty ? null : value,
     onTap: onTap,
+    leading: leading,
     chosen: chosen,
-    trailing: PhoneRadio(chosen),
+    trailing: many ? PickMark(chosen, size: 22) : SheetRadio(chosen),
   );
-}
-
-class PhoneRadio extends StatelessWidget {
-  const PhoneRadio(this.on, {super.key});
-  final bool on;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final ink = on ? c.accentSage : c.textOnPlastic;
-    return Container(
-      width: 22,
-      height: 22,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: ink, width: 2),
-      ),
-      child: on
-          ? Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
-            )
-          : null,
-    );
-  }
 }
 
 /// On or off at a row's end.

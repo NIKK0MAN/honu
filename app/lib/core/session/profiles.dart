@@ -184,10 +184,26 @@ class ProfileStore {
     return id;
   }
 
-  List<Profile> get profiles => [
-    for (final p in (_read()['profiles'] as List? ?? const []))
-      Profile.fromJson(p as Map<String, dynamic>),
-  ];
+  /// Each with every address its server is known at here: one person signed
+  /// in only at home opens away from home where another's address answers.
+  List<Profile> get profiles {
+    final all = [
+      for (final p in (_read()['profiles'] as List? ?? const []))
+        Profile.fromJson(p as Map<String, dynamic>),
+    ];
+    return [
+      for (final p in all)
+        Profile.fromJson({
+          ...p.toJson(),
+          'addresses': <String>{
+            ...p.addresses,
+            if (p.serverId case final id? when id.isNotEmpty)
+              for (final q in all)
+                if (q.serverId == id) ...q.addresses,
+          }.toList(),
+        }),
+    ];
+  }
 
   /// Saves a signed-in client as a profile. The same user on the same
   /// server ([serverId], at this or another address) is one profile: this
@@ -219,9 +235,6 @@ class ProfileStore {
       ],
       key: same?.key,
     );
-    jf
-      ..serverId = profile.serverId
-      ..addresses = profile.addresses;
     await vault.write(profile.key, jf.token!);
     _remember(profile);
     final j = _read();
@@ -231,7 +244,11 @@ class ProfileStore {
       profile.toJson(),
     ];
     _write(j..['profiles'] = list);
-    return profile;
+    final saved = profiles.firstWhere((p) => p.key == profile.key);
+    jf
+      ..serverId = saved.serverId
+      ..addresses = saved.addresses;
+    return saved;
   }
 
   /// Takes the name and picture [jf]'s user has on the server now (renamed

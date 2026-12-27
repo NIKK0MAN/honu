@@ -7,9 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/downloads.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/core/playback/music.dart';
 import 'package:honu/core/playback/native_song.dart';
 import 'package:honu/phone/phone_details.dart';
-import 'package:honu/phone/phone_downloads.dart';
+import 'package:honu/features/downloads/download_parts.dart';
 import 'package:honu/phone/phone_menu.dart';
 import 'package:honu/phone/phone_search.dart';
 import 'package:honu/ui/layout.dart';
@@ -87,7 +88,7 @@ void main() {
     await t.tap(find.text('Tide'));
     await t.pumpAndSettle();
     final tops = [
-      for (final n in [1, 2, 3]) t.getTopLeft(find.text('S1 E$n · Part $n')).dy,
+      for (final n in [1, 2, 3]) t.getTopLeft(find.text('E$n · Part $n')).dy,
     ];
     expect(tops, [...tops]..sort());
   });
@@ -118,6 +119,59 @@ void main() {
     expect(song.value.isPlaying, isTrue);
     expect(asked, ['play']);
     await song.dispose();
+  });
+
+  testWidgets('a song cut off and then paused stays paused, and plays on '
+      'from there', (t) async {
+    nativeMusic = true;
+    addTearDown(() => nativeMusic = false);
+    const channel = MethodChannel('honu/song');
+    final asked = <String>[];
+    var online = true;
+    final seeks = <Object?>[];
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (c) async {
+      asked.add(c.method);
+      if (c.method == 'seek') seeks.add(c.arguments);
+      if (c.method == 'open' && !online) throw PlatformException(code: 'gone');
+      return switch (c.method) {
+        'open' => 240000,
+        'position' => 90000,
+        _ => null,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final jf = away();
+    final music = MusicPlayer();
+    await music.play(jf, [
+      MediaItem({'Id': 't1', 'Type': 'Audio', 'Name': 'Fog'}),
+    ], here: true);
+    await t.pump(const Duration(seconds: 1));
+    expect(music.playing, isTrue);
+    online = false;
+    // Songs count up from the app's start: every one so far is told.
+    for (var id = 0; id < 9; id++) {
+      await messenger.handlePlatformMessage(
+        'honu/song',
+        const StandardMethodCodec().encodeMethodCall(MethodCall('cut', id)),
+        (_) {},
+      );
+    }
+    await t.pump(const Duration(seconds: 6));
+    expect(asked.where((m) => m == 'open').length, greaterThan(2));
+    music.pause();
+    online = true;
+    asked.clear();
+    await t.pump(const Duration(seconds: 20));
+    expect(asked, isNot(contains('open')));
+    expect(music.playing, isFalse);
+    music.resume();
+    await t.pump(const Duration(seconds: 1));
+    expect(music.playing, isTrue);
+    expect('${seeks.last}', contains('90000'));
+    await music.stop();
+    await t.pump(const Duration(seconds: 1));
+    jf.close();
   });
 
   testWidgets('a held playlist shows its menu before the server answers', (

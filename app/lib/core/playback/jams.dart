@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../jellyfin/discovery.dart';
 import '../jellyfin/jellyfin_client.dart';
 import '../log.dart';
 import '../layout_mode.dart';
@@ -81,6 +82,9 @@ class Jams extends ChangeNotifier {
   // Guest: the jam's songs, fetched by id.
   final _songs = <String, MediaItem>{};
 
+  /// Asked for already: one you can't see never comes.
+  final _wanted = <String>{};
+
   /// A guest's own music, paused while in the jam and back after.
   ({List<MediaItem> queue, int index, Duration at})? _own;
 
@@ -119,7 +123,7 @@ class Jams extends ChangeNotifier {
     scheduleMicrotask(notifyListeners);
   }
 
-  /// Asks the server now (tests; after a change).
+  /// Asks the server now (tests).
   Future<void> lookNow() => _refresh();
 
   // As in Devices: a late answer isn't news.
@@ -141,8 +145,8 @@ class Jams extends ChangeNotifier {
       _declined.removeWhere(
         (id) => !_all.any((j) => j.id == id && j.role == 'invited'),
       );
-    } on JellyfinException {
-      return; // no Honu Social, or offline for a moment
+    } on Object {
+      return; // no Honu Social, offline for a moment, or an odd answer
     } finally {
       _waiting--;
     }
@@ -152,7 +156,12 @@ class Jams extends ChangeNotifier {
     _announcing(host != null);
     final now = joined;
     if (wasIn != null && now == null) await _ownBack();
-    if (now != null) await _fetch(jf, now);
+    if (now == null) {
+      _songs.clear();
+      _wanted.clear();
+    } else {
+      await _fetch(jf, now);
+    }
     notifyListeners();
   }
 
@@ -174,7 +183,7 @@ class Jams extends ChangeNotifier {
     final List<JamCommand>? todo;
     try {
       todo = await jf.hostJam(jam.id, _state(), _ack);
-    } on JellyfinException {
+    } on Object {
       return;
     }
     if (todo == null) return; // over
@@ -186,7 +195,10 @@ class Jams extends ChangeNotifier {
         case 'Add':
           try {
             final found = {for (final s in await jf.itemsById(c.ids)) s.id: s};
-            final songs = [for (final id in c.ids) ?found[id]];
+            final songs = [
+              for (final id in c.ids)
+                if (found[id] case final s? when s.isTrack) s,
+            ];
             for (final s in songs) {
               _addedBy[s] = c.by;
             }
@@ -195,7 +207,7 @@ class Jams extends ChangeNotifier {
             } else {
               await music.play(jf, songs, here: true);
             }
-          } on JellyfinException catch (e) {
+          } on Object catch (e) {
             log('[jams] add: $e');
           }
         case 'PlayPause':
@@ -324,15 +336,15 @@ class Jams extends ChangeNotifier {
   Future<void> _fetch(Jellyfin jf, Jam jam) async {
     final missing = [
       for (final i in jam.items)
-        if (!_songs.containsKey(i.id)) i.id,
+        if (!_songs.containsKey(i.id) && _wanted.add(i.id)) i.id,
     ];
     if (missing.isEmpty) return;
     try {
       for (final s in await jf.itemsById(missing)) {
         _songs[s.id] = s;
       }
-    } on JellyfinException {
-      // Shown once they come.
+    } on Object {
+      _wanted.removeAll(missing); // the next look asks again
     }
   }
 
@@ -372,7 +384,8 @@ class Jams extends ChangeNotifier {
     return (
       sessionId: 'jam:${jam.id}',
       name: jam.hostName,
-      playing: _songs[jam.items[i].id],
+      // Past the songs a jam shows (a very long queue): none, not a wrong one.
+      playing: jam.index == i ? _songs[jam.items[i].id] : null,
       paused: !jam.playing,
       position: jam.position,
       queue: [for (final s in jam.items) s.id],
@@ -423,13 +436,14 @@ class Jams extends ChangeNotifier {
       _announce = null;
       return;
     }
-    _announce ??= Timer.periodic(const Duration(seconds: 3), (_) {
+    _announce ??= Timer.periodic(const Duration(seconds: 3), (_) async {
       final jam = hosting;
-      if (jam == null) return;
+      final socket = _socket;
+      if (jam == null || socket == null) return;
       try {
-        _socket?.send(
-          utf8.encode(jsonEncode({'honu': 'jam', 'id': jam.id})),
-          InternetAddress('255.255.255.255'),
+        await broadcast(
+          socket,
+          jsonEncode({'honu': 'jam', 'id': jam.id}),
           jamPort,
         );
       } on Object catch (e) {

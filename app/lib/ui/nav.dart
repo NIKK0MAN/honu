@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'field.dart';
 import 'focusable.dart';
 import 'icons.dart';
+import 'layout.dart';
 import 'plastic.dart';
 import 'pod.dart';
 import 'theme.dart';
@@ -16,6 +17,9 @@ import 'tokens.dart';
 
 part 'avatars.dart';
 part 'keyboard.dart';
+
+/// Room each side of a tab's name.
+double _side(BuildContext context) => narrowDesktop(context) ? 12 : 22;
 
 /// Nav bar: a plastic pill with tabs and a search button. This is the screen's
 /// one live blur when no sheet is open.
@@ -28,9 +32,13 @@ class HonuNavBar extends StatelessWidget {
     required this.onSearch,
     this.tabNodes,
     this.searchField,
+    this.extra,
   });
 
   final List<String> tabs;
+
+  /// Between the tabs and search (the desktop's Downloads, a [HonuNavTab]).
+  final Widget? extra;
 
   /// Desktop: a typed search field in place of the search button.
   final Widget? searchField;
@@ -58,38 +66,13 @@ class HonuNavBar extends StatelessWidget {
           spacing: 6,
           children: [
             for (var i = 0; i < tabs.length; i++)
-              HonuFocusable(
-                focusNode: tabNodes?[i],
-                onSelect: () => onSelect(i),
+              HonuNavTab(
+                label: tabs[i],
+                node: tabNodes?[i],
                 selected: i == selected,
-                builder: (context, focused) {
-                  final on = i == selected;
-                  final tab = Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 14,
-                    ),
-                    child: Text(
-                      tabs[i],
-                      style: HonuText.button.copyWith(
-                        color: focused
-                            ? c.focusOn
-                            : on
-                            ? c.textPrimary
-                            : c.textOnPlastic,
-                      ),
-                    ),
-                  );
-                  return focused || on
-                      ? PlasticFace(
-                          focused: focused,
-                          chosen: on,
-                          radius: HonuRadius.pill,
-                          child: tab,
-                        )
-                      : tab;
-                },
+                onSelect: () => onSelect(i),
               ),
+            ?extra,
             if (searchField case final field?)
               field
             else
@@ -126,6 +109,66 @@ class HonuNavBar extends StatelessWidget {
   }
 }
 
+/// A name in the nav bar: rimmed in cream when [selected], cream when
+/// focused; [mark] goes before it, in its ink.
+class HonuNavTab extends StatelessWidget {
+  const HonuNavTab({
+    super.key,
+    required this.label,
+    required this.onSelect,
+    this.node,
+    this.selected = false,
+    this.semanticLabel,
+    this.mark,
+  });
+  final String label;
+  final VoidCallback onSelect;
+  final FocusNode? node;
+  final bool selected;
+  final String? semanticLabel;
+  final Widget Function(Color ink)? mark;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return HonuFocusable(
+      focusNode: node,
+      onSelect: onSelect,
+      selected: selected,
+      semanticLabel: semanticLabel,
+      builder: (context, focused) {
+        final ink = focused
+            ? c.focusOn
+            : selected
+            ? c.textPrimary
+            : c.textOnPlastic;
+        final tab = Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: _side(context),
+            vertical: 14,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 10,
+            children: [
+              ?mark?.call(ink),
+              Text(label, style: HonuText.button.copyWith(color: ink)),
+            ],
+          ),
+        );
+        return focused || selected
+            ? PlasticFace(
+                focused: focused,
+                chosen: selected,
+                radius: HonuRadius.pill,
+                child: tab,
+              )
+            : tab;
+      },
+    );
+  }
+}
+
 /// The desktop nav's search field (Figma D01, D07): typed with the
 /// keyboard. At rest as wide as its word, spaced as the tabs are; room to
 /// type once it has focus (cream) or text.
@@ -154,7 +197,7 @@ class HonuSearchField extends StatelessWidget {
           final hint = focused ? c.focusOn : c.textOnPlastic;
           final field = Padding(
             // As the tabs' own.
-            padding: const EdgeInsets.symmetric(horizontal: 22),
+            padding: EdgeInsets.symmetric(horizontal: _side(context)),
             child: Row(
               spacing: 12,
               children: [
@@ -201,7 +244,9 @@ class HonuSearchField extends StatelessWidget {
                 curve: Curves.easeOutCubic,
                 alignment: Alignment.centerLeft,
                 child: SizedBox(
-                  width: focused || controller.text.isNotEmpty ? 236 : null,
+                  width: focused || controller.text.isNotEmpty
+                      ? (narrowDesktop(context) ? 150 : 236)
+                      : null,
                   // As tall as the tabs beside it.
                   height: 58,
                   // Plain on the bar; focused, a cream face like the tabs.

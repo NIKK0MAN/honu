@@ -9,7 +9,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/jellyfin/find_server.dart';
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/layout_mode.dart'
+    show layoutFollowsWindow, layoutHeldBy, releaseLayout;
 import '../core/log.dart';
+import '../features/note.dart';
 import '../features/onboarding/services.dart';
 import '../ui/icons.dart';
 import '../ui/theme.dart';
@@ -31,7 +34,8 @@ class PhoneSignInPage extends StatefulWidget {
 class _PhoneSignInPageState extends State<PhoneSignInPage> {
   late final _server = TextEditingController(
     text: _shortAddress(
-      widget.address ??
+      (signInTyped.server.isEmpty ? null : signInTyped.server) ??
+          widget.address ??
           HonuServices.of(context)
               .store
               .servers
@@ -41,7 +45,9 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
           '',
     ),
   );
-  late final _user = TextEditingController(text: widget.username);
+  late final _user = TextEditingController(
+    text: signInTyped.user.isEmpty ? widget.username : signInTyped.user,
+  );
   final _pass = TextEditingController();
   final _userNode = FocusNode();
   final _passNode = FocusNode();
@@ -61,6 +67,7 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
 
   @override
   void dispose() {
+    releaseLayout(this);
     _poll?.cancel();
     for (final c in [_server, _user, _pass]) {
       c.dispose();
@@ -109,6 +116,13 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
     }
   }
 
+  void _typed() {
+    if (layoutFollowsWindow) {
+      signInTyped = (server: _server.text, user: _user.text);
+    }
+    setState(() => _problem = null);
+  }
+
   void _say(String problem) {
     if (mounted) setState(() => _problem = problem);
   }
@@ -116,6 +130,7 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
   Future<void> _signIn() async {
     if (_busy || _user.text.trim().isEmpty) return;
     FocusScope.of(context).unfocus();
+    layoutHeldBy.value = this;
     setState(() {
       _busy = true;
       _problem = null;
@@ -136,6 +151,7 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
         );
       }
     } finally {
+      if (_code == null) releaseLayout(this);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -143,6 +159,7 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
   Future<void> _quickConnect() async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
+    layoutHeldBy.value = this;
     setState(() {
       _busy = true;
       _problem = null;
@@ -177,11 +194,13 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
             : 'Couldn’t reach the server. Try again.',
       );
     } finally {
+      if (_code == null) releaseLayout(this);
       if (mounted) setState(() => _busy = false);
     }
   }
 
   void _usePassword() {
+    releaseLayout(this);
     _poll?.cancel();
     setState(() => _code = null);
   }
@@ -212,7 +231,13 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       child: Scaffold(
         body: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+            // As wide as on the largest phone, in an iPad's middle.
+            padding: EdgeInsets.fromLTRB(
+              phonePodSide(context),
+              8,
+              phonePodSide(context),
+              32,
+            ),
             children: [
               SizedBox(
                 height: phoneControl,
@@ -250,9 +275,12 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       ? null
       : Padding(
           padding: const EdgeInsets.only(top: 16, left: 4),
-          child: Text(
-            _problem!,
-            style: HonuPhoneText.body.copyWith(color: context.colors.error),
+          child: Semantics(
+            liveRegion: true, // said as it appears
+            child: Text(
+              _problem!,
+              style: HonuPhoneText.body.copyWith(color: context.colors.error),
+            ),
           ),
         );
 
@@ -264,7 +292,7 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       keyboardType: TextInputType.url,
       textInputAction: TextInputAction.next,
       autofillHints: const [AutofillHints.url],
-      onChanged: (_) => setState(() => _problem = null),
+      onChanged: (_) => _typed(),
       onSubmitted: (_) => _userNode.requestFocus(),
     ),
     const SizedBox(height: 16),
@@ -275,7 +303,7 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       semanticLabel: 'Username',
       textInputAction: TextInputAction.next,
       autofillHints: const [AutofillHints.username],
-      onChanged: (_) => setState(() => _problem = null),
+      onChanged: (_) => _typed(),
       onSubmitted: (_) => _passNode.requestFocus(),
     ),
     const SizedBox(height: 16),
@@ -324,6 +352,37 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
     PhoneButton(
       label: 'Use Quick Connect instead',
       onPressed: _server.text.trim().isEmpty ? null : _quickConnect,
+    ),
+    const SizedBox(height: 32),
+    Text(
+      'Honu plays the films, shows, music and books on your own Jellyfin '
+      'server. No server? Ask the person who runs yours.',
+      textAlign: TextAlign.center,
+      style: HonuPhoneText.meta.copyWith(color: c.textSecondary),
+    ),
+    Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 32,
+      children: [
+        for (final (name, page) in const [
+          ('Help and contact', helpPage),
+          ('Privacy policy', privacyPage),
+        ])
+          PhoneTap(
+            label: name,
+            onTap: () => openHonuPage(context, page),
+            child: SizedBox(
+              height: phoneControl,
+              child: Center(
+                widthFactor: 1,
+                child: Text(
+                  name,
+                  style: HonuPhoneText.body.copyWith(color: c.textPrimary),
+                ),
+              ),
+            ),
+          ),
+      ],
     ),
   ];
 

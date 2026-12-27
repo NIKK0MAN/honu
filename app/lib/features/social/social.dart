@@ -6,7 +6,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/updates.dart' show storeBuild;
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/log.dart';
 import '../../ui/layout.dart';
 import '../../ui/nav.dart';
 
@@ -144,6 +146,25 @@ class Social extends ChangeNotifier {
   /// Everyone else on the server: online first, then by name.
   List<Friend> friends = const [];
 
+  /// People you blocked; null when this server's Honu Social is too old to
+  /// block or report.
+  List<({String id, String name})>? blocked;
+
+  /// The App Store asks for a way to report and block wherever people's
+  /// words show: with a Honu Social that has none, they don't.
+  bool tooOld = storeBuild; // until the server says
+
+  /// The server's first answer: only then is [tooOld] known.
+  Future<void>? ready;
+
+  /// You run this server: you may delete others' reviews.
+  bool admin = false;
+
+  Future<void> block(String id, {bool on = true}) async {
+    await jellyfin.block(id, on: on);
+    await refresh();
+  }
+
   List<Friend> get online => [
     for (final f in friends)
       if (f.status != null) f,
@@ -167,7 +188,7 @@ class Social extends ChangeNotifier {
     _timer ??= Timer.periodic(every, (t) {
       if (!phoneAway || t.tick % 3 == 0) refresh();
     });
-    refresh();
+    ready = refresh();
   }
 
   void _input() => _lastInput = DateTime.now();
@@ -183,6 +204,8 @@ class Social extends ChangeNotifier {
         reading: nowReading.value,
       );
       if (picked != _picked) return;
+      tooOld = storeBuild && r['Blocked'] == null;
+      if (tooOld) return;
       available = true;
       mine = switch (r['Status']) {
         'Away' => HonuStatus.away,
@@ -194,6 +217,12 @@ class Social extends ChangeNotifier {
         for (final f in (r['Friends'] as List? ?? const []).cast<Map>())
           Friend(f),
       ];
+      blocked = [
+        for (final b in (r['Blocked'] as List? ?? const []).cast<Map>())
+          (id: b['Id'] as String, name: b['Name'] as String? ?? ''),
+      ];
+      if (r['Blocked'] == null) blocked = null;
+      admin = r['Admin'] == true;
       // A friend's new picture shows on the next check (an older plugin
       // sends no version: their picture shows as first loaded).
       for (final f in (r['Friends'] as List? ?? const []).cast<Map>()) {
@@ -214,6 +243,8 @@ class Social extends ChangeNotifier {
       if (!e.missing) return;
       available = false;
       friends = const [];
+    } on Object catch (e) {
+      return log('[social] an odd answer: $e');
     }
     if (_timer != null) notifyListeners();
   }

@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/layout_mode.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
@@ -66,6 +67,7 @@ List<int> _epub() {
 
 void main() {
   setUpAll(() => HttpOverrides.global = null);
+  tearDown(() => phoneLayout = phoneWindow = false);
 
   testWidgets('reader: opens, turns into the next chapter, remembers', (
     t,
@@ -127,7 +129,10 @@ void main() {
       }
     }
 
-    await settle();
+    // Slower to open on a busy computer.
+    for (var i = 0; i < 10 && find.text('1').evaluate().isEmpty; i++) {
+      await settle();
+    }
     // Two pages: the chapter opens on the left, the long paragraph carries
     // on over the right (and beyond).
     expect(find.text('The Low Bridge'), findsOneWidget);
@@ -151,6 +156,20 @@ void main() {
     await settle();
     expect(find.text('1'), findsOneWidget);
 
+    // Resizing over and over doesn't creep back through the chapter.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle();
+    expect(find.text('3'), findsOneWidget);
+    for (final width in [420.0, 1920.0, 500.0, 1920.0]) {
+      phoneLayout = phoneWindow = width < 1000;
+      t.view.physicalSize = Size(width, width < 1000 ? 700 + width / 10 : 1080);
+      t.binding.reassembleApplication();
+      await settle();
+    }
+    expect(find.text('3'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await settle();
+
     // The bumpers go to the next chapter's first page, and back.
     Actions.invoke(
       FocusManager.instance.primaryFocus!.context!,
@@ -171,6 +190,17 @@ void main() {
     );
     await settle();
     expect(find.text('Second.'), findsOneWidget);
+
+    // The window going phone-sized and back keeps your place.
+    for (final narrow in [true, false]) {
+      phoneLayout = phoneWindow = narrow;
+      t.view.physicalSize = narrow
+          ? const Size(420, 860)
+          : const Size(1920, 1080);
+      t.binding.reassembleApplication();
+      await settle();
+      expect(find.text('Second.'), findsOneWidget);
+    }
 
     // Triangle (P) goes into the pod; along it to Aa; the text settings
     // are a short list, each opening its own choices.

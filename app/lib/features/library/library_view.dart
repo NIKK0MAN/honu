@@ -3,6 +3,7 @@
 // Shown under Home's nav bar when its tab is chosen.
 import 'package:material_ui/material_ui.dart';
 
+import '../playback/open_item.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/session/settings.dart';
 import '../../ui/blurhash.dart';
@@ -266,11 +267,14 @@ class _LibraryViewState extends State<LibraryView> with ReloadOnSave {
                       selected: false,
                       onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) => ExplorePage.library(
+                          builder: (context) => ExplorePage.library(
                             jellyfin: _jf,
                             library: widget.library,
                             query: q,
-                            onOpen: widget.onOpen,
+                            // (This page may be gone: a narrow window.)
+                            onOpen: (i) => mounted
+                                ? widget.onOpen(i)
+                                : openItem(context, _jf, i),
                           ),
                         ),
                       ),

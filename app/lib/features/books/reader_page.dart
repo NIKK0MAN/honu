@@ -76,9 +76,18 @@ class _ReaderPageState extends State<ReaderPage>
   /// The left page of the spread showing (always even).
   int _left = 0;
 
+  /// Where you last went, kept through every new layout: worked out again
+  /// from its page, it would slip back a little each time.
+  ({int chapter, double at})? _at;
+
   /// The EPUB laid out into pages, for the text settings in [_laidFor].
   List<_Laid> _laid = const [];
   Object? _laidFor;
+
+  /// The window is being dragged: laid out once it's still (every page of a
+  /// long book, each pixel, would hold the window up).
+  Timer? _still;
+  bool _isStill = false, _laidOnPhone = false;
 
   /// The page turning: from the spread at [_turnFrom] to the one at [_left].
   late final _turn = AnimationController(
@@ -123,6 +132,7 @@ class _ReaderPageState extends State<ReaderPage>
     // (it left screens half-removed and froze the next page change).
     scheduleMicrotask(_savePlace);
     _hide?.cancel();
+    _still?.cancel();
     _turn.dispose();
     _pageNode.dispose();
     _textNode.dispose();
@@ -156,11 +166,15 @@ class _ReaderPageState extends State<ReaderPage>
           for (var i = 1; i <= doc.pages.length; i++)
             (title: 'Page $i', blocks: const <Block>[]),
         ];
-        _outline = [
-          for (final node in await doc.loadOutline())
-            if (node.dest case final dest?)
-              (title: node.title, page: dest.pageNumber - 1),
-        ];
+        try {
+          _outline = [
+            for (final node in await doc.loadOutline())
+              if (node.dest case final dest?)
+                (title: node.title, page: dest.pageNumber - 1),
+          ];
+        } on Object {
+          // Broken bookmarks (going round in circles): its pages, then.
+        }
       } else {
         chapters = await readEpub(file.path);
       }
@@ -217,8 +231,8 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// Where the spread is: its chapter and how far into it.
   ({int chapter, double at}) get _place {
+    if (_isPdf) return (chapter: _left, at: 0); // each page is a chapter
     final page = _anchor, chapter = _chapterOf(page);
-    if (_isPdf) return (chapter: chapter, at: 0);
     final first = _firstOf(chapter);
     final count = _laid.where((p) => p.chapter == chapter).length;
     return (chapter: chapter, at: count == 0 ? 0 : (page - first) / count);
@@ -231,14 +245,21 @@ class _ReaderPageState extends State<ReaderPage>
 
   void _savePlace() {
     if (_chapters == null || _pageCount == 0) return;
-    final p = _place;
+    final p = _at ?? _place;
     _settings?.setBookPlace(widget.book.id, p.chapter, p.at, _done);
+  }
+
+  /// Chosen: the place is this chapter's, even if it's on the spread already.
+  void _showChapter(int chapter, {bool animate = true}) {
+    _at = null;
+    _show(_firstOf(chapter), animate: animate);
   }
 
   /// The spread holding [page].
   void _show(int page, {bool animate = true}) {
     final to = (page.clamp(0, math.max(0, _pageCount - 1)) ~/ _step) * _step;
     if (to == _left) return;
+    _at = null;
     if (animate) {
       setState(() {
         _turnFrom = _left;
@@ -248,6 +269,7 @@ class _ReaderPageState extends State<ReaderPage>
     } else {
       setState(() => _left = to);
     }
+    _at = _place;
     _savePlace();
   }
 
@@ -256,7 +278,10 @@ class _ReaderPageState extends State<ReaderPage>
     _hide?.cancel();
     if (!_podShown) setState(() => _podShown = true);
     _hide = Timer(const Duration(seconds: 4), () {
-      if (mounted && (phoneLayout || _pageNode.hasFocus) && !_menuOpen) {
+      if (mounted &&
+          (phoneLayout || _pageNode.hasFocus) &&
+          !_menuOpen &&
+          !screenReaderOn) {
         setState(() => _podShown = false);
       }
     });
@@ -277,7 +302,7 @@ class _ReaderPageState extends State<ReaderPage>
     final here = _chapterOf(_anchor);
     final start = _firstOf(here);
     final to = way < 0 && start < _anchor ? here : here + way;
-    if (to >= 0 && to < chapters.length) _show(_firstOf(to));
+    if (to >= 0 && to < chapters.length) _showChapter(to);
   }
 
   /// The contents: a PDF's bookmarks, otherwise every chapter (or page).
@@ -298,7 +323,7 @@ class _ReaderPageState extends State<ReaderPage>
               chosen: _here(i),
               onTap: () {
                 Navigator.of(sheet).pop();
-                _show(_firstOf(entry.page), animate: false);
+                _showChapter(entry.page, animate: false);
               },
             ),
         ],
@@ -319,12 +344,12 @@ class _ReaderPageState extends State<ReaderPage>
             for (final (i, entry) in _entries.indexed)
               HonuSheetRow(
                 label: entry.title,
-                icon: _here(i) ? HonuIcons.check : null,
+                trailing: SheetRadio(_here(i)),
                 chosen: _here(i),
                 autofocus: _here(i),
                 onSelect: () {
                   Navigator.of(sheet).pop();
-                  _show(_firstOf(entry.page), animate: false);
+                  _showChapter(entry.page, animate: false);
                 },
               ),
           ],
@@ -475,9 +500,12 @@ class _ReaderPageState extends State<ReaderPage>
     final chapters = _chapters;
     if (chapters == null || _isPdf) {
       if (_goTo case final go?) {
-        _left = (go.chapter ~/ _step) * _step;
+        _left = go.chapter;
+        _at = go;
         _goTo = null;
       }
+      // (Also when the window went from one page at a time to two.)
+      _left = ((_at?.chapter ?? _left) ~/ _step) * _step;
       return;
     }
     final key = (
@@ -488,14 +516,26 @@ class _ReaderPageState extends State<ReaderPage>
       width,
     );
     if (key == _laidFor) return;
-    final keep = _goTo ?? (_laid.isEmpty ? null : _place);
+    if (phoneWindow && _laidOnPhone && !_isStill && _goTo == null) {
+      _still?.cancel();
+      _still = Timer(const Duration(milliseconds: 200), () {
+        _isStill = true;
+        setState(() {});
+      });
+      return;
+    }
+    _still?.cancel();
+    _isStill = false;
+    _laidOnPhone = phoneLayout;
+    final keep = _goTo ?? _at ?? (_laid.isEmpty ? null : _place);
+    _at = keep;
     _laid = _paginate(chapters, styles, scaler, textHeight, width);
     _laidFor = key;
     _goTo = null;
     if (keep != null) {
       final first = _firstOf(keep.chapter);
       final count = _laid.where((p) => p.chapter == keep.chapter).length;
-      final page = first + (keep.at * count).floor();
+      final page = first + (keep.at * count + 1e-6).floor();
       _left = (page.clamp(0, math.max(0, _laid.length - 1)) ~/ _step) * _step;
     }
   }
@@ -822,15 +862,8 @@ class _ReaderPageState extends State<ReaderPage>
     Widget group(String label, List<Widget> chips) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 20, bottom: 10),
-          child: Text(
-            HonuText.label(label),
-            style: HonuPhoneText.label.copyWith(
-              color: context.colors.textSecondary,
-            ),
-          ),
-        ),
+        PhoneMenuSection(label),
+        const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 8, children: chips),
       ],
     );
@@ -847,6 +880,7 @@ class _ReaderPageState extends State<ReaderPage>
                 group('Text size', [
                   for (final v in _sizes)
                     PhoneChip(
+                      flat: true,
                       label: pct(v),
                       lit: (s.readerScale - v).abs() < 0.01,
                       onPressed: () => s.readerScale = v,
@@ -855,6 +889,7 @@ class _ReaderPageState extends State<ReaderPage>
                 group('Line spacing', [
                   for (final v in ReaderSpacing.values)
                     PhoneChip(
+                      flat: true,
                       label: v.label,
                       lit: s.readerSpacing == v,
                       onPressed: () => s.readerSpacing = v,
@@ -864,6 +899,7 @@ class _ReaderPageState extends State<ReaderPage>
               group('Page', [
                 for (final v in ReaderPaper.values)
                   PhoneChip(
+                    flat: true,
                     label: v.label,
                     lit: s.readerPaper == v,
                     onPressed: () => s.readerPaper = v,
@@ -902,13 +938,14 @@ class _ReaderPageState extends State<ReaderPage>
       label: HonuPhoneText.label.copyWith(color: soft),
     );
     final scaler = MediaQuery.textScalerOf(context);
-    const side = 30.0;
+    // A book page's line on an iPad, not the screen's width.
+    final side = math.max(30.0, (size.width - phoneReadingWidth) / 2);
     final width = size.width - 2 * side;
     final backTop = pad.top + 8;
     final textTop = backTop + phoneControl + 24;
     final podBottom = pad.bottom > 0 ? pad.bottom : 16.0;
-    final podWidth = size.width - 48;
-    final podTop = size.height - podBottom - podWidth * 150 / 660;
+    final podWidth = phonePodWidth(context);
+    final podTop = size.height - podBottom - phonePodHeight(context);
     final textHeight = podTop - 24 - textTop;
     _layOut(styles, scaler, textHeight, width);
     final shown = _podShown;
@@ -1066,7 +1103,7 @@ class _ReaderPageState extends State<ReaderPage>
             ),
           ),
           Positioned(
-            left: 24,
+            left: phonePodSide(context),
             bottom: podBottom,
             child: fading(
               PhonePod(

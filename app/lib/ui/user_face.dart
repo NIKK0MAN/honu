@@ -5,8 +5,26 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/image_store.dart';
-import 'logo.dart';
+import '../core/jellyfin/jellyfin_client.dart';
+import '../core/playback/devices.dart';
 import 'nav.dart';
+
+/// A friend's face for a row (null: not signed in); round at [size].
+Widget? friendFace(String id, String name, {double? size}) {
+  final jf = devices.jellyfin;
+  if (jf == null) return null;
+  final face = UserFace(
+    url: jf.userImageUrl(id, maxWidth: 120),
+    headers: jf.headers,
+    name: name,
+  );
+  return size == null
+      ? face
+      : SizedBox.square(
+          dimension: size,
+          child: ClipOval(child: face),
+        );
+}
 
 class UserFace extends StatelessWidget {
   const UserFace({
@@ -30,9 +48,7 @@ class UserFace extends StatelessWidget {
     return Image(
       // Kept on disk when its version is in the address (a new picture is a
       // new address): there at once next time, wherever the server is.
-      image: url.contains('tag=')
-          ? logoImage(url, headers)
-          : NetworkImage(url, headers: headers),
+      image: serverImage(url, headers, fresh: !url.contains('tag=')),
       fit: BoxFit.cover,
       gaplessPlayback: true,
       frameBuilder: (_, child, frame, sync) => sync

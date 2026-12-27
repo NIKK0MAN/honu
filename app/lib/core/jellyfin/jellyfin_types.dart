@@ -52,9 +52,17 @@ String repairText(String text) {
   }
 }
 
+/// What your other devices call this one. iOS keeps its name to itself (every
+/// one answers "localhost").
+String get _deviceName => !Platform.isIOS
+    ? Platform.localHostname
+    : isTablet
+    ? 'iPad'
+    : 'iPhone';
+
 /// The value Jellyfin expects in the `Authorization` header.
 String authHeader({required String deviceId, String? token}) =>
-    'MediaBrowser Client="Honu", Device="${Platform.localHostname}", '
+    'MediaBrowser Client="Honu", Device="$_deviceName", '
     'DeviceId="$deviceId", Version="$honuVersion"'
     '${token == null ? '' : ', Token="$token"'}';
 
@@ -88,6 +96,22 @@ class Trickplay {
     );
   }
 }
+
+const _tags = 'b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u';
+final _styling = RegExp('(</?)(?:$_tags|a)(?=[\\s/>])', caseSensitive: false);
+final _notLinks = RegExp('(</?)(?:$_tags)(?=[\\s/>])', caseSensitive: false);
+
+/// [html] with its bold, italics and links as plain spans: Honu shows none,
+/// and left open the parser copies each into every paragraph after, which can
+/// turn a few KB into gigabytes. Renamed, as taking them out could put a new
+/// one together from what's left. [links]: those stay.
+String withoutStyling(String html, {bool links = false}) =>
+    html.replaceAllMapped(links ? _notLinks : _styling, (m) => '${m[1]}span');
+
+/// Ticks (100 ns, Jellyfin's unit) as a duration.
+Duration fromTicks(Object? ticks) => ticks is num && ticks.isFinite
+    ? Duration(microseconds: ticks ~/ 10)
+    : Duration.zero;
 
 /// One movie, series or episode, as the screens need it.
 class MediaItem {
@@ -169,10 +193,12 @@ class MediaItem {
     // The parser decodes every entity (&rsquo;, &#160;, …).
     return html
         .parseFragment(
-          text.replaceAll(
-            RegExp(r'<br\s*/?>|</p>|</div>|</li>', caseSensitive: false),
-            '\n',
-          ),
+          // No description is that long, and pages read it as they're drawn.
+          withoutStyling(text.length > 10000 ? text.substring(0, 10000) : text)
+              .replaceAll(
+                RegExp(r'<br\s*/?>|</p>|</div>|</li>', caseSensitive: false),
+                '\n',
+              ),
         )
         .text!
         .replaceAll('\u00a0', ' ')
@@ -199,11 +225,8 @@ class MediaItem {
   Map get _user => raw['UserData'] as Map? ?? const {};
 
   // Jellyfin ticks are 100 ns.
-  static Duration _ticks(Object? t) =>
-      Duration(microseconds: ((t as num?) ?? 0) ~/ 10);
-
-  Duration get runtime => _ticks(raw['RunTimeTicks']);
-  Duration get position => _ticks(_user['PlaybackPositionTicks']);
+  Duration get runtime => fromTicks(raw['RunTimeTicks']);
+  Duration get position => fromTicks(_user['PlaybackPositionTicks']);
 
   /// 0..1 watched, or null when not started.
   double? get progress {
@@ -494,7 +517,7 @@ class MediaItem {
     for (final (i, c)
         in (raw['Chapters'] as List? ?? const []).cast<Map>().indexed)
       (
-        start: _ticks(c['StartPositionTicks']),
+        start: fromTicks(c['StartPositionTicks']),
         name: (c['Name'] as String?)?.trim().isNotEmpty ?? false
             ? (c['Name'] as String).trim()
             : 'Chapter ${i + 1}',
@@ -502,18 +525,29 @@ class MediaItem {
   ];
 
   /// Scrub-bar previews: the server's trickplay tiles at the
-  /// width closest to [wanted], or null when it hasn't made any.
-  Trickplay? trickplay({int wanted = 320}) {
+  /// width closest to 320, or null when it hasn't made any.
+  Trickplay? trickplay() {
     final bySource = raw['Trickplay'] as Map?;
     final widths = (bySource?[id] ?? bySource?.values.firstOrNull) as Map?;
     if (widths == null || widths.isEmpty) return null;
     final infos = [for (final v in widths.values) v as Map]
       ..sort(
-        (a, b) => ((a['Width'] as int) - wanted).abs().compareTo(
-          ((b['Width'] as int) - wanted).abs(),
+        (a, b) => ((a['Width'] as int) - 320).abs().compareTo(
+          ((b['Width'] as int) - 320).abs(),
         ),
       );
     final t = infos.first;
+    // One of them zero would be divided by.
+    for (final k in const [
+      'Width',
+      'Height',
+      'TileWidth',
+      'TileHeight',
+      'ThumbnailCount',
+      'Interval',
+    ]) {
+      if ((t[k] as int) < 1) return null;
+    }
     return Trickplay(
       width: t['Width'] as int,
       height: t['Height'] as int,
@@ -782,6 +816,13 @@ typedef MusicQuery = ({
 /// A library on the server (Movies, Shows, ...).
 typedef Library = ({String id, String name, String? collectionType});
 
+/// The libraries Honu shows, in the tabs' order. The server's own order is
+/// each account's (by name when never set), so Home differed between them.
+List<Library> shownLibraries(List<Library> all) => [
+  for (final type in const ['movies', 'tvshows', 'music', 'books'])
+    ...all.where((l) => l.collectionType == type),
+];
+
 Duration _ticksToDuration(Object? t) =>
     Duration(microseconds: ((t as num?) ?? 0) ~/ 10);
 
@@ -901,7 +942,7 @@ class Jam {
             invited.where((m) => m.id == userId).firstOrNull?.name;
 }
 
-/// Another of your devices (MU-7): its name and what it's playing, if
+/// Another of your devices: its name and what it's playing, if
 /// anything (the song, paused or not, where, and the queue's ids).
 typedef OtherDevice = ({
   String sessionId,

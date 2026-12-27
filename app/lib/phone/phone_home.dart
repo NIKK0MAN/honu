@@ -2,7 +2,7 @@
 // fading into the ground, title, meta, page dots), then rows: Continue
 // watching and Next up as wide cards with progress, Recently added as
 // posters.
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart' show Drag;
@@ -10,19 +10,22 @@ import 'package:flutter/gestures.dart' show Drag;
 import '../ui/reload_on_save.dart';
 import '../ui/logo.dart';
 
+import '../core/image_store.dart' show serverImage;
 import '../core/downloads.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../core/session/settings.dart';
 import '../ui/blurhash.dart';
-import '../ui/layout.dart' show podSize;
+import '../ui/layout.dart' show layoutJustChanged, podSize;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import 'phone_friend.dart';
 import 'phone_album.dart' show openPhoneAlbum;
 import 'phone_details.dart';
 import 'phone_menu.dart';
+import '../features/home/signed_in.dart' show HomePlace;
 import '../features/onboarding/services.dart';
 import '../features/settings/settings_page.dart';
+import '../core/updates.dart' show storeBuild;
 import '../features/social/presence.dart';
 import '../features/social/social.dart';
 import 'phone_downloads.dart';
@@ -31,7 +34,15 @@ import 'phone_sort_sheet.dart' show PhoneTint;
 import 'phone_ui.dart';
 
 class PhoneHome extends StatefulWidget {
-  const PhoneHome({super.key, required this.jellyfin, this.onSection});
+  const PhoneHome({
+    super.key,
+    required this.jellyfin,
+    this.onSection,
+    this.place,
+  });
+
+  /// Kept as a computer's window changes the layout.
+  final HomePlace? place;
   final Jellyfin jellyfin;
 
   /// A Recently added heading tapped: its library's section (movies,
@@ -52,6 +63,28 @@ typedef _Row = ({
 class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   @override
   void reloadSaved() => _load();
+  @override
+  VoidCallback get reloadWatched => _watched;
+
+  /// Continue watching and Next up as they are now.
+  Future<void> _watched() async {
+    try {
+      final r = await Future.wait([_jf.continueWatching(), _jf.nextUp()]);
+      if (mounted) setState(() => _setRows(r[0], r[1]));
+    } on JellyfinException {
+      // What's here stays.
+    }
+  }
+
+  void _setRows(List<MediaItem> resume, List<MediaItem> next) {
+    _resume = resume;
+    // Next up without what's already in Continue watching.
+    final resumed = {for (final i in resume) i.seriesId ?? i.id};
+    _nextUp = [
+      for (final i in next)
+        if (!resumed.contains(i.seriesId ?? i.id)) i,
+    ];
+  }
 
   Jellyfin get _jf => widget.jellyfin;
   List<MediaItem> _suggested = [];
@@ -61,7 +94,8 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   // The slide shown, kept with its title and dots when the hero rebuilds.
   // Starts far along so it loops both ways: 6000 is a whole number of
   // rounds for any slide count up to 6 (the hero's most).
-  final _heroPage = PageController(initialPage: 6000);
+  // (A computer's window that got narrow: on the one that was showing.)
+  late final _heroPage = PageController(initialPage: 6000 + _heroIndex);
   List<MediaItem> _resume = [], _nextUp = [], _friendItems = [];
   List<_Row> _latestRows = [];
   bool _loaded = false;
@@ -103,10 +137,21 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   late final HonuSettings _settings = HonuServices.of(context).settings;
 
   /// Settings › Home artwork: whole posters (no logos) or backdrops.
-  late bool _posterHero = _settings.homeArt == HomeArt.poster;
+  late bool _posters = _settings.homeArt == HomeArt.poster;
+
+  /// An iPad is wider than a poster is tall enough for: always backdrops.
+  bool _wide = false;
+  bool get _posterHero => _posters && !_wide;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _wide = phoneWide(context);
+  }
+
   void _heroChanged() {
     final poster = _settings.homeArt == HomeArt.poster;
-    if (poster != _posterHero) setState(() => _posterHero = poster);
+    if (poster != _posters) setState(() => _posters = poster);
   }
 
   Future<void> _load() async {
@@ -130,22 +175,22 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
         _jf.nextUp(),
       ]);
       if (!mounted) return;
-      // Next up without what's already in Continue watching.
-      final resumed = {for (final i in r[1]) i.seriesId ?? i.id};
       setState(() {
         _suggested = r[0];
-        _resume = r[1];
-        _nextUp = [
-          for (final i in r[2])
-            if (!resumed.contains(i.seriesId ?? i.id)) i,
-        ];
+        if (!_loaded && layoutJustChanged) {
+          _heroIndex = max(
+            0,
+            _hero.indexWhere((i) => i.id == widget.place?.hero),
+          );
+        }
+        _setRows(r[1], r[2]);
         _loaded = true;
       });
       // Every slide's logo loads now, not when it's swiped to.
       for (final slide in _posterHero ? const <MediaItem>[] : _hero) {
         if (slide.logo case final logo?) {
           precacheImage(
-            logoImage(_jf.imageUrl(logo, maxWidth: 900), _jf.headers),
+            serverImage(_jf.imageUrl(logo, maxWidth: 900), _jf.headers),
             context,
           ).ignore();
         }
@@ -171,16 +216,7 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   Future<List<_Row>?> _latest() async {
     try {
       final libraries = await _jf.libraries();
-      final shown = [
-        for (final l in libraries)
-          if (const [
-            'movies',
-            'tvshows',
-            'music',
-            'books',
-          ].contains(l.collectionType))
-            l,
-      ];
+      final shown = shownLibraries(libraries);
       final items = await Future.wait([
         for (final l in shown)
           l.collectionType == 'music'
@@ -203,6 +239,8 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
 
   /// What friends watched lately, when Honu Social's on the server.
   Future<(Map<String, List<String>>, List<MediaItem>)?> _friends() async {
+    if (storeBuild) await Social.current?.ready;
+    if (Social.current?.tooOld ?? false) return null;
     try {
       final recent = await _jf.socialRecent();
       final items = await _jf.itemsById([for (final f in recent) f.itemId]);
@@ -288,15 +326,17 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
                 ),
                 SizedBox(
                   height: row.wide
-                      ? 132 + textRoom(context, 28)
+                      ? phoneTile(context, 124) + 8 + textRoom(context, 28)
                       : row.section == 'music'
                       ? PhoneHomePoster.albumHeight(context)
                       : row.section == 'books'
                       ? PhoneHomePoster.bookHeight(context)
                       : row.title == _friendsTitle
                       // Who watched, under the title.
-                      ? 173 + textRoom(context, 65 + phoneTitleLine)
-                      : 173 + textRoom(context, 37),
+                      ? phoneTile(context, 165) +
+                            8 +
+                            textRoom(context, 65 + phoneTitleLine)
+                      : phoneTile(context, 165) + 8 + textRoom(context, 37),
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -306,6 +346,7 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
                       jellyfin: _jf,
                       item: row.items[i],
                       child: PhoneTap(
+                        look: PhoneLook.art,
                         label: spokenItem(row.items[i]),
                         onTap: () => row.items[i].isAlbum
                             ? openPhoneAlbum(context, _jf, row.items[i])
@@ -404,7 +445,7 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
   ImageProvider _heroImage(MediaItem slide) => ResizeImage.resizeIfNeeded(
     _heroWidth,
     null,
-    logoImage(_heroUrl(slide), _jf.headers),
+    serverImage(_heroUrl(slide), _jf.headers),
   );
 
   Widget _heroView(HonuColors c) {
@@ -429,7 +470,7 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
           ? MediaQuery.sizeOf(context).width /
                     _hero.map(_posterRatio).reduce(min) +
                 18 // the dots, under the poster
-          : 420 + top,
+          : phoneArtHeight(context) + top,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -440,7 +481,10 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
             allowImplicitScrolling: true,
             itemCount: n > 1 ? null : 1,
             controller: _heroPage,
-            onPageChanged: (i) => setState(() => _heroIndex = i % n),
+            onPageChanged: (i) => setState(() {
+              _heroIndex = i % n;
+              widget.place?.hero = _hero[_heroIndex].id;
+            }),
             itemBuilder: (_, i) {
               final slide = _hero[i % n];
               final art = HonuImage(
@@ -449,25 +493,29 @@ class _PhoneHomeState extends State<PhoneHome> with ReloadOnSave {
                 width: _heroWidth,
                 blurHash: slide.blurHash(_heroArt(slide)),
               );
-              return OfflineDim(
-                jellyfin: _jf,
-                item: slide,
-                child: PhoneTap(
-                  label: '${slide.title}, suggested, ${i % n + 1} of $n',
-                  onTap: () => openPhoneItem(context, _jf, slide),
-                  onHold: () => showPhoneHoldMenu(context, _jf, slide),
-                  child: _posterHero
-                      ? Align(
-                          alignment: Alignment.topCenter,
-                          child: AspectRatio(
-                            aspectRatio: _posterRatio(slide),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [art, fade],
+              // Only the slide that shows: Tab would go round them for ever.
+              return ExcludeFocus(
+                excluding: i % n != _heroIndex % n,
+                child: OfflineDim(
+                  jellyfin: _jf,
+                  item: slide,
+                  child: PhoneTap(
+                    label: '${slide.title}, suggested, ${i % n + 1} of $n',
+                    onTap: () => openPhoneItem(context, _jf, slide),
+                    onHold: () => showPhoneHoldMenu(context, _jf, slide),
+                    child: _posterHero
+                        ? Align(
+                            alignment: Alignment.topCenter,
+                            child: AspectRatio(
+                              aspectRatio: _posterRatio(slide),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [art, fade],
+                              ),
                             ),
-                          ),
-                        )
-                      : art,
+                          )
+                        : art,
+                  ),
                 ),
               );
             },
@@ -586,12 +634,12 @@ class _WideCard extends StatelessWidget {
         ? 'S${item.parentIndexNumber ?? '?'} · E${item.indexNumber ?? '?'}'
         : null;
     return SizedBox(
-      width: 220,
+      width: phoneTile(context, 220),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            height: 124,
+            height: phoneTile(context, 124),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -599,7 +647,7 @@ class _WideCard extends StatelessWidget {
                   jellyfin: jellyfin,
                   item: item,
                   image: item.wideImage,
-                  width: 220,
+                  width: phoneTile(context, 220),
                 ),
                 if (progress != null)
                   Align(
@@ -664,24 +712,25 @@ class PhoneHomePoster extends StatelessWidget {
 
   /// Its cover, two lines of title and the artist.
   static double albumHeight(BuildContext context) =>
-      120 + textRoom(context, 54);
+      phoneTile(context, 112) + 8 + textRoom(context, 54);
 
   /// Its cover, two lines of title and the author.
-  static double bookHeight(BuildContext context) => 173 + textRoom(context, 54);
+  static double bookHeight(BuildContext context) =>
+      phoneTile(context, 165) + 8 + textRoom(context, 54);
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: square ? 112 : 110,
+    width: phoneTile(context, square ? 112 : 110),
     child: Column(
       children: [
         SizedBox(
-          width: square ? 112 : 110,
-          height: square ? 112 : 165,
+          width: phoneTile(context, square ? 112 : 110),
+          height: phoneTile(context, square ? 112 : 165),
           child: PhoneArt(
             jellyfin: jellyfin,
             item: item,
             image: square ? item.cover : item.poster,
-            width: square ? 112 : 110,
+            width: phoneTile(context, square ? 112 : 110),
           ),
         ),
         const SizedBox(height: 8),
@@ -730,7 +779,7 @@ abstract final class PhonePresence {
   // The desktop's top right on its 1920 canvas.
   static const _box = Size(1920, 300);
   static double _scale(BuildContext context) =>
-      (MediaQuery.sizeOf(context).width - 48) / podSize.width;
+      phonePodBase(phonePodWidth(context)) / podSize.width;
 
   /// Where the open pod ends: a tap or scroll below it closes it.
   static double below(BuildContext context, double rowTop) =>

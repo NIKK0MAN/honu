@@ -143,8 +143,8 @@ class Parties extends ChangeNotifier {
       wasIn = current;
       _all = all;
       available = true;
-    } on JellyfinException {
-      return;
+    } on Object {
+      return; // no Honu Social, offline for a moment, or an odd answer
     } finally {
       _waiting--;
     }
@@ -280,7 +280,7 @@ class Parties extends ChangeNotifier {
         _openOnQueue = false;
         openPlayer?.call(playing!, q.start);
       }
-    } on JellyfinException catch (e) {
+    } on Object catch (e) {
       log('[party] open: $e');
     }
   }

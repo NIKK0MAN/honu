@@ -9,7 +9,6 @@ import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/log.dart';
 import '../../phone/phone_sort_sheet.dart'
     show PhoneMenuRow, PhoneSheet, PhoneSheetRow, showPhoneSheet;
-import '../../ui/icons.dart';
 import '../../ui/layout.dart';
 import '../../ui/sheet.dart';
 import '../../ui/theme.dart';
@@ -159,7 +158,7 @@ class _FindSubtitlesState extends State<_FindSubtitles> {
                 for (final l in _languages)
                   HonuSheetRow(
                     label: l.name,
-                    icon: l.code == _code ? HonuIcons.check : null,
+                    trailing: SheetRadio(l.code == _code),
                     chosen: l.code == _code,
                     autofocus: l.code == _code,
                     onSelect: () => Navigator.of(context).pop(l),
@@ -224,7 +223,7 @@ class _FindSubtitlesState extends State<_FindSubtitles> {
           ),
           if (_problem case final p?) note(p, c.error),
           if (found == null)
-            note('Searching…', c.textTertiary)
+            note('Searching…', c.textOnPlastic)
           else if (found.isEmpty && _problem == null)
             note('None found in $_languageName.', c.textSecondary)
           else
@@ -255,7 +254,7 @@ class _FindSubtitlesState extends State<_FindSubtitles> {
         if (found == null)
           Text(
             HonuText.label('Searching…'),
-            style: HonuText.labelStyle.copyWith(color: c.textTertiary),
+            style: HonuText.labelStyle.copyWith(color: c.textOnPlastic),
           )
         else if (found.isEmpty && _problem == null)
           Text(

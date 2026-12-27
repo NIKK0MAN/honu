@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>honu</string>
+	<string>Honu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -31,10 +31,12 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Honu doesn’t use the camera. The photo picker it’s built with can.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Honu uses a photo you pick as your profile picture or a playlist’s cover.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Honu connects to your Jellyfin server and the Honu box on your home network.</string>
+	<string>Honu connects to your Jellyfin server and to Honu on your other devices at home.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

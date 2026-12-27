@@ -36,15 +36,15 @@ extension JellyfinSocial on Jellyfin {
 
   /// These items, in this order (ones you can't see are left out).
   Future<List<MediaItem>> itemsById(List<String> ids) async {
+    final hundreds = Jellyfin._hundreds(ids).toList();
     final found = {
-      for (final some in Jellyfin._hundreds(ids))
-        for (final i in parseItems(
-          await _send(
-            'GET',
-            '/Items?userId=$userId&ids=$some&${Jellyfin._fields}',
-          ),
-        ))
-          i.id: i,
+      // Four hundreds at a time: a long queue is many of them.
+      for (var at = 0; at < hundreds.length; at += 4)
+        for (final answer in await Future.wait([
+          for (final some in hundreds.skip(at).take(4))
+            _send('GET', '/Items?userId=$userId&ids=$some&${Jellyfin._fields}'),
+        ]))
+          for (final i in parseItems(answer)) i.id: i,
     };
     return [for (final id in ids) ?found[id]];
   }
@@ -105,8 +105,22 @@ extension JellyfinSocial on Jellyfin {
     body: {'Stars': stars, 'Text': text},
   );
 
-  Future<void> deleteReview(String itemId) =>
-      _send('DELETE', '/HonuSocial/Reviews/$itemId');
+  /// Deletes your review, or (an admin) [userId]'s.
+  Future<void> deleteReview(String itemId, {String? userId}) => _send(
+    'DELETE',
+    '/HonuSocial/Reviews/$itemId${userId == null ? '' : '?userId=$userId'}',
+  );
+
+  /// Tells whoever runs the server about someone: their review of
+  /// [itemId], or (null) their name or picture.
+  Future<void> report(String userId, String reason, {String? itemId}) => _send(
+    'POST',
+    '/HonuSocial/Report',
+    body: {'UserId': userId, 'ItemId': itemId, 'Reason': reason},
+  );
+
+  Future<void> block(String userId, {required bool on}) =>
+      _send(on ? 'POST' : 'DELETE', '/HonuSocial/Block/$userId');
 
   /// A user's profile picture (404 when they have none). A known picture
   /// version ([Jellyfin.userImageTags]) is part of the address, so a new picture
@@ -128,7 +142,7 @@ extension JellyfinSocial on Jellyfin {
     return r;
   }
 
-  // Your own profile (SO-8). Jellyfin 12 lets users change their own name
+  // Your own profile. Jellyfin 12 lets users change their own name
   // and picture unless an admin turned off their "preference access"
   // (Jellyfin answers 403, as JellyfinError.unauthorized).
 

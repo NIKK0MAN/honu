@@ -67,6 +67,7 @@ void main() {
     await t.pump();
     await t.sendKeyEvent(LogicalKeyboardKey.keyM);
     await settle();
+    expect(find.textContaining('Download'), findsNothing, reason: 'the TV');
     await t.tap(find.text('Mark as watched'));
     await t.pump();
     expect(find.text('Mark as unwatched'), findsOneWidget, reason: 'at once');

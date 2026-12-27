@@ -6,10 +6,14 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
+
+import '../features/downloads/download_parts.dart';
+
 import 'package:flutter/semantics.dart';
 
 import '../core/downloads.dart' show Download;
 import '../core/jellyfin/jellyfin_client.dart';
+import '../core/layout_mode.dart' show isTablet, phoneWindow, screenReaderOn;
 import '../core/playback/music.dart';
 import '../features/music/album_page.dart' show MusicEqualiser;
 import '../ui/blurhash.dart';
@@ -20,7 +24,6 @@ import '../ui/plastic.dart';
 import '../ui/pod.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
-import 'phone_downloads.dart' show DownloadMark;
 import 'phone_mini_player.dart';
 import 'phone_now_playing.dart' show openPhoneNowPlaying;
 
@@ -40,6 +43,170 @@ class PhoneHalf extends StatelessWidget {
   );
 }
 
+/// How something shows it's under the mouse or the keyboard in a computer's
+/// narrow window: as the desktop's own.
+enum PhoneLook {
+  /// Nothing for the mouse, a ring for the keyboard (a line of text).
+  plain,
+
+  /// Its art is rimmed in cream ([PhoneArtRim]).
+  art,
+
+  /// A cream face behind it and its text dark: what's in it draws that,
+  /// asking [OnFocusFill].
+  face,
+}
+
+/// A computer's narrow window: Tab and the arrows reach [child], Return does
+/// [onTap], and there or under the mouse it lights up as [look] says.
+class PhoneKeys extends StatefulWidget {
+  const PhoneKeys({
+    super.key,
+    required this.onTap,
+    this.look = PhoneLook.plain,
+    required this.child,
+  });
+  final VoidCallback? onTap;
+  final PhoneLook look;
+  final Widget child;
+
+  @override
+  State<PhoneKeys> createState() => _PhoneKeysState();
+}
+
+class _PhoneKeysState extends State<PhoneKeys> {
+  bool _on = false, _over = false;
+
+  /// One thing at a time, as the desktop: what's under the mouse, or once a
+  /// key is pressed what the keyboard is on.
+  bool get _lit => pointerInUse.value ? _over : _on;
+
+  @override
+  void initState() {
+    super.initState();
+    pointerInUse.addListener(_pointer);
+  }
+
+  @override
+  void dispose() {
+    pointerInUse.removeListener(_pointer);
+    super.dispose();
+  }
+
+  void _pointer() {
+    if (_on || _over) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => !phoneWindow || widget.onTap == null
+      ? widget.child
+      : FocusableActionDetector(
+          includeFocusSemantics: false,
+          onShowFocusHighlight: (on) => setState(() => _on = on),
+          onShowHoverHighlight: (over) => setState(() => _over = over),
+          onFocusChange: (on) {
+            if (on) {
+              Scrollable.ensureVisible(
+                context,
+                alignment: 0.5,
+                duration: const Duration(milliseconds: 180),
+              );
+            }
+          },
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) => widget.onTap?.call(),
+            ),
+          },
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border:
+                  _on && !pointerInUse.value && widget.look == PhoneLook.plain
+                  ? Border.all(color: context.colors.focusFill, width: 2)
+                  : null,
+            ),
+            child: _ArtLit(
+              on: widget.look == PhoneLook.art && _lit,
+              child: OnFocusFill(
+                active:
+                    OnFocusFill.of(context) ||
+                    widget.look == PhoneLook.face && _lit,
+                child: widget.child,
+              ),
+            ),
+          ),
+        );
+}
+
+class _ArtLit extends InheritedWidget {
+  const _ArtLit({required this.on, required super.child});
+  final bool on;
+
+  @override
+  bool updateShouldNotify(_ArtLit old) => old.on != on;
+}
+
+/// Art's cream rim, as the desktop's, while what it's in is lit.
+class PhoneArtRim extends StatelessWidget {
+  const PhoneArtRim({super.key, this.round = false, required this.child});
+  final bool round;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => !phoneWindow
+      ? child
+      : DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            shape: round ? BoxShape.circle : BoxShape.rectangle,
+            border:
+                context.dependOnInheritedWidgetOfExactType<_ArtLit>()?.on ??
+                    false
+                ? Border.all(color: context.colors.focusFill, width: 2)
+                : null,
+          ),
+          child: child,
+        );
+}
+
+/// A row's insides over its cream face while it's lit, the face [reach]
+/// past each end as the desktop's rows have it.
+class PhoneRowFace extends StatelessWidget {
+  const PhoneRowFace({
+    super.key,
+    this.reach = 12,
+    this.pressed = false,
+    required this.builder,
+  });
+  final double reach;
+
+  /// Lit by a finger too.
+  final bool pressed;
+  final Widget Function(BuildContext context, bool lit) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final lit = pressed || OnFocusFill.of(context);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: -reach,
+          right: -reach,
+          top: 4,
+          bottom: 4,
+          child: lit
+              ? const PhoneFace(lit: true, child: SizedBox.expand())
+              : const SizedBox.shrink(),
+        ),
+        OnFocusFill(active: lit, child: builder(context, lit)),
+      ],
+    );
+  }
+}
+
 /// Something to tap, said out loud as one button: [label], in place of
 /// what's drawn in it. What holding or swiping it does is in VoiceOver's
 /// Actions ([onHold], [actions]).
@@ -51,18 +218,21 @@ class PhoneTap extends StatelessWidget {
     this.onHold,
     this.actions = const {},
     this.selected,
+    this.look = PhoneLook.plain,
     required this.child,
   });
   final String label;
+  final PhoneLook look;
   final VoidCallback? onTap, onHold;
   final Map<String, VoidCallback> actions;
+  static const _more = 'More options';
   final bool? selected;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final more = {
-      const CustomSemanticsAction(label: 'More options'): ?onHold,
+      const CustomSemanticsAction(label: _more): ?onHold,
       for (final a in actions.entries)
         CustomSemanticsAction(label: a.key): a.value,
     };
@@ -74,11 +244,18 @@ class PhoneTap extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       customSemanticsActions: more.isEmpty ? null : more,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: PhoneKeys(
         onTap: onTap,
-        onLongPress: onHold,
-        child: child,
+        look: look,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          onLongPress: onHold,
+          // A right-click: what holding does, or (a row that's held to be
+          // dragged) its menu.
+          onSecondaryTap: onHold ?? actions[_more],
+          child: child,
+        ),
       ),
     );
   }
@@ -120,13 +297,20 @@ class _PhonePressState extends State<PhonePress> {
   @override
   Widget build(BuildContext context) {
     final on = widget.onTap != null;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return PhoneKeys(
       onTap: widget.onTap,
-      onTapDown: on ? (_) => _press(true) : null,
-      onTapUp: on ? (_) => _press(false) : null,
-      onTapCancel: on ? () => _press(false) : null,
-      child: widget.builder(context, _down),
+      look: PhoneLook.face,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapDown: on ? (_) => _press(true) : null,
+        onTapUp: on ? (_) => _press(false) : null,
+        onTapCancel: on ? () => _press(false) : null,
+        child: Builder(
+          builder: (context) =>
+              widget.builder(context, _down || OnFocusFill.of(context)),
+        ),
+      ),
     );
   }
 }
@@ -164,7 +348,9 @@ class PhoneSaved extends StatelessWidget {
     dimension: 11,
     child: DownloadMark(
       progress: saved.done ? 1 : saved.progress ?? 0,
-      color: accent ?? context.colors.accentSage,
+      color: OnFocusFill.of(context)
+          ? context.colors.focusOn
+          : accent ?? context.colors.accentSage,
     ),
   );
 }
@@ -205,7 +391,9 @@ class PhoneSongEnd extends StatelessWidget {
                     height: 3.5,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: context.colors.textSecondary,
+                      color: OnFocusFill.of(context)
+                          ? context.colors.focusOn
+                          : context.colors.textSecondary,
                     ),
                   ),
               ],
@@ -231,13 +419,14 @@ class PhoneSongEnd extends StatelessWidget {
 /// A description: up to four lines; longer, three and "More" under them at
 /// the left. A tap shows all of it, another folds it. VoiceOver reads all.
 class PhoneLongText extends StatefulWidget {
-  const PhoneLongText(this.text, {super.key, this.onToggle});
+  const PhoneLongText(this.text, {super.key, this.onToggle, this.lines = 4});
   final String text;
 
   /// Opened (true) or folded: its height is about to change.
   final ValueChanged<bool>? onToggle;
 
-  static const lines = 4;
+  /// How many show before it's opened.
+  final int lines;
 
   @override
   State<PhoneLongText> createState() => _PhoneLongTextState();
@@ -254,7 +443,7 @@ class _PhoneLongTextState extends State<PhoneLongText> {
   bool _long(double width, TextScaler scaler, TextStyle style) {
     final painter = TextPainter(
       text: TextSpan(text: widget.text, style: style),
-      maxLines: PhoneLongText.lines,
+      maxLines: widget.lines,
       textDirection: TextDirection.ltr,
       textScaler: scaler,
     )..layout(maxWidth: width);
@@ -270,46 +459,49 @@ class _PhoneLongTextState extends State<PhoneLongText> {
       HonuPhoneText.body.copyWith(height: 1.45, color: c.textSecondary),
     );
     final scaler = MediaQuery.textScalerOf(context);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final long = _long(box.maxWidth, scaler, style);
-        return Semantics(
-          label: widget.text,
-          excludeSemantics: true,
-          child: !long
-              ? Text(widget.text, style: style)
-              : GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _toggle,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        widget.text,
-                        style: style,
-                        maxLines: _open ? null : PhoneLongText.lines - 1,
-                        overflow: _open ? null : TextOverflow.ellipsis,
-                      ),
-                      if (!_open)
-                        // A tap just under the word counts too.
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            'More',
-                            style: style.copyWith(
-                              color: c.focusFill,
-                              fontWeight: FontWeight.w500,
-                              decoration: TextDecoration.underline,
-                              decorationColor: c.focusFill,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: phoneReadingWidth),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final long = _long(box.maxWidth, scaler, style);
+          return Semantics(
+            label: widget.text,
+            excludeSemantics: true,
+            child: !long
+                ? Text(widget.text, style: style)
+                : GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _toggle,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          widget.text,
+                          style: style,
+                          maxLines: _open ? null : widget.lines - 1,
+                          overflow: _open ? null : TextOverflow.ellipsis,
+                        ),
+                        if (!_open)
+                          // A tap just under the word counts too.
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              'More',
+                              style: style.copyWith(
+                                color: c.focusFill,
+                                fontWeight: FontWeight.w500,
+                                decoration: TextDecoration.underline,
+                                decorationColor: c.focusFill,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -383,12 +575,10 @@ class PhoneButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.lit = false,
-    this.width = double.infinity,
   });
   final String label;
   final VoidCallback? onPressed;
   final bool lit;
-  final double width;
 
   @override
   Widget build(BuildContext context) {
@@ -408,10 +598,7 @@ class PhoneButton extends StatelessWidget {
                 style: (lit ? HonuPhoneText.button : HonuPhoneText.body)
                     .copyWith(color: cream ? c.focusOn : c.textPrimary),
               );
-              final size = Size(
-                width.isFinite ? width : box.maxWidth,
-                phoneControl,
-              );
+              final size = Size(box.maxWidth, phoneControl);
               return cream
                   ? Stack(
                       alignment: Alignment.center,
@@ -445,12 +632,17 @@ const phoneControlFace = phoneControl * 48 / 64;
 
 /// The pod's long part, at [width] (the pod's own): the tab bar is this
 /// tall, the same weight as a pod.
-double phonePodPill(double width) => width * 104 / 660;
+double phonePodPill(double width) => phonePodBase(width) * 104 / 660;
 
 /// The phone's one spacing step: the side margins, a plain page's top
 /// (under the clock), and the room between a page's last item and what
 /// floats at the bottom (pod, mini player, tab bar, or the home bar).
 const phoneGap = 24.0;
+
+/// Under the clock, the room a page's Back button takes with its gaps: in a
+/// computer's window (and for VoiceOver) it's always there.
+double get phoneBackRoom =>
+    phoneWindow || screenReaderOn ? 8 + phoneControl + 12 : 24;
 
 /// Where the floating bottom (pod, tab bar) stands: on the home bar, or
 /// 16 up on a phone without one.
@@ -459,9 +651,145 @@ double phoneFloor(BuildContext context) {
   return bottom > 0 ? bottom : 16;
 }
 
-/// A pod's height, 24 in from both sides of the screen.
-double phonePodHeight(BuildContext context) =>
-    (MediaQuery.sizeOf(context).width - 48) * 150 / 660;
+/// An iPad, or a window on one with room for more than a phone's page. A
+/// narrow window beside another app is laid out as a phone.
+bool phoneWide(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  // (A phone turned sideways is as wide, but only the video player is.)
+  return size.width >= 600 && (size.height >= 500 || isTablet);
+}
+
+/// The pods', mini player's and tab bar's width: [phoneGap] in from both
+/// sides, and on an iPad short enough to reach across.
+/// [page]: how wide the page is, if not all of [context]'s.
+double phonePodWidth(BuildContext context, {double? page}) {
+  final width = (page ?? MediaQuery.sizeOf(context).width) - 2 * phoneGap;
+  return phoneWide(context) ? math.min(width, 560) : width;
+}
+
+/// The width a pod [width] wide gets its height (and its buttons' size)
+/// from: a phone's own; an iPad's pods are longer for their height, so the
+/// words between their buttons have room.
+/// (Never more than that: a window's pod would shrink again on getting wide.)
+double phonePodBase(double width) => isTablet && width > 345
+    ? (width * 0.88).clamp(345, 432)
+    : math.min(width, 432);
+
+/// How far in from both sides that puts them.
+double phonePodSide(BuildContext context) =>
+    (MediaQuery.sizeOf(context).width - phonePodWidth(context)) / 2;
+
+double phonePodHeight(BuildContext context, {double? page}) =>
+    phonePodBase(phonePodWidth(context, page: page)) * 150 / 660;
+
+/// How wide a cover is fetched: an iPad shows it bigger.
+int get phoneArtPixels => isTablet ? 1800 : 1200;
+
+/// A details page (a film, an album, an artist, a book) and its [art], laid
+/// out by the window's shape, not the device: a wide one has the art big and
+/// square down its left side and the page, a phone's, in the column beside
+/// it; any other has the page alone, which draws the art at its top itself
+/// ([topArt] tall).
+class PhoneArtPage extends StatelessWidget {
+  const PhoneArtPage({super.key, required this.art, required this.builder});
+  final Widget art;
+  final WidgetBuilder builder;
+
+  /// The least room beside the art (a phone's page), or under it (the title,
+  /// what it's about and the pod).
+  static const _column = 420.0;
+
+  /// How wide the art is on the left (0: it isn't there). Never in a
+  /// computer's narrow window: any wider has the desktop's pages.
+  static double side(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    if (phoneWindow) return 0;
+    final left = math.min(size.height, size.width - _column);
+    // (A window hardly wider than tall has no room for it to be big.)
+    return phoneWide(context) && size.width > size.height && left >= 300
+        ? left
+        : 0;
+  }
+
+  /// [context] is in the column beside the art: how far in it starts.
+  static double? beside(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<BesideArt>()?.left;
+
+  /// The art's height at the top of a tall iPad page, the clock over it:
+  /// square where [under], the room it leaves, lets it.
+  static double topArt(BuildContext context, {double under = _column}) {
+    final size = MediaQuery.sizeOf(context);
+    return math.min(size.width, size.height - under);
+  }
+
+  /// [child] laid out for the room right of [left] (0: all of it).
+  static Widget column(BuildContext context, double left, Widget child) {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        size: Size(media.size.width - left, media.size.height),
+      ),
+      child: BesideArt(left: left > 0 ? left : null, child: child),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = side(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (left > 0)
+          SizedBox(
+            width: left,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [art, const PhoneClockShade()],
+            ),
+          ),
+        // Keyed: turning the iPad keeps the page's place.
+        Expanded(
+          key: const ValueKey('page'),
+          child: column(context, left, Builder(builder: builder)),
+        ),
+      ],
+    );
+  }
+}
+
+/// The page's art is on its left, [left] wide: where its panels start.
+class BesideArt extends InheritedWidget {
+  const BesideArt({super.key, required this.left, required super.child});
+  final double? left;
+
+  @override
+  bool updateShouldNotify(BesideArt old) => left != old.left;
+}
+
+/// Home's hero and a film's art, under the clock: less on a short screen (an
+/// SE, a low window), so the title and story under it clear the pod.
+double phoneArtHeight(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  if (!phoneWide(context)) {
+    final room = size.height - MediaQuery.paddingOf(context).vertical - 320;
+    return room.clamp(240, 420);
+  }
+  return math.min(size.width * 0.75, size.height * 0.52);
+}
+
+/// Posters, covers and cards in a row, [usual] wide or tall on a phone:
+/// bigger on an iPad.
+double phoneTile(BuildContext context, double usual) =>
+    phoneWide(context) ? usual * 1.35 : usual;
+
+/// The widest a paragraph runs on an iPad.
+const phoneReadingWidth = 640.0;
+
+/// How far in rows of settings (a name, its value far right) start on an
+/// iPad, on top of a page's margins: they'd be too far apart to read across.
+double phoneRowsSide(BuildContext context) => phoneWide(context)
+    ? math.max(0, (MediaQuery.sizeOf(context).width - 680) / 2)
+    : 0;
 
 /// Room under a page's last item so it stops [phoneGap] above the page's
 /// pod (an album, a film); [pod] false: above the home bar.
@@ -486,12 +814,12 @@ class PhoneShellRoom extends StatelessWidget {
     builder: (context, mini, _) => SizedBox(
       height:
           phoneFloor(context) +
-          phonePodPill(MediaQuery.sizeOf(context).width - 48) +
+          phonePodPill(phonePodWidth(context)) +
           (mini
               // The mini player beside the folded tab bar (a page scrolled
               // to its end has folded it), centred on it.
               ? (phonePodHeight(context) -
-                        phonePodPill(MediaQuery.sizeOf(context).width - 48)) /
+                        phonePodPill(phonePodWidth(context))) /
                     2
               : 0) +
           phoneGap,
@@ -548,8 +876,13 @@ double textRoom(BuildContext context, double usual) =>
     usual * _textScale(context);
 
 /// Posters and covers across a page: three, or two once the text is so
-/// large that a word wouldn't fit under one.
-int phoneAcross(BuildContext context) => _textScale(context) > 1.5 ? 2 : 3;
+/// large that a word wouldn't fit under one. As many as fit on an iPad.
+int phoneAcross(BuildContext context) {
+  final large = _textScale(context) > 1.5;
+  if (!phoneWide(context)) return large ? 2 : 3;
+  return (MediaQuery.sizeOf(context).width - 2 * phoneGap) ~/
+      (large ? 230 : 170);
+}
 
 /// Text in plastic of a fixed height (page tops, tabs, pods) grows with the
 /// phone's text size only as far as fits: 1.3 times.
@@ -571,7 +904,6 @@ class PhoneIconButton extends StatelessWidget {
     required this.semanticLabel,
     required this.onPressed,
     this.size = phoneControl,
-    this.tint,
   });
   final HonuIcons icon;
   final String semanticLabel;
@@ -579,7 +911,6 @@ class PhoneIconButton extends StatelessWidget {
   final double size;
 
   /// The art's colour, as the page's pod takes it; Glass A if null.
-  final Color? tint;
 
   @override
   Widget build(BuildContext context) => HonuFocusable(
@@ -607,11 +938,7 @@ class PhoneIconButton extends StatelessWidget {
         color: const Color(0x00000000),
         child: context.getInheritedWidgetOfExactType<_InGroup>() != null
             ? SizedBox.square(dimension: size, child: glyph)
-            : PhonePlastic(
-                size: Size.square(size),
-                base: tint == null ? null : plasticBase(context, tint),
-                child: glyph,
-              ),
+            : PhonePlastic(size: Size.square(size), child: glyph),
       );
     },
   );
@@ -669,7 +996,6 @@ class PhoneField extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.autofocus = false,
-    this.leading,
     this.trailing,
   });
 
@@ -684,7 +1010,6 @@ class PhoneField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
   final bool autofocus;
-  final Widget? leading;
   final Widget? trailing;
 
   @override
@@ -709,29 +1034,36 @@ class PhoneField extends StatelessWidget {
                 child: Row(
                   spacing: 10,
                   children: [
-                    ?leading,
                     Expanded(
-                      child: TextField(
-                        controller: controller,
-                        focusNode: focusNode,
-                        autofocus: autofocus,
-                        obscureText: obscure,
-                        autocorrect: false,
-                        enableSuggestions: !obscure,
-                        keyboardType: keyboardType,
-                        keyboardAppearance: Brightness.dark,
-                        textInputAction: textInputAction,
-                        autofillHints: autofillHints,
-                        onChanged: onChanged,
-                        onSubmitted: onSubmitted,
-                        cursorColor: c.accentSage,
-                        style: HonuPhoneText.body.copyWith(
-                          color: c.textPrimary,
+                      // Its name once the hint is gone, too.
+                      child: ListenableBuilder(
+                        listenable: controller,
+                        builder: (context, field) => Semantics(
+                          label: controller.text.isEmpty ? null : semanticLabel,
+                          child: field,
                         ),
-                        decoration: InputDecoration.collapsed(
-                          hintText: semanticLabel,
-                          hintStyle: HonuPhoneText.body.copyWith(
-                            color: c.textOnPlastic,
+                        child: TextField(
+                          controller: controller,
+                          focusNode: focusNode,
+                          autofocus: autofocus,
+                          obscureText: obscure,
+                          autocorrect: false,
+                          enableSuggestions: !obscure,
+                          keyboardType: keyboardType,
+                          keyboardAppearance: Brightness.dark,
+                          textInputAction: textInputAction,
+                          autofillHints: autofillHints,
+                          onChanged: onChanged,
+                          onSubmitted: onSubmitted,
+                          cursorColor: c.accentSage,
+                          style: HonuPhoneText.body.copyWith(
+                            color: c.textPrimary,
+                          ),
+                          decoration: InputDecoration.collapsed(
+                            hintText: semanticLabel,
+                            hintStyle: HonuPhoneText.body.copyWith(
+                              color: c.textOnPlastic,
+                            ),
                           ),
                         ),
                       ),
@@ -782,6 +1114,25 @@ class PhoneFace extends StatelessWidget {
       child,
     ],
   );
+}
+
+/// A tab's icon or name, on a cream face of [size] while it's lit.
+class PhoneTabFace extends StatelessWidget {
+  const PhoneTabFace({super.key, required this.size, required this.builder});
+  final Size size;
+  final Widget Function(bool lit) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final lit = OnFocusFill.of(context);
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        if (lit) PhoneFace(lit: true, child: SizedBox.fromSize(size: size)),
+        builder(lit),
+      ],
+    );
+  }
 }
 
 /// A plastic chip (Figma M02 "Sort · Recently added", M17 genres): 36
@@ -837,6 +1188,8 @@ class PhoneChip extends StatelessWidget {
     );
     return PhoneFixedText(
       child: Semantics(
+        // Its own stop for VoiceOver, not part of what it sits in.
+        container: true,
         button: true,
         selected: lit,
         child: PhonePress(
@@ -926,17 +1279,22 @@ class PhoneArt extends StatelessWidget {
   /// Laid-out width; decoded at 3× for sharp phone screens.
   final double width;
 
+  /// In steps: a window being resized would ask for a new size each pixel.
+  int get _pixels => (width / 40).ceil() * 120;
+
   @override
   // Square corners, as the live build's art.
-  Widget build(BuildContext context) => ClipRect(
-    child: image == null
-        ? ColoredBox(color: context.colors.surfaceGlass)
-        : HonuImage(
-            url: jellyfin.imageUrl(image!, maxWidth: (width * 3).round()),
-            headers: jellyfin.headers,
-            width: (width * 3).round(),
-            blurHash: item.blurHash(image),
-          ),
+  Widget build(BuildContext context) => PhoneArtRim(
+    child: ClipRect(
+      child: image == null
+          ? ColoredBox(color: context.colors.surfaceGlass)
+          : HonuImage(
+              url: jellyfin.imageUrl(image!, maxWidth: _pixels),
+              headers: jellyfin.headers,
+              width: _pixels,
+              blurHash: item.blurHash(image),
+            ),
+    ),
   );
 }
 
@@ -977,10 +1335,13 @@ class PhoneHeading extends StatelessWidget {
       button: onTap != null,
       child: onTap == null
           ? heading
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
+          : PhoneKeys(
               onTap: onTap,
-              child: heading,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTap,
+                child: heading,
+              ),
             ),
     );
   }
@@ -1010,11 +1371,14 @@ class PhonePod extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A page behind another keeps its old size as the window grows, and can
+    // leave this no room at all.
+    if (width <= 0) return const SizedBox.shrink();
     // A nesting pod is this much taller, empty above the pill (taps go
     // through it), so the perched disc's tap zone fits inside its box:
     // taps outside a widget's box never reach it.
     final room = nest ? _discRoom : 0.0;
-    final scale = (fullWidth ?? width) / 660;
+    final scale = phonePodBase(fullWidth ?? width) / 660;
     return SizedBox(
       width: width,
       height: scale * (150 + room),
@@ -1068,11 +1432,11 @@ class PhonePod extends StatelessWidget {
             disc: shown,
           ),
         ),
-        // On the perch: 80 in from the pod's right end, a third of it over
-        // the pill's top edge (the desktop's nested disc).
+        // On the perch: near the pod's right end, however long the pod, a
+        // third of it over the pill's top edge (the desktop's nested disc).
         if (shown)
           Positioned(
-            left: podPerchX - podPerchSize / 2 - _discSide,
+            right: 660 - podPerchX - podPerchSize / 2 - _discSide,
             top: _discRoom + 13.667 - podPerchSize / 2 - _discUp,
             width: podPerchSize + 2 * _discSide,
             height: podPerchSize + _discUp,
@@ -1098,7 +1462,7 @@ class PhonePod extends StatelessWidget {
 
 /// Search: a soft plastic bar with the search icon and "Search". Closed,
 /// it's the round search button, or a pill shared with [tools] (Sort,
-/// Explore) to its left; [open] grows it into the bar from [growFrom], over
+/// Explore) to its left; [open] grows it into the bar from its right end, over
 /// [behind] (a page's title), both fading away.
 class PhoneSearchBar extends StatefulWidget {
   const PhoneSearchBar({
@@ -1110,7 +1474,6 @@ class PhoneSearchBar extends StatefulWidget {
     this.onChanged,
     this.onSubmitted,
     this.behind,
-    this.growFrom = Alignment.centerRight,
     this.closable = true,
     this.autofocus = true,
     this.leading = 14,
@@ -1135,7 +1498,6 @@ class PhoneSearchBar extends StatefulWidget {
   final bool open;
 
   /// The end the button sits at, closed (the bar grows from there).
-  final Alignment growFrom;
   final VoidCallback onOpen;
   final VoidCallback onClose;
   final ValueChanged<String>? onChanged;
@@ -1310,14 +1672,18 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 14,
                                             ),
-                                            child: Opacity(
-                                              opacity: shown,
-                                              child: Transform.rotate(
-                                                angle: 0.785398,
-                                                child: HonuIcon(
-                                                  HonuIcons.plus,
-                                                  size: 20,
-                                                  color: c.textSecondary,
+                                            // As tall as the bar, for a finger.
+                                            child: Center(
+                                              widthFactor: 1,
+                                              child: Opacity(
+                                                opacity: shown,
+                                                child: Transform.rotate(
+                                                  angle: 0.785398,
+                                                  child: HonuIcon(
+                                                    HonuIcons.plus,
+                                                    size: 20,
+                                                    color: c.textSecondary,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1357,7 +1723,7 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
               width: box.maxWidth,
               height: PhoneSearchBar.height,
               child: Stack(
-                alignment: widget.growFrom,
+                alignment: Alignment.centerRight,
                 children: [
                   if (widget.behind case final behind? when t < 1)
                     Positioned.fill(

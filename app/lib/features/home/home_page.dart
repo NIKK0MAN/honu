@@ -10,27 +10,25 @@ import 'package:flutter/gestures.dart'
     show Drag, GestureBinding, PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 
+import '../../app.dart' show startPage;
+import '../downloads/download_parts.dart';
+import '../open_page.dart';
+import 'signed_in.dart';
+import '../../core/image_store.dart' show serverImage;
+import '../../core/desktop_bridge.dart';
+import '../../core/downloads.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
-import '../../core/jellyfin/live.dart';
-import '../../core/playback/devices.dart';
-import '../../core/playback/jams.dart';
 import '../../core/playback/parties.dart';
-import '../../core/playback/remote.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/focus_section.dart';
-import '../details/details_page.dart';
 import '../library/library_view.dart';
-import '../books/book_page.dart';
 import '../books/books_view.dart';
 import '../music/album_menu.dart';
-import '../music/album_page.dart';
-import '../music/artist_page.dart';
 import '../music/music_view.dart';
 import 'update_pod.dart';
 import '../search/search_view.dart';
 import '../playback/play.dart';
 import '../player/party_pod.dart';
-import '../player/player_page.dart';
 import '../../ui/back_to_top.dart';
 import '../../ui/controls.dart';
 import '../../ui/focusable.dart';
@@ -42,6 +40,7 @@ import '../../ui/motion.dart';
 import '../../ui/nav.dart';
 import '../../ui/pod.dart';
 import '../../ui/pod_lane.dart';
+import '../../ui/reload_on_save.dart' show userDataChanged;
 import '../../ui/theme.dart';
 import '../../ui/tile_row.dart';
 import '../../ui/tokens.dart';
@@ -51,7 +50,6 @@ import '../../ui/message.dart';
 import '../onboarding/services.dart';
 import '../onboarding/server_address.dart';
 import '../playback/item_menu.dart';
-import '../onboarding/whos_watching_page.dart';
 import '../settings/settings_page.dart';
 import '../social/friend_page.dart';
 import '../social/presence.dart';
@@ -67,8 +65,12 @@ const _tabNames = {
 };
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.jellyfin});
+  const HomePage({super.key, required this.jellyfin, this.social, this.place});
   final Jellyfin jellyfin;
+
+  /// From [SignedIn] (null in single-screen tests).
+  final Social? social;
+  final HomePlace? place;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -82,8 +84,13 @@ class _HomePageState extends State<HomePage> {
   Drag? _heroDrag;
 
   /// Honu Social: friends' presence and your status (top right).
-  late final _social = Social(widget.jellyfin);
-  late final _live = JellyfinLive(widget.jellyfin);
+  late final _social = widget.social ?? Social(widget.jellyfin);
+  late final _place = widget.place ?? HomePlace();
+
+  /// Someone's pod is open.
+  bool _podOpen = false;
+  bool get _navAway => _podOpen && narrowDesktop(context);
+
   final _presence = GlobalKey<PresenceState>();
   final _dots = FocusNode();
 
@@ -113,42 +120,21 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _wasWatching = parties.watching;
     FocusManager.instance.addListener(_toOwnTab);
     // Watched or favourite changed from a menu anywhere (a library tab):
     // Continue watching and Next up follow.
     userDataChanged.addListener(_refreshRows);
     refreshPages.addListener(_load); // Cmd+R: everything, the hero too
-    // Not in single-screen tests (no app around): it polls the server.
-    if (HonuServices.maybeOf(context) != null) {
-      _social
-        ..addListener(_socialArrived)
-        ..start();
-      // Your other devices can hand music to this one, or control it,
-      // and this one sees theirs (Playing on).
-      _live.start();
-      devices.attach(widget.jellyfin);
-      // Songs started here go to the device with the music, if another.
-      HonuServices.maybeOf(context)?.music?.elsewhere = devices.sendSongs;
-      final music = HonuServices.maybeOf(context)?.music;
-      if (music != null) {
-        _live.commands
-            .where((c) => remoteCommands.contains(c.type))
-            .listen((c) => applyRemote(music, widget.jellyfin, c));
-        jams.attach(widget.jellyfin, music); // MU-8
-        // Watch parties (SO-13): joining opens the player in step.
-        parties
-          ..attach(widget.jellyfin, _live.commands)
-          ..openPlayer = (item, at) => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => PlayerPage(
-                jellyfin: widget.jellyfin,
-                item: item,
-                startAt: at,
-              ),
-            ),
-          );
-        parties.addListener(_partyChanged);
-      }
+    setSettingsMenu(this, _openSettings);
+    _social.addListener(_socialArrived);
+    parties.addListener(_partyChanged);
+    // A window that got wide on another tab than Home shows it at once.
+    if (_place.libraries case final known?
+        when _place.section != 'Home' || _place.search.isNotEmpty) {
+      _libraries = known;
+      _loaded = _more = true;
+      _toPlace();
     }
     _load();
     _startRotating();
@@ -162,7 +148,11 @@ class _HomePageState extends State<HomePage> {
     final from = _lastFocus;
     _lastFocus = now;
     if (now == null || from == null || !mounted) return;
-    if (!_tabNodes.contains(now) || _tabNodes.contains(from)) return;
+    if (!_tabNodes.contains(now) ||
+        _tabNodes.contains(from) ||
+        from == _downloadsNode) {
+      return;
+    }
     // Clicking into the desktop search field is meant: it stays there.
     if (desktopLayout && _tabNodes.indexOf(now) == _searchTab) return;
     if (_tab < _tabNodes.length && now != _tabNodes[_tab]) {
@@ -215,6 +205,7 @@ class _HomePageState extends State<HomePage> {
   /// would be fetched and faded in for nobody (under a film, say).
   bool get _heroSeen =>
       _tab == 0 &&
+      WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden &&
       (ModalRoute.of(context)?.isCurrent ?? true) &&
       (!_scroll.hasClients ||
           _scroll.offset < _scroll.position.viewportDimension);
@@ -240,7 +231,7 @@ class _HomePageState extends State<HomePage> {
       for (final art in [item.backdrop, item.logo])
         if (art != null)
           precacheImage(
-            logoImage(
+            serverImage(
               art == item.logo
                   ? _jf.imageUrl(art, maxWidth: 1100)
                   : _jf.fullImageUrl(art), // the hero: full quality
@@ -250,7 +241,9 @@ class _HomePageState extends State<HomePage> {
             onError: (_, _) {},
           ),
     ]).timeout(const Duration(seconds: 4), onTimeout: () => []);
-    if (mounted && _wanted == next) setState(() => _heroIndex = next);
+    if (!mounted || _wanted != next) return;
+    _place.hero = item.id;
+    setState(() => _heroIndex = next);
   }
 
   /// Browsing by hand restarts the 10 s clock.
@@ -261,13 +254,9 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
-    _social.dispose();
-    _live.close();
-    devices.detach();
-    jams.detach();
-    parties
-      ..removeListener(_partyChanged)
-      ..detach();
+    setSettingsMenu(this, null);
+    _social.removeListener(_socialArrived);
+    parties.removeListener(_partyChanged);
     FocusManager.instance.removeListener(_toOwnTab);
     refreshPages.removeListener(_load);
     userDataChanged.removeListener(_refreshRows);
@@ -279,6 +268,7 @@ class _HomePageState extends State<HomePage> {
     _libraryEntry.dispose();
     _tabScroll.dispose();
     _heroNode.dispose();
+    _downloadsNode.dispose();
     for (final n in _tabNodes) {
       n.dispose();
     }
@@ -303,16 +293,7 @@ class _HomePageState extends State<HomePage> {
   Future<List<(String, List<MediaItem>, bool)>> _latest(
     List<Library> libraries,
   ) async {
-    final shown = [
-      for (final l in libraries)
-        if (const [
-          'movies',
-          'tvshows',
-          'music',
-          'books',
-        ].contains(l.collectionType))
-          l,
-    ];
+    final shown = shownLibraries(libraries);
     final items = await Future.wait([
       for (final l in shown)
         l.collectionType == 'music'
@@ -342,12 +323,41 @@ class _HomePageState extends State<HomePage> {
           ...latest,
         ].where((r) => r.$2.isNotEmpty).toList();
       });
-    } on JellyfinException {
+    } on Object {
+      // (Three at once fail as a ParallelWaitError, not a JellyfinException.)
       // Keep the rows as they are; the next full load catches up.
     }
   }
 
+  /// Once the tabs are known: the one you were on before a computer's window
+  /// got wide.
+  bool _placed = false;
+  void _toPlace() {
+    if (_placed) return;
+    _placed = true;
+    final at = _tabLibraries.indexWhere((t) => t.$1 == _place.section);
+    if (at >= 0) _tab = at + 1;
+    if (_place.search case final typed when typed.isNotEmpty) {
+      _tab = _searchTab;
+      _searchText.text = typed;
+    }
+  }
+
+  /// On its way ("Try again" pressed, or the countdown's end).
+  bool _trying = false;
+
   Future<void> _load() async {
+    if (_trying) return;
+    _retry?.cancel();
+    setState(() => _trying = true);
+    try {
+      await _loadPage();
+    } finally {
+      if (mounted) setState(() => _trying = false);
+    }
+  }
+
+  Future<void> _loadPage() async {
     // What's seen first (the hero, Continue watching, Next up) shows as
     // soon as it's here, so the first row takes focus at once; Recently
     // added follows as it comes.
@@ -368,17 +378,22 @@ class _HomePageState extends State<HomePage> {
         ('Next up', _notResumed(results[2], results[1]), true),
       ];
       setState(() {
-        _libraries = all;
+        _libraries = _place.libraries = all;
         _hero = results[0];
-        _heroIndex = 0;
-        _wanted = 0;
+        // (A window that got wide: the one that was showing.)
+        _heroIndex = _wanted = math.max(
+          0,
+          layoutJustChanged ? _hero.indexWhere((i) => i.id == _place.hero) : 0,
+        );
         _rows = first.where((r) => r.$2.isNotEmpty).toList();
         _more = true;
         _loaded = true;
         _problem = null;
+        _toPlace();
       });
       _loadFriendsWatching();
-      _retry?.cancel();
+      // The server answers: downloads cut off carry on.
+      if (canDownload) downloads.resume(_jf);
     } on JellyfinException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -424,7 +439,7 @@ class _HomePageState extends State<HomePage> {
             HonuButton(
               label: 'Switch profile',
               onPressed: () => Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const WhosWatchingPage()),
+                MaterialPageRoute(builder: (_) => startPage(signedOut: false)),
                 (_) => false,
               ),
             ),
@@ -443,17 +458,25 @@ class _HomePageState extends State<HomePage> {
             : 'Something went wrong talking to $_serverName.',
         actions: [
           HonuButton(label: 'Try again', autofocus: true, onPressed: _load),
+          // What's saved here plays without the server.
+          if (offline && canDownload && downloads.all.isNotEmpty)
+            HonuButton(
+              label: 'Downloads',
+              onPressed: () => openDownloads(context, _jf),
+            ),
           HonuButton(
             label: 'Switch profile',
             onPressed: () => Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(builder: (_) => const WhosWatchingPage()),
+              MaterialPageRoute(builder: (_) => startPage(signedOut: false)),
               (_) => false,
             ),
           ),
         ],
         footnote: offline
             ? Text(
-                HonuText.label('Trying again in $_retryIn'),
+                HonuText.label(
+                  _trying ? 'Trying now' : 'Trying again in $_retryIn',
+                ),
                 style: HonuText.labelStyle.copyWith(color: c.textTertiary),
               )
             : null,
@@ -481,37 +504,34 @@ class _HomePageState extends State<HomePage> {
       profileOf(context, widget.jellyfin)?.serverName ??
       Uri.parse(_jf.baseUrl).host;
 
+  Future<void> _openSettings() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => SettingsPage(jellyfin: _jf)));
+
   Future<void> _open(MediaItem item) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => DetailsPage(jellyfin: _jf, item: item),
-      ),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => itemPage(_jf, item)));
     _refreshRows(); // something may have been watched
   }
 
   /// Any item a friend has: a book or album on its own page, else details.
   Future<void> _openAny(MediaItem item) async {
     if (!item.isBook && !item.isAlbum && !item.isArtist) return _open(item);
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => item.isBook
-            ? BookPage(jellyfin: _jf, book: item)
-            : item.isArtist
-            ? ArtistPage(jellyfin: _jf, artist: item)
-            : AlbumPage(jellyfin: _jf, album: item),
-      ),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => itemPage(_jf, item)));
   }
 
   Future<void> _play(MediaItem item) async {
-    await playItem(context, _jf, item);
-    _refreshRows(); // positions changed
+    await playItem(context, _jf, item); // (the rows follow userDataChanged)
   }
 
   /// 0 is Home; then one tab per library type in [_tabNames].
   int _tab = 0;
   final _tabNodes = <FocusNode>[];
+
+  /// The nav's Downloads button, after the tabs (there once something's
+  /// saved).
+  final _downloadsNode = FocusNode();
 
   /// Desktop: what's typed in the nav's search field. Typing opens the
   /// search tab; leaving the tab clears it.
@@ -609,8 +629,12 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  /// Back to the top when focus returns to the hero from the rows.
+  /// Back to the top when focus returns to the hero from the rows (not when
+  /// the page on top closes and gives focus back: Home stays where it was).
   void _scrollTop() {
+    if (ModalRoute.of(context)?.secondaryAnimation?.isDismissed == false) {
+      return;
+    }
     if (_scroll.hasClients && _scroll.offset != 0) {
       _scroll.animateTo(
         0,
@@ -652,6 +676,11 @@ class _HomePageState extends State<HomePage> {
     final library = _tab == 0 || _tab == _searchTab
         ? null
         : libraries[_tab - 1].$2;
+    if (_placed) {
+      _place
+        ..section = tabs.elementAtOrNull(_tab) ?? 'Home'
+        ..search = _tab == _searchTab ? _searchText.text : '';
+    }
     if (_problem != null) return _problemScreen(c);
     // How much taller than 16:9 the screen is (16:10 windows, the Deck): the
     // hero grows by it, so the first row stays half under the mini player,
@@ -942,20 +971,34 @@ class _HomePageState extends State<HomePage> {
                                       ?.focusInDirection(i.direction),
                           ),
                     },
-                    child: HonuNavBar(
-                      tabs: tabs,
-                      selected: _tab,
-                      onSelect: _selectTab,
-                      tabNodes: _tabNodes,
-                      onSearch: () => _selectTab(_searchTab),
-                      // Its focus node is the search tab's: "/" and the
-                      // bumpers reach it like the TV's search button.
-                      searchField: desktopLayout
-                          ? HonuSearchField(
-                              controller: _searchText,
-                              focusNode: _tabNodes[tabs.length],
-                            )
-                          : null,
+                    // A narrow window: a friend's pod opens over the nav.
+                    child: IgnorePointer(
+                      ignoring: _navAway,
+                      child: AnimatedOpacity(
+                        opacity: _navAway ? 0 : 1,
+                        duration: const Duration(milliseconds: 150),
+                        child: HonuNavBar(
+                          tabs: tabs,
+                          selected: _tab,
+                          onSelect: _selectTab,
+                          tabNodes: _tabNodes,
+                          onSearch: () => _selectTab(_searchTab),
+                          extra: canDownload
+                              ? _DownloadsTab(
+                                  jellyfin: _jf,
+                                  node: _downloadsNode,
+                                )
+                              : null,
+                          // Its focus node is the search tab's: "/" and the
+                          // bumpers reach it like the TV's search button.
+                          searchField: desktopLayout
+                              ? HonuSearchField(
+                                  controller: _searchText,
+                                  focusNode: _tabNodes[tabs.length],
+                                )
+                              : null,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -988,18 +1031,11 @@ class _HomePageState extends State<HomePage> {
                       child: Presence(
                         key: _presence,
                         social: _social,
-                        onSettings: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => SettingsPage(jellyfin: _jf),
-                          ),
-                        ),
+                        onSettings: _openSettings,
+                        onPodChanged: (open) => setState(() => _podOpen = open),
                         onProfile: (id) => Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => FriendPage(
-                              social: _social,
-                              friendId: id,
-                              onOpen: _openAny,
-                            ),
+                            builder: (_) => profilePage(_social, id),
                           ),
                         ),
                         onOpen: (id) async {
@@ -1021,6 +1057,42 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
+
+/// The nav's way to Downloads, once something's saved here: a tab like the
+/// others, with the ring of what's on its way before the word.
+class _DownloadsTab extends StatelessWidget {
+  const _DownloadsTab({required this.jellyfin, required this.node});
+  final Jellyfin jellyfin;
+  final FocusNode node;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: downloads,
+    builder: (context, _) {
+      final all = downloads.all;
+      if (all.isEmpty) return const SizedBox.shrink();
+      final coming = all.where((d) => !d.done).toList();
+      return HonuNavTab(
+        label: 'Downloads',
+        semanticLabel: coming.isEmpty
+            ? null
+            : 'Downloads, ${coming.length} on the way',
+        node: node,
+        onSelect: () => openDownloads(context, jellyfin),
+        mark: coming.isEmpty
+            ? null
+            : (ink) => SizedBox.square(
+                dimension: 22,
+                child: DownloadMark(
+                  progress: coming.map((d) => d.progress ?? 0).reduce(math.max),
+                  color: ink,
+                  arrow: true,
+                ),
+              ),
+      );
+    },
+  );
 }
 
 /// Figma 18d: Home's shape in placeholders while it loads.
@@ -1108,10 +1180,9 @@ class _BackdropState extends State<_Backdrop>
     if (_listener != null) _stream?.removeListener(_listener!);
     final art = widget.item?.backdrop;
     if (art == null) return;
-    _stream = logoImage(
-      widget.jellyfin.fullImageUrl(art), // full quality
-      widget.jellyfin.headers,
-    ).resolve(ImageConfiguration.empty);
+    final url = widget.jellyfin.fullImageUrl(art); // full quality
+    final image = serverImage(url, widget.jellyfin.headers);
+    _stream = image.resolve(ImageConfiguration.empty);
     // An already-loaded (preloaded) picture reports straight away, while
     // this widget is updating: apply it just after.
     _listener = ImageStreamListener(
@@ -1122,6 +1193,7 @@ class _BackdropState extends State<_Backdrop>
           _previous = _current;
           _current = info;
         });
+        PictureMeanwhile.seen(url, image);
         _fade.forward(from: 0);
       }),
       onError: (_, _) {},
@@ -1144,6 +1216,16 @@ class _BackdropState extends State<_Backdrop>
     return Stack(
       fit: StackFit.expand,
       children: [
+        // The phone layout's copy, until this one's here and faded in.
+        if (widget.item?.backdrop case final art? when _previous == null)
+          PictureMeanwhile(
+            url: widget.jellyfin.fullImageUrl(art),
+            image: serverImage(
+              widget.jellyfin.fullImageUrl(art),
+              widget.jellyfin.headers,
+            ),
+            otherwise: const SizedBox.expand(),
+          ),
         CustomPaint(
           painter: _ArtPainter(
             _current?.image,

@@ -61,7 +61,7 @@ class _Tray extends StatelessWidget {
                   const SizedBox(height: 12),
                   Expanded(
                     child: tab == _Tab.queue
-                        ? _QueueList(music: music, accent: accent)
+                        ? PhoneQueueList(music: music, accent: accent)
                         : _Lyrics(lines: lyrics, position: position),
                   ),
                 ],
@@ -102,8 +102,8 @@ class _TrayButton extends StatelessWidget {
 /// art's colour, then Up next. Hold a song to lift it; drag it up or down
 /// and let go to drop it there, or let go where it is for its menu. Swipe a
 /// song left to take it out.
-class _QueueList extends StatelessWidget {
-  const _QueueList({required this.music, required this.accent});
+class PhoneQueueList extends StatelessWidget {
+  const PhoneQueueList({super.key, required this.music, required this.accent});
   final MusicPlayer music;
   final Color accent;
 
@@ -158,6 +158,8 @@ class _QueueList extends StatelessWidget {
               onHold: (i) => menu(next + i),
               builder: (start, end) => ReorderableListView.builder(
                 padding: EdgeInsets.zero,
+                // Held anywhere, on a computer too (it would add handles).
+                buildDefaultDragHandles: false,
                 itemCount: upcoming,
                 onReorderStart: start,
                 onReorderEnd: end,
@@ -167,26 +169,33 @@ class _QueueList extends StatelessWidget {
                     music.reorder(next + from, next + to),
                 // shortcut: keyed by song and place, so the same song twice in
                 // a row can clash after a swipe; key queue entries if it shows.
-                itemBuilder: (_, i) => PhoneRowLine(
+                itemBuilder: (_, i) => ReorderableDelayedDragStartListener(
                   key: ValueKey((q[next + i].id, next + i)),
-                  child: Dismissible(
-                    key: ValueKey((q[next + i].id, next + i)),
-                    direction: DismissDirection.endToStart,
-                    onDismissed: (_) => music.removeAt(next + i),
-                    background: Container(
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 32),
-                      color: c.error.withValues(alpha: 0.18),
-                      child: HonuIcon(HonuIcons.del, size: 20, color: c.error),
-                    ),
-                    child: PhoneQueueRow(
-                      track: q[next + i],
-                      jf: jf,
-                      onTap: () => music.jumpTo(next + i),
-                      onMore: () => menu(next + i),
-                      actions: {
-                        'Remove from queue': () => music.removeAt(next + i),
-                      },
+                  index: i,
+                  child: PhoneRowLine(
+                    child: Dismissible(
+                      key: ValueKey((q[next + i].id, next + i)),
+                      direction: DismissDirection.endToStart,
+                      onDismissed: (_) => music.removeAt(next + i),
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 32),
+                        color: c.error.withValues(alpha: 0.18),
+                        child: HonuIcon(
+                          HonuIcons.del,
+                          size: 20,
+                          color: c.error,
+                        ),
+                      ),
+                      child: PhoneQueueRow(
+                        track: q[next + i],
+                        jf: jf,
+                        onTap: () => music.jumpTo(next + i),
+                        onMore: () => menu(next + i),
+                        actions: {
+                          'Remove from queue': () => music.removeAt(next + i),
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -249,92 +258,103 @@ class PhoneQueueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final quiet = this.quiet ?? c.textOnPlastic;
+    final dim = quiet ?? c.textOnPlastic;
     final cover = track.cover;
-    final bars = MusicEqualiser(
+    Widget bars(bool lit) => MusicEqualiser(
       moving: !paused,
-      color: accent ?? c.accentSage,
+      color: lit ? c.focusOn : accent ?? c.accentSage,
       fps: 30,
     );
     return PhoneTap(
+      look: PhoneLook.face,
       label: spokenSong(track, playing: playing, paused: paused),
       onTap: onTap,
       onHold: onHold,
       actions: {if (onHold == null) 'More options': onMore, ...actions},
-      child: SizedBox(
-        height: math.max(60, textRoom(context, 40)),
-        child: Row(
-          spacing: 12,
-          children: [
-            // Numbered (an artist's top songs): its number, or the bars
-            // while it plays.
-            if (number != null)
-              SizedBox(
-                width: 26,
-                child: playing
-                    ? bars
-                    : Text(
-                        '$number',
-                        textAlign: TextAlign.center,
-                        style: HonuPhoneText.label.copyWith(color: quiet),
-                      ),
-              ),
-            SizedBox.square(
-              dimension: 40,
-              child: ColoredBox(
-                color: c.surfaceGlass,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (cover != null && jf != null)
-                      HonuImage(
-                        url: jf!.imageUrl(cover, maxWidth: 120),
-                        headers: jf!.headers,
-                        width: 120,
-                        blurHash: track.artBlurHash,
-                      ),
-                    // The queue: the equaliser over its art.
-                    if (playing && number == null)
-                      ColoredBox(
-                        color: const Color(0x8C000000),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: bars,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        (playing
-                                ? HonuPhoneText.bodyMedium
-                                : HonuPhoneText.body)
-                            .copyWith(color: c.textPrimary),
+      child: PhoneRowFace(
+        builder: (context, lit) {
+          final ink = lit ? c.focusOn : c.textPrimary;
+          final quiet = lit ? c.focusOn : dim;
+          return SizedBox(
+            height: math.max(60, textRoom(context, 40)),
+            child: Row(
+              spacing: 12,
+              children: [
+                // Numbered (an artist's top songs): its number, or the bars
+                // while it plays.
+                if (number != null)
+                  SizedBox(
+                    width: 26,
+                    child: playing
+                        ? bars(lit)
+                        : Text(
+                            '$number',
+                            textAlign: TextAlign.center,
+                            style: HonuPhoneText.label.copyWith(color: quiet),
+                          ),
                   ),
-                  if (subtitle ?? track.artist case final under?)
-                    Text(
-                      HonuText.label(under),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: HonuPhoneText.label.copyWith(color: quiet),
+                SizedBox.square(
+                  dimension: 40,
+                  child: ColoredBox(
+                    color: c.surfaceGlass,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (cover != null && jf != null)
+                          HonuImage(
+                            url: jf!.imageUrl(cover, maxWidth: 120),
+                            headers: jf!.headers,
+                            width: 120,
+                            blurHash: track.artBlurHash,
+                          ),
+                        // The queue: the equaliser over its art.
+                        if (playing && number == null)
+                          ColoredBox(
+                            color: const Color(0x8C000000),
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: bars(false),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
-              ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        track.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            (playing
+                                    ? HonuPhoneText.bodyMedium
+                                    : HonuPhoneText.body)
+                                .copyWith(color: ink),
+                      ),
+                      if (subtitle ?? track.artist case final under?)
+                        Text(
+                          HonuText.label(under),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: HonuPhoneText.label.copyWith(color: quiet),
+                        ),
+                    ],
+                  ),
+                ),
+                if (saved case final d?) PhoneSaved(d, accent: accent),
+                PhoneSongEnd(
+                  length: track.runtime,
+                  color: quiet,
+                  onMore: onMore,
+                ),
+              ],
             ),
-            if (saved case final d?) PhoneSaved(d, accent: accent),
-            PhoneSongEnd(length: track.runtime, color: quiet, onMore: onMore),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -368,6 +388,7 @@ class _SubtitlesState extends State<_Subtitles> {
   Widget build(BuildContext context) {
     final c = context.colors;
     Widget row(String name, String detail, int index) => PhoneTap(
+      look: PhoneLook.face,
       label: detail.isEmpty ? name : '$name, $detail',
       selected: _chosen == index,
       onTap: () {
@@ -380,43 +401,40 @@ class _SubtitlesState extends State<_Subtitles> {
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: c.borderHairline)),
         ),
-        child: Row(
-          spacing: 12,
-          children: [
-            SizedBox(
-              width: 26,
-              child: _chosen == index
-                  ? HonuIcon(HonuIcons.check, size: 20, color: c.accentSage)
-                  : null,
-            ),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        (_chosen == index
-                                ? HonuPhoneText.bodyMedium
-                                : HonuPhoneText.body)
-                            .copyWith(color: c.textPrimary),
-                  ),
-                  if (detail.isNotEmpty)
+        child: PhoneRowFace(
+          builder: (context, lit) => Row(
+            spacing: 12,
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      HonuText.label(detail),
+                      name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: HonuPhoneText.label.copyWith(
-                        color: c.textOnPlastic,
-                      ),
+                      style:
+                          (_chosen == index
+                                  ? HonuPhoneText.bodyMedium
+                                  : HonuPhoneText.body)
+                              .copyWith(color: lit ? c.focusOn : c.textPrimary),
                     ),
-                ],
+                    if (detail.isNotEmpty)
+                      Text(
+                        HonuText.label(detail),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: HonuPhoneText.label.copyWith(
+                          color: lit ? c.focusOn : c.textOnPlastic,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              SheetRadio(_chosen == index),
+            ],
+          ),
         ),
       ),
     );

@@ -12,7 +12,6 @@ class HonuVideoPod extends StatelessWidget {
     required this.onRewind,
     required this.onForward,
     this.onSettings,
-    this.autofocus = true,
     this.playFocusNode,
     this.settingsFocusNode,
     this.menu,
@@ -64,7 +63,6 @@ class HonuVideoPod extends StatelessWidget {
 
   /// Null: no settings button (a trailer has nothing to set).
   final VoidCallback? onSettings;
-  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +76,7 @@ class HonuVideoPod extends StatelessWidget {
         icon: playing ? HonuIcons.pause : HonuIcons.play,
         semanticLabel: playing ? 'Pause' : 'Play',
         onPressed: onPlayPause,
-        autofocus: autofocus,
+        autofocus: true,
         focusNode: playFocusNode,
       ),
       content: Row(
@@ -116,20 +114,29 @@ class HonuVideoPod extends StatelessWidget {
                   final s? => FittedBox(
                     key: ValueKey(s.label),
                     fit: BoxFit.scaleDown,
-                    child: HonuButton(
-                      label: s.label,
-                      icon: HonuIcons.next,
-                      size: HonuButtonSize.small,
-                      // Lit by focus (it takes it as it appears), like
-                      // any button: not once focus moves on.
-                      focusNode: s.node,
-                      onPressed: s.onSkip,
+                    child: Semantics(
+                      liveRegion: true,
+                      child: HonuButton(
+                        label: s.label,
+                        icon: HonuIcons.next,
+                        size: HonuButtonSize.small,
+                        // Lit by focus (it takes it as it appears), like
+                        // any button: not once focus moves on.
+                        focusNode: s.node,
+                        onPressed: s.onSkip,
+                      ),
                     ),
                   ),
-                  null => Text(
-                    '${formatTime(position)} / ${formatTime(duration)}',
+                  // One line: past an hour it only just fits a phone's pod.
+                  null => FittedBox(
                     key: const ValueKey('time'),
-                    style: HonuText.labelStyle.copyWith(color: c.textOnPlastic),
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${formatTime(position)} / ${formatTime(duration)}',
+                      style: HonuText.labelStyle.copyWith(
+                        color: c.textOnPlastic,
+                      ),
+                    ),
                   ),
                 },
               ),

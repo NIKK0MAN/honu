@@ -11,7 +11,11 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart' show KeyRepeatEvent;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads.dart';
+import '../downloads/download_parts.dart';
+import '../open_page.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/updates.dart' show storeBuild;
 import '../../ui/plastic.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/back_to_top.dart';
@@ -40,10 +44,9 @@ import '../playback/item_menu.dart';
 import '../playback/play.dart';
 import '../player/player_page.dart';
 import '../player/trailer_page.dart';
-import '../playback/open_item.dart';
-import '../social/friend_page.dart';
 import '../social/reviews.dart';
 import '../social/social.dart';
+import '../../ui/reload_on_save.dart';
 import '../../ui/sheet.dart';
 import 'details_settings.dart';
 import 'person_page.dart';
@@ -64,7 +67,12 @@ class DetailsPage extends StatefulWidget {
 }
 
 class _DetailsPageState extends State<DetailsPage>
-    with SingleTickerProviderStateMixin, DetailsSettings {
+    with SingleTickerProviderStateMixin, ReloadOnSave, DetailsSettings {
+  @override
+  void reloadSaved() => _load();
+  @override
+  VoidCallback get reloadWatched => _load;
+
   @override
   Jellyfin get settingsServer => _jf;
   @override
@@ -262,6 +270,25 @@ class _DetailsPageState extends State<DetailsPage>
   /// (one may have the focus) but don't play.
   String? _episodesOf;
 
+  /// Starts choosing: down to the episodes.
+  Future<void> _pick() async {
+    if (_seasons.isEmpty) await _load();
+    if (!mounted) return;
+    if (_seasons.isEmpty) return couldNotDownload(context);
+    setState(() => picks ??= {});
+    _toEpisodes();
+  }
+
+  /// Done choosing, or not after all.
+  void _picked() {
+    setState(() => picks = null);
+    _toEpisodes();
+  }
+
+  void _toEpisodes() => WidgetsBinding.instance.addPostFrameCallback(
+    (_) => _episodesSection.currentState?.focusIn(),
+  );
+
   /// Friends' reviews (Honu Social); null: none to show (no plugin, or
   /// not a film or show).
   Reviews? _reviews;
@@ -274,7 +301,6 @@ class _DetailsPageState extends State<DetailsPage>
   @override
   void initState() {
     super.initState();
-    refreshPages.addListener(_load);
     _load();
     _loadReviews();
     // Friends' line: worth a short wait (no jump when it arrives), not more.
@@ -284,10 +310,33 @@ class _DetailsPageState extends State<DetailsPage>
     askSettingsRights();
   }
 
+  double? _split; // the first screen's height, to notice a resize
+
+  /// The window changed size below the first screen, which grew or shrank
+  /// above: stay with the same sections.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final was = _split, now = _split = splitHeight(context);
+    if (was == null || was == now || !_scroll.hasClients) return;
+    // Long enough to scroll there; measured again once it's laid out.
+    _tail = math.max(0, _tail + now - was);
+    if (_scroll.offset < was - 1) return;
+    final to = _scroll.offset + now - was;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final p = _scroll.position;
+      // A jump: the music's disc follows the page's scrolling.
+      p.jumpTo(to.clamp(0, p.maxScrollExtent));
+    });
+  }
+
   Future<void> _loadReviews() async {
     try {
       // Reviews are for films and shows, not single episodes.
       if (_item.isCollection || _item.isEpisode) return;
+      if (storeBuild) await Social.current?.ready;
+      if (Social.current?.tooOld ?? false) return;
       final r = await _jf.socialReviews(_item.id);
       if (mounted) setState(() => _reviews = r);
     } on JellyfinException {
@@ -299,7 +348,6 @@ class _DetailsPageState extends State<DetailsPage>
 
   @override
   void dispose() {
-    refreshPages.removeListener(_load);
     _snap.dispose();
     _scroll.dispose();
     _nextTile.dispose();
@@ -417,7 +465,6 @@ class _DetailsPageState extends State<DetailsPage>
           : (id: id, audio: audioTrack, subtitle: subtitleTrack ?? -1),
       version: versionId,
     );
-    _load(); // positions and "next episode" changed
   }
 
   /// What Play starts: the film, or a series' or collection's next one.
@@ -475,6 +522,7 @@ class _DetailsPageState extends State<DetailsPage>
     }
     final url = item.remoteTrailer;
     if (url == null || !mounted) return;
+    if (storeBuild) return openTrailerLink(context, url);
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TrailerPage(title: item.title, url: url, tint: _tint),
@@ -495,17 +543,13 @@ class _DetailsPageState extends State<DetailsPage>
     // The page that opened this one (a library grid) holds the same item:
     // its menu says the same now. Home's rows follow too.
     widget.item.setUserData(favorite: on);
-    userDataChanged.value++;
-    _load();
+    userDataChanged.value++; // this page too
   }
 
   // Replaces this page, so Back from a "More like this" chain returns to
   // where details was first opened (Home), not through every title.
-  void _open(MediaItem item) => Navigator.of(context).pushReplacement(
-    MaterialPageRoute(
-      builder: (_) => DetailsPage(jellyfin: _jf, item: item),
-    ),
-  );
+  void _open(MediaItem item) => Navigator.of(context)
+      .pushReplacement(MaterialPageRoute(builder: (_) => itemPage(_jf, item)));
 
   // The page's ground in the art's colour (dark, so text keeps its
   // contrast): the background, the band under the back button, the fades.
@@ -527,6 +571,10 @@ class _DetailsPageState extends State<DetailsPage>
         top: _playNode,
         // B with the pod's menu open goes back a level, then closes it.
         first: () {
+          if (menuLevel == null && picks != null) {
+            _picked();
+            return true;
+          }
           if (menuLevel == null) return false;
           openMenu(menuLevel == DetailsLevel.root ? null : DetailsLevel.root);
           return true;
@@ -622,6 +670,7 @@ class _DetailsPageState extends State<DetailsPage>
                                         next: _next,
                                         onPlay: () => _play(item),
                                         onFavorite: _toggleFavorite,
+                                        onDownload: _pick,
                                         onTrailer:
                                             item.hasLocalTrailer ||
                                                 item.remoteTrailer != null
@@ -671,22 +720,16 @@ class _DetailsPageState extends State<DetailsPage>
                                           tint: _tint,
                                           onFriend: Social.current == null
                                               ? null
-                                              : (
-                                                  id,
-                                                ) => Navigator.of(context).push(
-                                                  MaterialPageRoute(
-                                                    builder: (_) => FriendPage(
-                                                      social: Social.current!,
-                                                      friendId: id,
-                                                      onOpen: (item) =>
-                                                          openItem(
-                                                            context,
-                                                            _jf,
-                                                            item,
-                                                          ),
+                                              : (id) => Navigator.of(context)
+                                                    .push(
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            profilePage(
+                                                              Social.current!,
+                                                              id,
+                                                            ),
+                                                      ),
                                                     ),
-                                                  ),
-                                                ),
                                         ),
                                       ),
                                     ),
@@ -713,10 +756,8 @@ class _DetailsPageState extends State<DetailsPage>
                                           onOpen: (e) => Navigator.of(context)
                                               .push(
                                                 MaterialPageRoute(
-                                                  builder: (_) => DetailsPage(
-                                                    jellyfin: _jf,
-                                                    item: e,
-                                                  ),
+                                                  builder: (_) =>
+                                                      itemPage(_jf, e),
                                                 ),
                                               ),
                                           nextId: _next?.id,
@@ -724,6 +765,10 @@ class _DetailsPageState extends State<DetailsPage>
                                           nextNode: _nextTile,
                                           firstNode: _firstTile,
                                           onChanged: _load,
+                                          picks: picks,
+                                          onPicks: (change) =>
+                                              setState(() => change(picks!)),
+                                          onCancel: _picked,
                                         ),
                                       ),
                                     ),
@@ -759,10 +804,7 @@ class _DetailsPageState extends State<DetailsPage>
                                                       ).push(
                                                         MaterialPageRoute(
                                                           builder: (_) =>
-                                                              DetailsPage(
-                                                                jellyfin: _jf,
-                                                                item: f,
-                                                              ),
+                                                              itemPage(_jf, f),
                                                         ),
                                                       ),
                                                   onChanged: _load,
@@ -784,17 +826,16 @@ class _DetailsPageState extends State<DetailsPage>
                                                     // Pushed (not replacing), so Back returns
                                                     // to the collection.
                                                     onSelect: () =>
-                                                        Navigator.of(
-                                                          context,
-                                                        ).push(
-                                                          MaterialPageRoute(
-                                                            builder: (_) =>
-                                                                DetailsPage(
-                                                                  jellyfin: _jf,
-                                                                  item: f,
-                                                                ),
-                                                          ),
-                                                        ),
+                                                        Navigator.of(context)
+                                                            .push(
+                                                              MaterialPageRoute(
+                                                                builder: (_) =>
+                                                                    itemPage(
+                                                                      _jf,
+                                                                      f,
+                                                                    ),
+                                                              ),
+                                                            ),
                                                   ),
                                                 ),
                                             ],
@@ -861,6 +902,28 @@ class _DetailsPageState extends State<DetailsPage>
                       ),
                     ),
                   ),
+                  // In the middle, as on the phone.
+                  if (picks case final picked?) ...[
+                    const PickFade(height: 280),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 50,
+                      child: Center(
+                        child: HonuButton(
+                          lit: true,
+                          label: picked.label,
+                          icon: HonuIcons.download,
+                          onPressed: picked.isEmpty
+                              ? null
+                              : () {
+                                  picked.download(_jf);
+                                  _picked();
+                                },
+                        ),
+                      ),
+                    ),
+                  ],
                   PagePanel(
                     onDismiss: () => openMenu(null),
                     child: menuLevel == null

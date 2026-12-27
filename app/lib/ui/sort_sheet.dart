@@ -4,7 +4,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
-import 'icons.dart';
 import 'sheet.dart';
 import 'theme.dart';
 import 'tokens.dart';
@@ -88,7 +87,7 @@ class _SortSheetState<S> extends State<SortSheet<S>> {
       ),
     );
     Widget chips(List<Widget> children) =>
-        Wrap(spacing: 12, runSpacing: 12, children: children);
+        RowBleed(child: Wrap(spacing: 12, runSpacing: 12, children: children));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
@@ -98,7 +97,7 @@ class _SortSheetState<S> extends State<SortSheet<S>> {
         for (final e in widget.sorts.entries)
           HonuSheetRow(
             label: e.value,
-            icon: e.key == c.sort ? HonuIcons.check : null,
+            trailing: SheetRadio(e.key == c.sort),
             chosen: e.key == c.sort,
             autofocus: e.key == widget.choice.sort,
             onSelect: () => _set((

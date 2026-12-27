@@ -2,7 +2,6 @@
 // player shows on the screen in front. Pages with their own pod say so with
 // [PodPage]; everything else gets the full mini player.
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'focusable.dart';
@@ -52,8 +51,11 @@ class PodLane extends NavigatorObserver with ChangeNotifier {
   final _stack = <Route<dynamic>>[];
   final _modes = <Route<dynamic>, LaneMode>{};
   final _scrolls = <Route<dynamic>, ScrollController>{};
-  final _rises = <Route<dynamic>, double>{};
   bool _pending = false;
+
+  /// A page is in front, not a sheet, menu or dialog.
+  bool get onPage =>
+      _stack.lastOrNull is PageRoute && (_stack.last as PageRoute).opaque;
 
   LaneMode get mode {
     if (_stack.isEmpty) return LaneMode.hidden;
@@ -67,38 +69,15 @@ class PodLane extends NavigatorObserver with ChangeNotifier {
   /// disc moves along).
   ScrollController? get scroll => _stack.isEmpty ? null : _scrolls[_stack.last];
 
-  /// How far the front page's pod has grown upwards (its menu open): the
-  /// nested disc rides up with the pill's top edge.
-  double get rise => _stack.isEmpty ? 0 : _rises[_stack.last] ?? 0;
-
-  void set(
-    Route<dynamic> route,
-    LaneMode mode,
-    ScrollController? scroll, {
-    double rise = 0,
-  }) {
-    if (_modes[route] == mode &&
-        _scrolls[route] == scroll &&
-        (_rises[route] ?? 0) == rise) {
-      return;
-    }
-    final onlyRise = _modes[route] == mode && _scrolls[route] == scroll;
+  void set(Route<dynamic> route, LaneMode mode, ScrollController? scroll) {
+    if (_modes[route] == mode && _scrolls[route] == scroll) return;
     _modes[route] = mode;
     scroll == null ? _scrolls.remove(route) : _scrolls[route] = scroll;
-    _rises[route] = rise;
-    // A pod menu opened by a key press (outside a frame): tell listeners
-    // now, so the disc starts moving in the same frame as the pod.
-    if (onlyRise &&
-        SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
-      notifyListeners();
-    } else {
-      _changed();
-    }
+    _changed();
   }
 
   void clear(Route<dynamic> route) {
     _scrolls.remove(route);
-    _rises.remove(route);
     if (_modes.remove(route) != null) _changed();
   }
 
@@ -152,7 +131,6 @@ class PodPage extends StatefulWidget {
     required this.mode,
     required this.child,
     this.scroll,
-    this.rise = 0,
   });
 
   /// Null outside the app (single-screen tests).
@@ -162,9 +140,6 @@ class PodPage extends StatefulWidget {
 
   /// Set when the page's pod scrolls with the page.
   final ScrollController? scroll;
-
-  /// How far the page's pod has grown upwards (a menu open in it).
-  final double rise;
 
   @override
   State<PodPage> createState() => _PodPageState();
@@ -188,9 +163,7 @@ class _PodPageState extends State<PodPage> {
 
   void _publish() {
     final route = _route;
-    if (route != null) {
-      widget.lane?.set(route, widget.mode, widget.scroll, rise: widget.rise);
-    }
+    if (route != null) widget.lane?.set(route, widget.mode, widget.scroll);
   }
 
   @override

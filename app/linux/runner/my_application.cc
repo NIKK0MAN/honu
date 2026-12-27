@@ -55,9 +55,10 @@ static void my_application_activate(GApplication* application) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   // Steam's Gaming Mode shows the window at the size it asks for: 16:9 for
-  // the TV there, a 1440x900 window on a Linux desktop.
+  // the TV there, filling a Linux desktop (1440x900 once made smaller).
   const gboolean gaming = g_getenv("GAMESCOPE_WAYLAND_DISPLAY") != NULL;
   gtk_window_set_default_size(window, gaming ? 1280 : 1440, gaming ? 720 : 900);
+  if (!gaming) gtk_window_maximize(window);
 
   // If you want to use a header bar, uncomment the following lines.
   // Header bars are commonly used in GNOME based desktop environments and

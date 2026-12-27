@@ -2,16 +2,16 @@
 // and its rows. Sheet: 596 wide, inside the TV-safe area, 40 px corners,
 // glass-strong with the one live blur on screen. B / Esc closes it and focus
 // returns to the control that opened it (Flutter restores route focus).
+import 'dart:async';
 import 'dart:math' as math;
 
-import 'controls.dart';
-
-import 'dart:async';
-
-import 'package:flutter/rendering.dart' show OverflowBoxFit;
+import 'package:flutter/rendering.dart'
+    show BoxHitTestResult, OverflowBoxFit, RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../phone/phone_ui.dart' show PhoneArtPage, phoneRowsSide;
+import 'controls.dart';
 import 'focusable.dart';
 import 'icons.dart';
 import 'layout.dart';
@@ -116,6 +116,8 @@ Future<T?> showHonuSheet<T>(
     );
   }
   if (PanelHost.of(context) case final host? when !glass) {
+    // An iPad's page beside its art: the panel is in the page's column.
+    final left = PhoneArtPage.beside(context) ?? 0;
     return navigator.push<T>(
       PageRouteBuilder<T>(
         opaque: false,
@@ -125,14 +127,21 @@ Future<T?> showHonuSheet<T>(
         transitionDuration: SidePanel.duration(slide: !host.covered),
         reverseTransitionDuration: const Duration(milliseconds: 200),
         pageBuilder: (context, anim, _) => themes.wrap(
-          _Keys(
-            child: SidePanel(
-              animation: anim,
-              slide: !host.covered,
-              top: host.top,
-              ground: host.ground,
-              onDismiss: () => Navigator.of(context).maybePop(),
-              child: child,
+          Padding(
+            padding: EdgeInsets.only(left: left),
+            child: PhoneArtPage.column(
+              context,
+              left,
+              _Keys(
+                child: SidePanel(
+                  animation: anim,
+                  slide: !host.covered,
+                  top: host.top,
+                  ground: host.ground,
+                  onDismiss: () => Navigator.of(context).maybePop(),
+                  child: child,
+                ),
+              ),
             ),
           ),
         ),
@@ -338,7 +347,6 @@ class SidePanel extends StatelessWidget {
     required this.child,
     required this.onDismiss,
     this.slide = true,
-    this.scroll = true,
     this.top,
     this.ground,
   });
@@ -360,8 +368,6 @@ class SidePanel extends StatelessWidget {
   /// open underneath; only the content fades).
   final bool slide;
 
-  /// The panel scrolls its content (false: [child] scrolls itself).
-  final bool scroll;
   final VoidCallback onDismiss;
   final Widget child;
 
@@ -430,9 +436,10 @@ class SidePanel extends StatelessWidget {
                   ).animate(content),
                   child: _Surface(
                     SheetSurface.panel,
-                    child: scroll
-                        ? KeyboardHost(padding: padding(context), child: child)
-                        : Padding(padding: padding(context), child: child),
+                    child: KeyboardHost(
+                      padding: padding(context),
+                      child: child,
+                    ),
                   ),
                 ),
               ),
@@ -514,10 +521,11 @@ extension on SidePanel {
                   builder: (context, box) {
                     // Laid out on a canvas 1/k as big, then scaled down.
                     final w = box.maxWidth / k, h = box.maxHeight / k;
+                    final side = 24 + phoneRowsSide(context);
                     final pad = EdgeInsets.fromLTRB(
-                      24 / k,
+                      side / k,
                       28 / k,
-                      24 / k,
+                      side / k,
                       (16 + bottom) / k,
                     );
                     return ClipRect(
@@ -540,9 +548,7 @@ extension on SidePanel {
                               top: top,
                               child: _Surface(
                                 SheetSurface.panel,
-                                child: scroll
-                                    ? KeyboardHost(padding: pad, child: child)
-                                    : Padding(padding: pad, child: child),
+                                child: KeyboardHost(padding: pad, child: child),
                               ),
                             ),
                           ),
@@ -629,15 +635,34 @@ class _PlasticCard extends StatelessWidget {
   }
 }
 
-/// A row on a panel or glass sheet: its own padding bleeds into the
-/// sheet's, so its text lines up with the headers and fields above it.
+/// Anything filled on a panel or glass sheet (a row's highlight, a field, a
+/// button across, chips): reaches [by] past the sheet's text on both sides. So every
+/// fill shares one edge, and the text in them the headings'. Several side by
+/// side go in one of these; those inside it then stay where they are.
 class RowBleed extends StatelessWidget {
-  const RowBleed({super.key, required this.by, required this.child});
-  final double by;
+  const RowBleed({super.key, this.onPage = false, required this.child});
+
+  /// Not on a sheet, but a page's own list (Settings').
+  final bool onPage;
   final Widget child;
 
+  static const by = 24.0;
+
+  /// Whether [context] is inside one: a label there lines up with the text in
+  /// the fill below it.
+  static bool around(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_Bled>() != null;
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) =>
+      !around(context) &&
+          (onPage ||
+              sheetSurface(context) == SheetSurface.panel ||
+              sheetSurface(context) == SheetSurface.glass)
+      ? _Bled(child: _bleed())
+      : child;
+
+  Widget _bleed() => LayoutBuilder(
     builder: (context, box) => box.hasBoundedWidth
         ? OverflowBox(
             fit: OverflowBoxFit.deferToChild,
@@ -647,6 +672,41 @@ class RowBleed extends StatelessWidget {
           )
         : child,
   );
+}
+
+/// Round a sheet's content: what [RowBleed] draws outside it takes clicks and
+/// taps too (Flutter looks for none outside the content's own box).
+class RowReach extends SingleChildRenderObjectWidget {
+  const RowReach({super.key, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderRowReach();
+}
+
+class _RenderRowReach extends RenderProxyBox {
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final x = position.dx;
+    if (size.contains(position) ||
+        x < -RowBleed.by ||
+        x > size.width + RowBleed.by) {
+      return super.hitTest(result, position: position);
+    }
+    // Beside it: as a tap on its edge.
+    final edge = x < 0 ? 0.0 : size.width - 1;
+    return result.addWithPaintOffset(
+      offset: Offset(x - edge, 0),
+      position: position,
+      hitTest: (result, at) => super.hitTest(result, position: at),
+    );
+  }
+}
+
+class _Bled extends InheritedWidget {
+  const _Bled({required super.child});
+
+  @override
+  bool updateShouldNotify(_Bled old) => false;
 }
 
 /// The corner of a focus fill on [surface]: a pill, but in a group's box.
@@ -770,11 +830,15 @@ class HonuSheetRow extends StatelessWidget {
     this.autofocus = false,
     this.trailing,
     this.chosen,
+    this.danger = false,
   });
 
   final String label;
   final VoidCallback onSelect;
   final HonuIcons? icon;
+
+  /// Deletes something (in the error colour).
+  final bool danger;
 
   /// On the right: a tick, a radio ([SheetRadio]).
   final Widget? trailing;
@@ -801,21 +865,25 @@ class HonuSheetRow extends StatelessWidget {
     raised: false,
     trailing: trailing,
     chosen: chosen,
+    danger: danger,
   );
 }
 
-/// A radio for a sheet row: a ring, filled when chosen. It takes the row's
-/// text colour (dark on a lit row).
+/// One of several: a ring at the row's end, sage and filled when chosen, so
+/// the names never move to make room for a mark. Every menu and sheet uses
+/// it, on every screen; [PickMark] where more than one can be.
 class SheetRadio extends StatelessWidget {
   const SheetRadio(this.on, {super.key});
   final bool on;
 
   @override
   Widget build(BuildContext context) {
-    final lit = OnFocusFill.of(context);
-    final ink = on && !lit
-        ? context.colors.accentSage
-        : DefaultTextStyle.of(context).style.color!;
+    final c = context.colors;
+    final ink = OnFocusFill.of(context)
+        ? c.focusOn
+        : on
+        ? c.accentSage
+        : c.textOnPlastic;
     return Container(
       width: 22,
       height: 22,
@@ -829,6 +897,43 @@ class SheetRadio extends StatelessWidget {
               width: 10,
               height: 10,
               decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+            )
+          : null,
+    );
+  }
+}
+
+/// Any number of several (episodes to download, friends to invite): a disc
+/// with a tick once it is picked, an empty ring before.
+class PickMark extends StatelessWidget {
+  const PickMark(this.on, {super.key, this.size = 26});
+  final bool on;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final lit = OnFocusFill.of(context);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: !on
+            ? null
+            : lit
+            ? c.focusOn
+            : c.focusFill,
+        border: on
+            ? null
+            : Border.all(color: lit ? c.focusOn : c.textSecondary, width: 1.5),
+      ),
+      child: on
+          ? HonuIcon(
+              HonuIcons.check,
+              size: size * 0.62,
+              color: lit ? c.focusFill : c.focusOn,
             )
           : null,
     );
@@ -864,7 +969,7 @@ class HonuSettingsRow extends StatelessWidget {
     final grouped = sheetSurface(context) == SheetSurface.group;
     return _Row(
       height: grouped ? 72 : 76,
-      padding: grouped ? 24 : 28,
+      padding: 24,
       label: label,
       labelStyle: HonuText.body,
       value: value,
@@ -893,8 +998,10 @@ class _Row extends StatelessWidget {
     this.trailing,
     this.chosen,
     this.on,
+    this.danger = false,
   });
 
+  final bool danger;
   final bool? chosen, on;
   final double height;
   final double padding;
@@ -928,14 +1035,21 @@ class _Row extends StatelessWidget {
       toggled: on,
       builder: (context, focused) {
         final content = Container(
-          height: compact ? 48 : height,
+          // On a phone, drawn smaller: 68 is a thumb's 44.
+          height: compact ? 48 : math.max(height, phoneLayout ? 68 : 0),
           padding: EdgeInsets.symmetric(horizontal: compact ? 16 : padding),
           decoration: BoxDecoration(
             color: focused && !plastic && !raised ? c.focusFill : null,
             borderRadius: BorderRadius.circular(rowRadius(surface)),
           ),
           child: DefaultTextStyle.merge(
-            style: TextStyle(color: focused ? c.focusOn : c.textPrimary),
+            style: TextStyle(
+              color: focused
+                  ? c.focusOn
+                  : danger
+                  ? c.error
+                  : c.textPrimary,
+            ),
             child: OnFocusFill(
               active: focused,
               child: LayoutBuilder(
@@ -954,7 +1068,13 @@ class _Row extends StatelessWidget {
                     // rest, and a long one scrolls while the row is focused.
                     ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxWidth: box.maxWidth - (compact ? 64 : 140),
+                        maxWidth:
+                            box.maxWidth -
+                            (compact
+                                ? 64
+                                : value == null && trailing == null
+                                ? 72
+                                : 140),
                       ),
                       child: Text(
                         label,
@@ -993,11 +1113,8 @@ class _Row extends StatelessWidget {
             : _Lit(on: plastic && focused, child: content);
       },
     );
-    // On glass the text lines up with the header; on a side panel the fill
-    // does, with the fields and buttons (the panel's content edges).
-    return !raised && surface == SheetSurface.glass
-        ? RowBleed(by: padding, child: row)
-        : row;
+    // The text lines up with the heading above it; the fill reaches out.
+    return RowBleed(child: row);
   }
 }
 

@@ -372,7 +372,7 @@ class _PhoneMusicState extends State<PhoneMusic>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         settings: noSwipeBack,
-        builder: (_) => ExplorePage.music(
+        builder: (context) => ExplorePage.music(
           jellyfin: _jf,
           libraryId: widget.library.id,
           query: (
@@ -381,7 +381,7 @@ class _PhoneMusicState extends State<PhoneMusic>
             genre: c.genre,
             decade: c.decade,
           ),
-          onOpen: _open,
+          onOpen: (a) => openPhoneAlbum(context, _jf, a),
         ),
       ),
     );
@@ -626,8 +626,8 @@ class _PhoneMusicState extends State<PhoneMusic>
               ),
               child: bar,
             ),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            child: PhoneTap(
+              label: 'Search',
               onTap: () => openPhoneSearch(context, _jf, music: true),
               child: AbsorbPointer(
                 child: PhoneSearchBar(
@@ -805,7 +805,10 @@ class _PhoneMusicState extends State<PhoneMusic>
               // The first starts where the other views' cases do.
               PhoneHeading(title, top: i == 0 ? 12 : 28),
               SizedBox(
-                height: 120 + textRoom(context, 42 + phoneTitleLine),
+                height:
+                    phoneTile(context, 112) +
+                    8 +
+                    textRoom(context, 42 + phoneTitleLine),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -814,7 +817,7 @@ class _PhoneMusicState extends State<PhoneMusic>
                   itemBuilder: (_, i) => PhoneMusicTile(
                     jellyfin: _jf,
                     item: items[i],
-                    width: 112,
+                    width: phoneTile(context, 112),
                     onTap: () => _open(items[i]),
                     onHold: () => _hold(items[i]),
                   ),
@@ -872,6 +875,7 @@ class _PhoneMusicState extends State<PhoneMusic>
   }
 
   Widget _newPlaylist(HonuColors c, double w) => PhoneTap(
+    look: PhoneLook.art,
     label: 'New playlist',
     onTap: () async {
       final id = await showNewPlaylist(context, _jf);
@@ -887,12 +891,14 @@ class _PhoneMusicState extends State<PhoneMusic>
     },
     child: Column(
       children: [
-        Container(
-          width: w,
-          height: w,
-          decoration: BoxDecoration(color: c.surfaceGlass),
-          child: Center(
-            child: HonuIcon(HonuIcons.plus, size: 28, color: c.textPrimary),
+        PhoneArtRim(
+          child: Container(
+            width: w,
+            height: w,
+            decoration: BoxDecoration(color: c.surfaceGlass),
+            child: Center(
+              child: HonuIcon(HonuIcons.plus, size: 28, color: c.textPrimary),
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -988,6 +994,7 @@ class PhoneMusicTile extends StatelessWidget {
 
   Widget _body(HonuColors c, Widget art) {
     return PhoneTap(
+      look: PhoneLook.art,
       label: spokenItem(item),
       onTap: onTap,
       onHold: onHold,
@@ -998,7 +1005,9 @@ class PhoneMusicTile extends StatelessWidget {
           children: [
             SizedBox.square(
               dimension: width,
-              child: round ? ClipOval(child: art) : art,
+              child: round
+                  ? PhoneArtRim(round: true, child: ClipOval(child: art))
+                  : art,
             ),
             const SizedBox(height: 6),
             Text(

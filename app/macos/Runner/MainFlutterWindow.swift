@@ -4,6 +4,7 @@ import MediaPlayer
 
 class MainFlutterWindow: NSWindow {
   private var desktop: FlutterMethodChannel?
+  private var settingsReady = false
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -14,9 +15,13 @@ class MainFlutterWindow: NSWindow {
     self.titlebarAppearsTransparent = true
     self.titleVisibility = .hidden
     self.styleMask.insert(.fullSizeContentView)
-    self.minSize = NSSize(width: 1024, height: 640)
+    // Narrower than 1000, Honu shows the phone's pages (layout_mode.dart).
+    self.minSize = NSSize(width: 375, height: 640)
     self.setContentSize(NSSize(width: 1440, height: 900))
     self.center()
+    // Opens filling the screen; the size above is what a double-click on the
+    // title bar brings back.
+    self.zoom(nil)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
@@ -40,6 +45,16 @@ class MainFlutterWindow: NSWindow {
     }
 
     super.awakeFromNib()
+  }
+
+  /// Honu › Settings… in the menu bar; greyed out when Honu can't open it.
+  @objc func openSettings(_ sender: Any?) {
+    desktop?.invokeMethod("command", arguments: ["name": "settings"])
+  }
+
+  override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    if item.action == #selector(openSettings(_:)) { return settingsReady }
+    return super.validateMenuItem(item)
   }
 
   /// Honu draws under the see-through title bar, so a double-click there
@@ -70,6 +85,9 @@ class MainFlutterWindow: NSWindow {
       result(nil)
     case "reduceMotion":
       result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    case "settingsMenu":
+      settingsReady = call.arguments as? Bool ?? false
+      result(nil)
     case "nowPlaying":
       nowPlaying(call.arguments as? [String: Any])
       result(nil)

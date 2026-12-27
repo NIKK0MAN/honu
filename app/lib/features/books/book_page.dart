@@ -5,6 +5,8 @@
 // Read opens EPUBs and PDFs in the skim reader.
 import 'package:material_ui/material_ui.dart';
 
+import '../downloads/download_parts.dart';
+import '../open_page.dart';
 import '../playback/play.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
@@ -13,7 +15,6 @@ import '../../ui/controls.dart';
 import '../../ui/fitted_title.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
-import '../../ui/tv_canvas.dart';
 import '../../ui/long_text.dart';
 import '../../ui/message.dart';
 import '../../ui/pod.dart';
@@ -26,7 +27,6 @@ import '../library/edit_item.dart';
 import '../onboarding/services.dart';
 import 'book_files.dart';
 import 'book_pages.dart';
-import 'reader_page.dart';
 
 class BookPage extends StatefulWidget {
   const BookPage({super.key, required this.jellyfin, required this.book});
@@ -89,24 +89,48 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
       );
       return;
     }
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        // Its two pages always whole, whatever the window (their text has a
-        // size setting of its own).
-        builder: (_) => TvCanvas(
-          width: designWidth,
-          child: ReaderPage(jellyfin: _jf, book: _book),
-        ),
-      ),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => readerPage(_jf, _book)));
     if (mounted) setState(() {}); // your new place, in the pod
   }
 
-  /// Download: a copy to keep, in ~/Books.
+  /// The desktop: kept in Honu to read offline, or a file of your own.
+  void _pickDownload() {
+    final keep = downloadChoice(_jf, [_book]);
+    showHonuSheet<void>(
+      context,
+      Builder(
+        builder: (sheet) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            HonuSheetHeader(eyebrow: _book.name, title: 'Download'),
+            const SizedBox(height: 16),
+            for (final (icon, label, act) in [
+              (keep.icon, keep.label, keep.act),
+              (HonuIcons.book, 'Save a copy as a file', _download),
+            ])
+              HonuSheetRow(
+                label: label,
+                icon: icon,
+                danger: keep.danger && icon == keep.icon,
+                autofocus: icon == keep.icon,
+                onSelect: () {
+                  Navigator.of(sheet).pop();
+                  act();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Download: a copy to keep.
   Future<void> _download() async {
     try {
       final file = await saveBookCopy(_jf, _book);
-      if (mounted) _say('Downloaded', 'Saved to ${file.path}');
+      if (mounted && file != null) _say('Downloaded', 'Saved to ${file.path}');
     } on Object {
       if (mounted) {
         _say('Couldn’t download', 'Check the connection and try again.');
@@ -278,11 +302,6 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
                       spacing: 8,
                       children: [
                         PodButton(
-                          icon: HonuIcons.download,
-                          semanticLabel: 'Download',
-                          onPressed: _download,
-                        ),
-                        PodButton(
                           icon: HonuIcons.heart,
                           semanticLabel: book.isFavorite
                               ? 'Remove from favourites'
@@ -295,7 +314,19 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
                             child: BookPodText(jellyfin: _jf, book: book),
                           ),
                         ),
-                        librarySettingsButton(),
+                        if (canDownload)
+                          DownloadButton(
+                            jellyfin: _jf,
+                            items: [_book],
+                            onPressed: _pickDownload,
+                          )
+                        else
+                          PodButton(
+                            icon: HonuIcons.download,
+                            semanticLabel: 'Download',
+                            onPressed: _download,
+                          ),
+                        ?librarySettingsButton(),
                       ],
                     ),
                   ),

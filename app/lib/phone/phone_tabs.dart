@@ -75,41 +75,45 @@ class PhoneTabsPill extends StatelessWidget {
 
   Widget _tab(HonuColors c, String id, String name) {
     return PhoneTap(
+      look: PhoneLook.face,
       label: name,
       selected: id == chosen,
       onTap: () => onChoose(id),
       // The pill's whole height takes the tap, the face inset in it.
-      child: PhonePress(
-        onTap: () => onChoose(id),
-        builder: (context, down) => Container(
-          height: phoneControl,
-          padding: const EdgeInsets.symmetric(vertical: _tabInset),
-          child: () {
-            final label = Container(
-              alignment: Alignment.center,
-              padding: EdgeInsets.symmetric(horizontal: room),
-              child: Text(
-                maxLines: 1,
-                softWrap: false,
-                name,
-                style:
-                    (id == chosen
-                            ? HonuPhoneText.bodyMedium
-                            : HonuPhoneText.body)
-                        .copyWith(
-                          fontSize: 13,
-                          color: down
-                              ? c.focusOn
-                              : id == chosen
-                              ? c.textPrimary
-                              : quiet ?? c.textOnPlastic,
-                        ),
-              ),
-            );
-            return down || id == chosen
-                ? PhoneFace(lit: down, chosen: !down, child: label)
-                : label;
-          }(),
+      // (One stop for the Tab key, not two.)
+      child: ExcludeFocus(
+        child: PhonePress(
+          onTap: () => onChoose(id),
+          builder: (context, down) => Container(
+            height: phoneControl,
+            padding: const EdgeInsets.symmetric(vertical: _tabInset),
+            child: () {
+              final label = Container(
+                alignment: Alignment.center,
+                padding: EdgeInsets.symmetric(horizontal: room),
+                child: Text(
+                  maxLines: 1,
+                  softWrap: false,
+                  name,
+                  style:
+                      (id == chosen
+                              ? HonuPhoneText.bodyMedium
+                              : HonuPhoneText.body)
+                          .copyWith(
+                            fontSize: 13,
+                            color: down
+                                ? c.focusOn
+                                : id == chosen
+                                ? c.textPrimary
+                                : quiet ?? c.textOnPlastic,
+                          ),
+                ),
+              );
+              return down || id == chosen
+                  ? PhoneFace(lit: down, chosen: !down, child: label)
+                  : label;
+            }(),
+          ),
         ),
       ),
     );
@@ -190,11 +194,13 @@ class _SlidingTabsState extends State<_SlidingTabs> {
                     width: tab,
                     height: phoneControl,
                     child: PhoneTap(
+                      look: PhoneLook.face,
                       label: name,
                       selected: i == at,
                       onTap: () => widget.onChoose(id),
-                      child: Center(
-                        child: Text(
+                      child: PhoneTabFace(
+                        size: Size(tab, phoneControlFace),
+                        builder: (lit_) => Text(
                           name,
                           maxLines: 1,
                           softWrap: false,
@@ -204,7 +210,9 @@ class _SlidingTabsState extends State<_SlidingTabs> {
                                       : HonuPhoneText.body)
                                   .copyWith(
                                     fontSize: 13,
-                                    color: i == lit
+                                    color: lit_
+                                        ? c.focusOn
+                                        : i == lit
                                         ? c.textPrimary
                                         : c.textOnPlastic,
                                   ),

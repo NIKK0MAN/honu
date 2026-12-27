@@ -6,8 +6,10 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/open_page.dart';
 import '../core/jellyfin/jellyfin_client.dart';
 import '../features/social/edit_profile.dart';
+import '../features/social/report.dart';
 import '../features/social/social.dart';
 import '../ui/blurhash.dart';
 import '../ui/icons.dart';
@@ -15,7 +17,6 @@ import '../ui/nav.dart';
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../ui/user_face.dart';
-import 'phone_album.dart';
 import 'phone_details.dart';
 import 'phone_downloads.dart' show PhoneOffline;
 import 'phone_menu.dart';
@@ -29,11 +30,8 @@ import '../ui/stars.dart';
 void openPhoneProfile(BuildContext context, Jellyfin jf, String id) {
   final social = Social.current;
   if (social == null) return;
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => PhoneFriend(social: social, friendId: id),
-    ),
-  );
+  Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => profilePage(social, id)));
 }
 
 /// Friends who watched [item], under its poster: a tap opens the one's
@@ -172,11 +170,8 @@ class _PhoneFriendState extends State<PhoneFriend> {
   }
 
   void _open(MediaItem item) => item.isAlbum
-      ? Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => PhoneAlbum(jellyfin: _jf, album: item),
-          ),
-        )
+      ? Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => itemPage(_jf, item)))
       : openPhoneItem(context, _jf, item);
 
   @override
@@ -202,13 +197,8 @@ class _PhoneFriendState extends State<PhoneFriend> {
           final name = me ? (_jf.userName ?? '') : friend?.name ?? '';
           final status = me ? widget.social.mine : friend?.status;
           final line = [
-            switch (status) {
-              HonuStatus.online => 'Online',
-              HonuStatus.away => 'Away',
-              HonuStatus.doNotDisturb => 'Do not disturb',
-              HonuStatus.invisible when me => 'Invisible',
-              _ => 'Offline',
-            },
+            // Invisible is only ever your own to see.
+            statusName(status == HonuStatus.invisible && !me ? null : status),
             if (friend?.watching case final w?) '${friend!.doing} $w',
           ].join(' · ');
           UserFace face() => UserFace(
@@ -279,20 +269,6 @@ class _PhoneFriendState extends State<PhoneFriend> {
                                   ),
                                 ],
                               ),
-                              // Your own page: change your name and
-                              // picture (M23).
-                              if (me)
-                                PhoneChip(
-                                  label: 'Edit profile',
-                                  icon: HonuIcons.pencil,
-                                  onPressed: () => editProfile(
-                                    context,
-                                    _jf,
-                                    changed: () {
-                                      if (mounted) setState(() {});
-                                    },
-                                  ),
-                                ),
                             ],
                           ),
                         ),
@@ -325,11 +301,52 @@ class _PhoneFriendState extends State<PhoneFriend> {
               ),
               const PhoneClockShade(),
               Positioned(left: 24, top: top + 8, child: const PhoneBack()),
+              // Your own page: change your name and picture (M23).
+              if (me)
+                Positioned(
+                  right: 24,
+                  top: top + 8,
+                  child: PhoneChip(
+                    label: 'Edit profile',
+                    icon: HonuIcons.pencil,
+                    control: true,
+                    onPressed: () => editProfile(
+                      context,
+                      _jf,
+                      changed: () {
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                ),
+              if (friend != null && widget.social.blocked != null)
+                Positioned(
+                  right: 24,
+                  top: top + 8,
+                  child: PhoneIconButton(
+                    icon: HonuIcons.more,
+                    semanticLabel: 'Report or block',
+                    onPressed: () => _report(friend),
+                  ),
+                ),
             ],
           );
         },
       ),
     );
+  }
+
+  Future<void> _report(Friend friend) async {
+    await reportOrBlock(
+      context,
+      widget.social,
+      id: friend.id,
+      name: friend.name,
+    );
+    // Blocked: there's no page of theirs to be on.
+    if (mounted && !widget.social.friends.any((f) => f.id == friend.id)) {
+      await Navigator.of(context).maybePop();
+    }
   }
 
   /// Albums square, as in Music; films, shows and books as posters, with
@@ -338,8 +355,10 @@ class _PhoneFriendState extends State<PhoneFriend> {
     final albums = items.every((i) => i.isAlbum);
     return SizedBox(
       height: albums
-          ? 120 + textRoom(context, 42 + phoneTitleLine)
-          : 173 + textRoom(context, 49 + phoneTitleLine),
+          ? phoneTile(context, 112) + 8 + textRoom(context, 42 + phoneTitleLine)
+          : phoneTile(context, 165) +
+                8 +
+                textRoom(context, 49 + phoneTitleLine),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -351,12 +370,14 @@ class _PhoneFriendState extends State<PhoneFriend> {
             return PhoneMusicTile(
               jellyfin: _jf,
               item: item,
-              width: 112,
+              width: phoneTile(context, 112),
               onTap: () => _open(item),
               onHold: () => showPhoneHoldMenu(context, _jf, item),
             );
           }
           return PhoneTap(
+            look: PhoneLook.art,
+
             label: spokenItem(item, switch (_stars[item.id]) {
               final s? => spokenStars(s),
               null => null,
@@ -366,6 +387,7 @@ class _PhoneFriendState extends State<PhoneFriend> {
             child: PhonePoster(
               jellyfin: _jf,
               item: item,
+              width: phoneTile(context, 110),
               // Out of five, as the stars show it.
               under: switch (_stars[item.id]) {
                 final s? => '★ ${(s / 2).toStringAsFixed(s % 2 == 0 ? 0 : 1)}',

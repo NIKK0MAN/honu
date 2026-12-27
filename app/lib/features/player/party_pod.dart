@@ -114,7 +114,6 @@ class _PartyPodState extends State<PartyPod> {
                       color: c.textPrimary,
                     ),
                   ),
-                  // As a jam's line on the TV's mini player.
                   // Scrolls through when it doesn't fit, as the TV's.
                   HonuMarquee(
                     HonuText.label(

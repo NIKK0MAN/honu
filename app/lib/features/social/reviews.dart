@@ -18,6 +18,7 @@ import '../../ui/field.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
+import '../../ui/motion.dart';
 import '../../ui/nav.dart';
 import '../../ui/plastic.dart';
 import '../../ui/pod.dart';
@@ -27,6 +28,8 @@ import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../../ui/user_face.dart';
 import '../note.dart';
+import 'report.dart';
+import 'social.dart';
 
 /// The Friends section's heading: "Friends · ★ 4.5" (out of five).
 String reviewsTitle(Reviews r) => r.average == null
@@ -143,6 +146,21 @@ class _ReviewCardsState extends State<ReviewCards> {
   static const _mine = '';
   String? _open; // whose review is open: a user id, or [_mine]
 
+  String get _kept => 'reviews ${widget.item.id}';
+
+  // The window changed size: the one that was open.
+  @override
+  void initState() {
+    super.initState();
+    _open = carriedOver(_kept);
+  }
+
+  @override
+  void deactivate() {
+    carryOver(_kept, _open);
+    super.deactivate();
+  }
+
   @override
   Widget build(BuildContext context) {
     final mine = widget.reviews.reviews.where((r) => r.mine).firstOrNull;
@@ -176,7 +194,9 @@ class _ReviewCardsState extends State<ReviewCards> {
                 opacity: dim ? 0.5 : 1,
                 child: _FriendReview(
                   jellyfin: widget.jellyfin,
+                  item: widget.item,
                   review: r,
+                  onChanged: widget.onChanged,
                   tint: widget.tint,
                   open: _open == r.userId,
                   onToggle: () => setState(
@@ -255,8 +275,14 @@ Widget _button(HonuIcons icon, String label, VoidCallback onPressed) =>
     );
 
 /// An open review's contents under the pill's part: [body] (three
-/// lines), [count] bottom left and [post] bottom right.
-Widget _inside({required Widget body, Widget? count, Widget? post}) => Stack(
+/// lines), [count] bottom left and [post] bottom right; [more] on the low
+/// part of the top edge.
+Widget _inside({
+  required Widget body,
+  Widget? count,
+  Widget? post,
+  Widget? more,
+}) => Stack(
   clipBehavior: Clip.none,
   children: [
     Positioned(
@@ -266,6 +292,7 @@ Widget _inside({required Widget body, Widget? count, Widget? post}) => Stack(
       height: _lines * 3,
       child: body,
     ),
+    if (more != null) Positioned(right: 14, top: 44, child: more),
     if (post != null)
       Positioned(
         left: 28,
@@ -378,11 +405,15 @@ class _Grow extends StatelessWidget {
     this.inside,
     this.lit = false,
     this.at,
+    this.onGrown,
   });
 
   /// Where it is, from pill (0) to card (1), when something else drives
   /// it; otherwise it animates to [open] itself.
   final double? at;
+
+  /// It has finished opening.
+  final VoidCallback? onGrown;
 
   final bool open;
   final double tab;
@@ -399,6 +430,7 @@ class _Grow extends StatelessWidget {
       tween: Tween(end: open ? 1.0 : 0.0),
       duration: HonuPod.growTime,
       curve: HonuPod.growCurve,
+      onEnd: open ? onGrown : null,
       builder: (context, t, _) => _at(t),
     ),
   };
@@ -457,7 +489,9 @@ class _Lit extends CustomPainter {
 class _FriendReview extends StatefulWidget {
   const _FriendReview({
     required this.jellyfin,
+    required this.item,
     required this.review,
+    required this.onChanged,
     required this.tint,
     required this.open,
     required this.onToggle,
@@ -465,7 +499,9 @@ class _FriendReview extends StatefulWidget {
   });
 
   final Jellyfin jellyfin;
+  final MediaItem item;
   final Review review;
+  final VoidCallback onChanged;
   final Color? tint;
   final bool open;
   final VoidCallback onToggle;
@@ -486,6 +522,20 @@ class _FriendReviewState extends State<_FriendReview> {
     if (widget.open && !old.open) _node.requestFocus();
   }
 
+  /// Focusing it brought the pill into view; the card is wider, and Report
+  /// or block is at its far end.
+  void _showAll() {
+    if (!mounted) return;
+    Scrollable.maybeOf(context)?.position.ensureVisible(
+      context.findRenderObject()!,
+      alignment: 0.5,
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -499,6 +549,9 @@ class _FriendReviewState extends State<_FriendReview> {
     final words = r.text?.trim() ?? '';
     final has = words.isNotEmpty;
     final stars = '${r.stars / 2} stars';
+    // On the TV, from their page.
+    final social = Social.current;
+    final report = desktopLayout && social?.blocked != null;
     final head = _head(
       context,
       jellyfin: widget.jellyfin,
@@ -512,7 +565,7 @@ class _FriendReviewState extends State<_FriendReview> {
           ? _button(HonuIcons.up, 'Close', widget.onToggle)
           : _button(
               HonuIcons.lines,
-              "Read ${r.name}'s review",
+              'Read ${r.name}’s review',
               widget.onToggle,
             ),
     );
@@ -528,7 +581,7 @@ class _FriendReviewState extends State<_FriendReview> {
           focusNode: _node,
           labelled: false, // its own buttons are inside
           semanticLabel: widget.open
-              ? "${r.name}'s review, $stars: $words"
+              ? '${r.name}’s review, $stars: $words'
               : has
               ? '${r.name}, $stars, with a review'
               : '${r.name}, $stars',
@@ -539,6 +592,7 @@ class _FriendReviewState extends State<_FriendReview> {
               : (widget.onProfile ?? () {}),
           builder: (context, lit) => _Grow(
             open: widget.open,
+            onGrown: _showAll,
             tab: has ? _withButton : _bare,
             height: _openHeight(),
             tint: widget.tint,
@@ -547,6 +601,19 @@ class _FriendReviewState extends State<_FriendReview> {
             inside: !has
                 ? null
                 : _inside(
+                    more: !report
+                        ? null
+                        : _button(HonuIcons.more, 'Report or block', () async {
+                            if (await reportOrBlock(
+                              context,
+                              social!,
+                              id: r.userId,
+                              name: r.name,
+                              item: widget.item,
+                            )) {
+                              widget.onChanged();
+                            }
+                          }),
                     body: _Scrolls(
                       controller: _scroll,
                       child: SingleChildScrollView(
@@ -623,8 +690,21 @@ class _YourReviewState extends State<_YourReview>
     duration: HonuPod.growTime * 2,
     value: widget.open ? 1 : 0,
   );
-  late double _stars = widget.mine?.stars ?? 0;
-  late final _words = TextEditingController(text: widget.mine?.text ?? '');
+  String get _kept => 'review ${widget.item.id}';
+
+  /// What was being written as the window changed size.
+  late final _was = carriedOver<({double stars, String words})>(_kept);
+  late double _stars = _was?.stars ?? widget.mine?.stars ?? 0;
+  late final _words = TextEditingController(
+    text: _was?.words ?? widget.mine?.text ?? '',
+  );
+
+  @override
+  void deactivate() {
+    carryOver(_kept, widget.open ? (stars: _stars, words: _words.text) : null);
+    super.deactivate();
+  }
+
   final _node = FocusNode();
   final _pillNode = FocusNode();
   final _keysScope = FocusScopeNode(); // TV: the open keyboard keeps focus
@@ -694,7 +774,7 @@ class _YourReviewState extends State<_YourReview>
       }
       widget.onChanged();
       return true;
-    } on JellyfinException {
+    } on JellyfinException catch (e) {
       // Left as it was, to try again.
       if (mounted) {
         unawaited(
@@ -702,7 +782,10 @@ class _YourReviewState extends State<_YourReview>
             context,
             eyebrow: 'Your review',
             title: 'Couldn’t save your review',
-            body: 'The server didn’t answer. Try again in a moment.',
+            body: e.badWords
+                ? 'It has a word that isn’t allowed here. Change it, then post '
+                      'again.'
+                : 'The server didn’t answer. Try again in a moment.',
           ),
         );
       }
@@ -722,6 +805,17 @@ class _YourReviewState extends State<_YourReview>
       }
       return;
     }
+    if (_stars <= 0 &&
+        !await askFirst(
+          context,
+          eyebrow: 'Your review',
+          title: 'Delete your review?',
+          body: 'Its stars and words go for everyone.',
+          yes: 'Delete it',
+        )) {
+      return;
+    }
+    if (!mounted) return;
     final words = _words.text.trim();
     if (await _save(_stars, words.isEmpty ? null : words)) widget.onClose();
   }

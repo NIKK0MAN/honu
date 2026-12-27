@@ -1,12 +1,15 @@
 // Book files on this device: the reader's copy (kept in Honu's cache, so a
 // book opens instantly the second time) and copies you download to keep
-// (in ~/Books).
+// (in ~/Books, or where you say).
 import 'dart:io';
+
+import 'package:file_selector/file_selector.dart' show getSaveLocation;
 
 import '../../core/downloads.dart';
 import '../../core/files.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/home_dir.dart';
+import '../../core/updates.dart' show storeBuild;
 
 /// Where book files go (tests point it at a temporary folder).
 String bookHome = homeDir;
@@ -37,13 +40,22 @@ Future<File?> bookOnDevice(MediaItem book) async {
 Future<File> bookFile(Jellyfin jf, MediaItem book) async =>
     await bookOnDevice(book) ?? await jf.downloadTo(book.id, _cached(book));
 
-/// Saves a copy to keep in ~/Books, named after the book.
-Future<File> saveBookCopy(Jellyfin jf, MediaItem book) {
+/// Saves a copy to keep, named after the book: in ~/Books, or on the Mac App
+/// Store's Mac where you say (Apple lets it write nowhere else you'd find
+/// it); null when you say nowhere.
+Future<File?> saveBookCopy(Jellyfin jf, MediaItem book) async {
   final name = book.name.replaceAll(RegExp(r'[/\\:*?"<>|]'), '').trim();
-  return jf.downloadTo(
-    book.id,
-    File(
-      '$_home/Books/${name.isEmpty ? fileName(book.id) : name}.${_ext(book)}',
-    ),
-  );
+  final stem = name.isEmpty ? fileName(book.id) : name, ext = _ext(book);
+  final file = '$stem.$ext';
+  if (storeBuild && Platform.isMacOS) {
+    final to = await getSaveLocation(suggestedName: file);
+    // Fetched first: only the file you named may be written there.
+    return to == null ? null : (await bookFile(jf, book)).copy(to.path);
+  }
+  // Never over a file that's there already.
+  var to = File('$_home/Books/$file');
+  for (var n = 2; to.existsSync(); n++) {
+    to = File('$_home/Books/$stem ($n).$ext');
+  }
+  return jf.downloadTo(book.id, to);
 }

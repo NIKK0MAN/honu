@@ -3,7 +3,7 @@ part of 'jellyfin_client.dart';
 
 extension JellyfinPlayback on Jellyfin {
   /// Tells the server this device can be controlled from your other
-  /// devices (MU-7): it plays music and takes play, pause, skip, seek and
+  /// devices: it plays music and takes play, pause, skip, seek and
   /// stop commands over the live connection.
   Future<void> reportCapabilities() => _send(
     'POST',
@@ -203,7 +203,7 @@ extension JellyfinPlayback on Jellyfin {
     },
   );
 
-  /// Your other devices (MU-7): every session of yours but this one, with
+  /// Your other devices: every session of yours but this one, with
   /// what each is playing. Only your own, even for an admin (who may
   /// control everyone's).
   Future<List<OtherDevice>> otherDevices() async {
@@ -213,7 +213,14 @@ extension JellyfinPlayback on Jellyfin {
     ) as List;
     // Honu devices share their queues (Honu Social): the server keeps one
     // only from a device's last stopped song, often stale.
-    final shared = await sharedQueues();
+    // Asked only when another device plays music: this goes out every 10 s.
+    final music = r.cast<Map>().any(
+      (s) =>
+          s['UserId'] == userId &&
+          s['DeviceId'] != deviceId &&
+          (s['NowPlayingItem'] as Map?)?['Type'] == 'Audio',
+    );
+    final shared = music ? await sharedQueues() : null;
     for (final s in r.cast<Map>()) {
       if (s['LastPlaybackCheckIn'] case final String at) {
         checkIns[s['Id'] as String] = at;
@@ -229,7 +236,7 @@ extension JellyfinPlayback on Jellyfin {
             // What a device shares is its music: a film's state is the
             // server's.
             (s['NowPlayingItem'] as Map?)?['Type'] == 'Audio'
-                ? shared
+                ? shared ?? const {}
                 : const {},
           ),
     ];
@@ -284,7 +291,7 @@ extension JellyfinPlayback on Jellyfin {
 
   // --- SyncPlay (watch parties' sync, Jellyfin's own) -----------------------
 
-  /// This device's music queue changed (MU-7): shared with your other
+  /// This device's music queue changed: shared with your other
   /// devices through Honu Social. Quietly does nothing without it.
   Future<void> shareQueue(
     List<String> ids,
@@ -408,7 +415,7 @@ extension JellyfinPlayback on Jellyfin {
   /// so a broken download never leaves half a book behind.
   Future<File> downloadTo(String itemId, File to) async {
     final part = File('${to.path}.part');
-    if (_unsure) await _makeSure();
+    if (_unsure) await findServer();
     try {
       final req = await _http.getUrl(
         Uri.parse('$baseUrl/Items/$itemId/Download'),
@@ -425,12 +432,18 @@ extension JellyfinPlayback on Jellyfin {
         );
       }
       await part.parent.create(recursive: true);
-      await res.timeout(const Duration(seconds: 20)).pipe(part.openWrite());
+      await atMost(
+        res.timeout(const Duration(seconds: 20)),
+        4 << 30,
+      ).pipe(part.openWrite());
       return await part.rename(to.path);
     } on SocketException catch (e) {
       throw JellyfinException(JellyfinError.unreachable, e.message);
     } on TimeoutException {
       throw JellyfinException(JellyfinError.unreachable, 'timed out');
+    } finally {
+      // Not left on a disk it may have filled.
+      if (part.existsSync()) part.deleteSync();
     }
   }
 
@@ -442,7 +455,7 @@ extension JellyfinPlayback on Jellyfin {
     int to,
   ) async {
     const wait = Duration(seconds: 20);
-    if (_unsure) await _makeSure();
+    if (_unsure) await findServer();
     final req = await _http.getUrl(
       Uri.parse('$baseUrl/Items/$itemId/Download'),
     );
@@ -463,7 +476,15 @@ extension JellyfinPlayback on Jellyfin {
       );
     }
     final bytes = BytesBuilder(copy: false);
-    await res.timeout(wait).forEach(bytes.add);
+    await for (final part in res.timeout(wait)) {
+      bytes.add(part);
+      if (bytes.length > to - from) {
+        throw JellyfinException(
+          JellyfinError.other,
+          '$itemId: more than asked',
+        );
+      }
+    }
     return (bytes: bytes.takeBytes(), size: size);
   }
 }

@@ -4,10 +4,13 @@ import 'package:honu/phone/phone_search.dart';
 import 'package:honu/phone/phone_shell.dart'
     show PhoneExploreButton, PhoneFilterButton;
 import 'package:honu/phone/phone_ui.dart' show PhoneSearchBar, phoneControl;
+import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  setUp(() => phoneLayout = desktopLayout = true);
+  tearDown(() => phoneLayout = desktopLayout = false);
   for (final music in [false, true]) {
     testWidgets('search: open and focused at once (music: $music)', (t) async {
       final jf = Jellyfin(
