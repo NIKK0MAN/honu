@@ -15,7 +15,7 @@ Honu includes or uses:
 
 On computers, FFmpeg is a separate library that you can replace. Its version is listed in the app. The [source](https://github.com/FFmpeg/FFmpeg) is built with [avbuild](https://github.com/wang-bin/avbuild).
 
-On iPhone, mpv, FFmpeg and what they use are separate frameworks inside the app, built from source by [libmpv-darwin-build](https://github.com/media-kit/libmpv-darwin-build/releases/tag/v0.7.3). `tools/mpv.sh` fetches them. To try your own build, put it in `app/packages/honu_mpv/ios/honu_mpv/Frameworks` and build the app. They use FriBidi and uchardet (LGPL 2.1), Mbed TLS (Apache 2.0), libxml2 (MIT), FreeType, HarfBuzz and libpng.
+On iPhone, mpv, FFmpeg and what they use are separate frameworks inside the app, mpv 0.42.0 and FFmpeg 9.0.3. `tools/mpv.sh` downloads their sources and builds them, with the small changes in `tools/mpv`. To try your own build, put it in `app/packages/honu_mpv/ios/honu_mpv/Frameworks` and build the app. They use libplacebo, FriBidi and uchardet (LGPL 2.1), Mbed TLS (Apache 2.0), FreeType and HarfBuzz.
 
 `app/packages/fvp` is fvp 0.40.0 without its iPhone part, which would bring libmdk along.
 

@@ -14,6 +14,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 - iPhone: films and shows play with mpv, so the app holds only open-source video parts there. Styled (ASS) subtitles now show with their own fonts, colours and places. Every other system plays as before.
+- iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
 - iPhone: other devices see it as "iPhone", not "localhost".

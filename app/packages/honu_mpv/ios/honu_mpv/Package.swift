@@ -2,10 +2,10 @@
 import PackageDescription
 
 // mpv and FFmpeg, each a framework of its own that anyone can replace.
-// tools/mpv.sh fetches them.
+// tools/mpv.sh builds them.
 let frameworks = [
   "Ass", "Avcodec", "Avfilter", "Avformat", "Avutil", "Dav1d", "Freetype", "Fribidi", "Harfbuzz",
-  "Mbedcrypto", "Mbedtls", "Mbedx509", "Mpv", "Png16", "Swresample", "Swscale", "Uchardet", "Xml2",
+  "Mbedcrypto", "Mbedtls", "Mbedx509", "Mpv", "Placebo", "Swresample", "Swscale", "Uchardet",
 ]
 
 let package = Package(

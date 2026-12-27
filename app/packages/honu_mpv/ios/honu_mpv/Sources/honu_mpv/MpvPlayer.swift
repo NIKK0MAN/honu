@@ -50,7 +50,7 @@ final class MpvPlayer {
     self.headers = headers
     self.registry = registry
     var options = [
-      "config": "no", "terminal": "no", "ytdl": "no", "input-default-bindings": "no",
+      "config": "no", "terminal": "no", "input-default-bindings": "no",
       "vo": "libmpv", "ao": "audiounit", "audio-display": "no",
       "pause": "yes", "keep-open": "yes", "keep-open-pause": "no", "idle": "yes",
       "sid": "no",  // Honu says which, once it's open
@@ -71,10 +71,7 @@ final class MpvPlayer {
         + "pcm_s24be,pcm_f32le,pcm_u8,pcm_bluray,pcm_dvd,-",
     ]
     #if targetEnvironment(simulator)
-      // This mpv has no sound here, no OpenGL, and crashes turning a picture.
-      options["hwdec"] = "no"
-      options["ao"] = "null"
-      options["video-rotate"] = "no"
+      options["hwdec"] = "no"  // no OpenGL here
     #else
       options["hwdec"] = "videotoolbox"
     #endif
@@ -208,7 +205,7 @@ final class MpvPlayer {
   private func font(_ style: String) {
     let track = text("sid") ?? "no"
     mpv_set_property_string(mpv, "sid", "no")
-    mpv_set_property_string(mpv, "sub-ass-force-style", style)
+    mpv_set_property_string(mpv, "sub-ass-style-overrides", style)
     mpv_set_property_string(mpv, "sid", track)
   }
 
@@ -216,7 +213,7 @@ final class MpvPlayer {
   func describe(_ reply: @escaping (String) -> Void) {
     work.async {
       let names = [
-        "aid", "sid", "track-list/count", "video-codec", "hwdec-current", "audio-codec-name",
+        "aid", "sid", "track-list/count", "video-format", "hwdec-current", "audio-codec-name",
         "video-params/pixelformat", "video-params/gamma", "video-out-params/w",
         "video-out-params/h", "container-fps", "frame-drop-count", "decoder-frame-drop-count",
         "current-ao",

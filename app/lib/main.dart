@@ -67,23 +67,23 @@ void main() {
       if (Platform.isIOS) ...[
         (
           'mpv',
-          'Plays films (https://mpv.io), version 0.36, under the LGPL 2.1 or '
-              'later. It and what it uses are files of their own inside the '
-              'app, built from source by '
-              'https://github.com/media-kit/libmpv-darwin-build (v0.7.3).',
+          'Plays films (https://mpv.io), version 0.42.0, under the LGPL 2.1 '
+              'or later. It and what it uses are files of their own inside '
+              'the app, built from source by tools/mpv.sh in '
+              'https://github.com/NIKK0MAN/honu.',
           'LGPL-2.1',
         ),
         (
           'FFmpeg',
-          'Decodes films (https://ffmpeg.org), version 6.0, under the LGPL 3 '
-              'or later. Built from source by '
-              'https://github.com/media-kit/libmpv-darwin-build (v0.7.3).',
+          'Decodes films (https://ffmpeg.org), version 9.0.3, under the LGPL '
+              '3 or later. Built from source by tools/mpv.sh in '
+              'https://github.com/NIKK0MAN/honu.',
           'LGPL-3.0',
         ),
+        ('libplacebo', 'Colours for films, under the LGPL 2.1.', 'LGPL-2.1'),
         ('FriBidi', 'Lays out subtitles, under the LGPL 2.1.', 'LGPL-2.1'),
         ('uchardet', 'Reads subtitles, under the LGPL 2.1.', 'LGPL-2.1'),
         ('Mbed TLS', 'Secure connections for films.', 'Apache-2.0'),
-        ('libxml2', 'Reads streams.', 'libxml2'),
         (
           'media_kit',
           'How films get onto the screen (https://github.com/media-kit).',
