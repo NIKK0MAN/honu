@@ -193,6 +193,7 @@ class _HomePageState extends State<HomePage> {
   /// would be fetched and faded in for nobody (under a film, say).
   bool get _heroSeen =>
       _tab == 0 &&
+      WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden &&
       (ModalRoute.of(context)?.isCurrent ?? true) &&
       (!_scroll.hasClients ||
           _scroll.offset < _scroll.position.viewportDimension);
@@ -1083,10 +1084,9 @@ class _BackdropState extends State<_Backdrop>
     if (_listener != null) _stream?.removeListener(_listener!);
     final art = widget.item?.backdrop;
     if (art == null) return;
-    _stream = serverImage(
-      widget.jellyfin.fullImageUrl(art), // full quality
-      widget.jellyfin.headers,
-    ).resolve(ImageConfiguration.empty);
+    final url = widget.jellyfin.fullImageUrl(art); // full quality
+    final image = serverImage(url, widget.jellyfin.headers);
+    _stream = image.resolve(ImageConfiguration.empty);
     // An already-loaded (preloaded) picture reports straight away, while
     // this widget is updating: apply it just after.
     _listener = ImageStreamListener(
@@ -1097,6 +1097,7 @@ class _BackdropState extends State<_Backdrop>
           _previous = _current;
           _current = info;
         });
+        PictureMeanwhile.seen(url, image);
         _fade.forward(from: 0);
       }),
       onError: (_, _) {},
@@ -1119,6 +1120,16 @@ class _BackdropState extends State<_Backdrop>
     return Stack(
       fit: StackFit.expand,
       children: [
+        // The phone layout's copy, until this one's here and faded in.
+        if (widget.item?.backdrop case final art? when _previous == null)
+          PictureMeanwhile(
+            url: widget.jellyfin.fullImageUrl(art),
+            image: serverImage(
+              widget.jellyfin.fullImageUrl(art),
+              widget.jellyfin.headers,
+            ),
+            otherwise: const SizedBox.expand(),
+          ),
         CustomPaint(
           painter: _ArtPainter(
             _current?.image,

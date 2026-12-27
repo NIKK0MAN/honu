@@ -977,7 +977,11 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     }
     _hide = Timer(stay, () {
       // Not while paused, the up-next card or the menu is up, or a sheet.
-      if (!mounted || !_v.isPlaying || _countdown != null || _menu != null) {
+      if (!mounted ||
+          !_v.isPlaying ||
+          _countdown != null ||
+          _menu != null ||
+          screenReaderOn) {
         return;
       }
       if (!(ModalRoute.of(context)?.isCurrent ?? true)) return _showControls();
@@ -1412,6 +1416,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
             child: GestureDetector(
               // The black bars too, where there's nothing to hit.
               behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
               onTap: _tapped,
               child: Stack(
                 fit: StackFit.expand,
@@ -1439,7 +1444,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                     },
                     child: Focus(
                       focusNode: _wake,
-                      child: const SizedBox.expand(),
+                      child: ShowControls(hidden: !_controls, _showControls),
                     ),
                   ),
                   IgnorePointer(

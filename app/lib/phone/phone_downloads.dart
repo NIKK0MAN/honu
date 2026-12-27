@@ -583,11 +583,18 @@ class OfflineDim extends StatelessWidget {
     valueListenable: jellyfin.reachable,
     builder: (context, online, _) => online || downloads.has(item)
         ? child
-        : GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => showNotDownloaded(context),
-            onLongPress: () => showNotDownloaded(context),
-            child: IgnorePointer(child: Opacity(opacity: 0.35, child: child)),
+        : MergeSemantics(
+            child: Semantics(
+              label: 'Not downloaded',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => showNotDownloaded(context),
+                onLongPress: () => showNotDownloaded(context),
+                child: IgnorePointer(
+                  child: Opacity(opacity: 0.35, child: child),
+                ),
+              ),
+            ),
           ),
   );
 }
@@ -620,12 +627,15 @@ void showNotDownloaded(BuildContext context) {
                       size: 18,
                       color: c.textSecondary,
                     ),
-                    Text(
-                      'Not downloaded. Connect to open it.',
-                      // Over the pages, with no page's text style under it.
-                      style: HonuPhoneText.body.copyWith(
-                        color: c.textPrimary,
-                        decoration: TextDecoration.none,
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        'Not downloaded. Connect to open it.',
+                        // Over the pages, with no page's text style under it.
+                        style: HonuPhoneText.body.copyWith(
+                          color: c.textPrimary,
+                          decoration: TextDecoration.none,
+                        ),
                       ),
                     ),
                   ],

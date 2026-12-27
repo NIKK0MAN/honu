@@ -228,7 +228,7 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
     // Phones draw their own (see build): this one would turn unseen.
     if (!_playing || phoneLayout) {
       _spin.stop();
-    } else if (!_spin.isAnimating) {
+    } else if (!_spin.isAnimating && _mode != LaneMode.hidden) {
       _spin.repeat();
     }
     // The part with focus is going away: give focus back to the page.
@@ -422,6 +422,12 @@ class _MiniPlayerHostState extends State<MiniPlayerHost>
                                   child: AnimatedOpacity(
                                     opacity: mode == LaneMode.hidden ? 0 : 1,
                                     duration: _fade,
+                                    // Nobody sees it turn.
+                                    onEnd: () {
+                                      if (_mode == LaneMode.hidden) {
+                                        _spin.stop();
+                                      }
+                                    },
                                     child: MusicDisc(
                                       music: _music,
                                       remote: _remote,

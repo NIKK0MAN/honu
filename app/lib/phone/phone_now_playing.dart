@@ -322,7 +322,8 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
               children: [
                 // A song's name: its album; its artist:
                 // theirs.
-                GestureDetector(
+                PhoneTap(
+                  label: film ? track.title : track.name,
                   onTap: film
                       ? null
                       : () => _leaveFor(context, jf, track.albumId),
@@ -337,7 +338,8 @@ class _PhoneNowPlayingState extends State<PhoneNowPlaying>
                     ),
                   ),
                 ),
-                GestureDetector(
+                PhoneTap(
+                  label: film ? _filmLine(track) : track.artist ?? '',
                   onTap: film
                       ? null
                       : () => _leaveFor(context, jf, track.artistRef?.id),

@@ -8,6 +8,8 @@
 // so offline any size of the right picture stands in.
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' show max;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -179,39 +181,73 @@ class ImageStore {
       await f.parent.create(recursive: true);
       await f.writeAsBytes(data);
       // Counted once from disk (this one in it), then kept up.
-      _size = _size == null ? _count() : _size! + data.length;
-      if (_size! > limit) _trim();
+      // Off the screen's thread: there can be thousands of files.
+      if (_tidying) {
+        if (_size case final s?) _size = s + data.length;
+        return;
+      }
+      _tidying = true;
+      try {
+        final dir = cacheDir.path;
+        if (_size case final s?) {
+          _size = s + data.length;
+        } else {
+          final counted = await Isolate.run(() => _count(dir));
+          _size ??= counted;
+        }
+        final before = _size!;
+        if (before > limit) {
+          final most = limit * 0.9;
+          final after = await Isolate.run(() => _trim(dir, most));
+          // Saved or cleared meanwhile, too.
+          _size = max(0, after + _size! - before);
+        }
+      } finally {
+        _tidying = false;
+      }
     } on FileSystemException catch (e) {
       log('[images] could not cache: ${e.message}');
     }
   }
 
-  int _count() {
+  bool _tidying = false;
+
+  static int _count(String dir) {
     try {
-      return cacheDir.listSync().whereType<File>().fold(
-        0,
-        (sum, f) => sum + f.lengthSync(),
-      );
+      return Directory(dir)
+          .listSync()
+          .whereType<File>()
+          .fold(0, (sum, f) => sum + f.lengthSync());
     } on FileSystemException {
       return 0;
     }
   }
 
-  /// The least lately used go until the cache is a tenth under its limit.
-  void _trim() {
-    final files = cacheDir.listSync().whereType<File>().toList()
-      ..sort((a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()));
-    var size = _count();
-    for (final f in files) {
-      if (size <= limit * 0.9) break;
-      size -= f.lengthSync();
-      f.deleteSync();
+  /// The least lately used go until [dir] holds [most] bytes; what it holds
+  /// then.
+  static int _trim(String dir, double most) {
+    final files = [
+      for (final f in Directory(dir).listSync().whereType<File>())
+        (f, f.statSync()),
+    ]..sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
+    var size = files.fold(0, (sum, f) => sum + f.$2.size);
+    for (final (f, stat) in files) {
+      if (size <= most) break;
+      try {
+        f.deleteSync();
+        size -= stat.size;
+      } on FileSystemException {
+        // Gone meanwhile (cleared).
+      }
     }
-    _size = size;
+    return size;
   }
 
+  @visibleForTesting
+  static int trimForTest(String dir, double most) => _trim(dir, most);
+
   /// How much the cache holds (Settings).
-  int get cacheBytes => _size ??= _count();
+  int get cacheBytes => _size ??= _count(cacheDir.path);
 
   /// Empties the cache (kept art stays).
   void clear() {
@@ -223,16 +259,21 @@ class ImageStore {
     _size = 0; // what's on screen stays until it's left
   }
 
+  final _keeping = <String>{};
+
   /// Saves [url] as kept art (a download's), whatever's cached.
   Future<void> keep(String url, Map<String, String> headers) async {
     final f = _in(keptDir, url);
-    if (f.existsSync()) return;
+    // An album's songs share a cover: fetched once.
+    if (f.existsSync() || !_keeping.add(f.path)) return;
     try {
       final data = await _fetch(url, headers);
       await f.parent.create(recursive: true);
       await f.writeAsBytes(data);
     } on Object catch (e) {
       log('[images] could not keep art: $e');
+    } finally {
+      _keeping.remove(f.path);
     }
   }
 

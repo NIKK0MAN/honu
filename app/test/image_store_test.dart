@@ -79,4 +79,21 @@ void main() {
     expect(ImageStore.limit, 2000 * 1000 * 1000);
     expect(ImageStore().cacheDir.path, endsWith('/.cache/honu/images'));
   });
+
+  test('a cover kept for many songs at once is fetched once', () async {
+    await Future.wait([for (var i = 0; i < 5; i++) store.keep(url(300), {})]);
+    expect(served, 1);
+  });
+
+  test('a full cache drops what was used longest ago', () async {
+    final now = DateTime.now();
+    for (var i = 0; i < 4; i++) {
+      File('${tmp.path}/$i')
+        ..writeAsBytesSync(List.filled(10, 0))
+        ..setLastModifiedSync(now.subtract(Duration(hours: i)));
+    }
+    expect(ImageStore.trimForTest(tmp.path, 25), 20);
+    expect(File('${tmp.path}/0').existsSync(), isTrue);
+    expect(File('${tmp.path}/3').existsSync(), isFalse);
+  });
 }

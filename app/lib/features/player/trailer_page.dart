@@ -151,6 +151,7 @@ class _TrailerPageState extends State<TrailerPage> {
     }
     _hide = Timer(const Duration(seconds: 4), () {
       if (!mounted || !(_video?.value.isPlaying ?? false) || _menu) return;
+      if (screenReaderOn) return;
       setState(() => _controls = false);
       _wake.requestFocus();
     });
@@ -361,7 +362,10 @@ class _TrailerPageState extends State<TrailerPage> {
                             child: Focus(
                               focusNode: _wake,
                               autofocus: true,
-                              child: const SizedBox.expand(),
+                              child: ShowControls(
+                                hidden: !_controls,
+                                _showControls,
+                              ),
                             ),
                           ),
                           if (v != null && v.isInitialized)

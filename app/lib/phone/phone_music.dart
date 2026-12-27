@@ -626,8 +626,8 @@ class _PhoneMusicState extends State<PhoneMusic>
               ),
               child: bar,
             ),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            child: PhoneTap(
+              label: 'Search',
               onTap: () => openPhoneSearch(context, _jf, music: true),
               child: AbsorbPointer(
                 child: PhoneSearchBar(

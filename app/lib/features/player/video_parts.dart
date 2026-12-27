@@ -208,7 +208,7 @@ class _ScrubBarState extends State<ScrubBar> {
                     Container(
                       height: focused ? 6 : 4,
                       decoration: BoxDecoration(
-                        color: c.textPrimary.withValues(alpha: 0.3),
+                        color: c.track,
                         boxShadow: const [
                           BoxShadow(color: Color(0x66000000), blurRadius: 8),
                         ],
@@ -276,4 +276,22 @@ class _ScrubBarState extends State<ScrubBar> {
       ),
     );
   }
+}
+
+/// All over a video whose controls are [hidden]: a button for VoiceOver and
+/// Switch Control, unseen.
+class ShowControls extends StatelessWidget {
+  const ShowControls(this.onShow, {super.key, required this.hidden});
+  final VoidCallback onShow;
+  final bool hidden;
+
+  @override
+  Widget build(BuildContext context) => !hidden
+      ? const SizedBox.expand()
+      : Semantics(
+          button: true,
+          label: 'Show controls',
+          onTap: onShow,
+          child: const SizedBox.expand(),
+        );
 }

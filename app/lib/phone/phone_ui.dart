@@ -10,7 +10,7 @@ import 'package:flutter/semantics.dart';
 
 import '../core/downloads.dart' show Download;
 import '../core/jellyfin/jellyfin_client.dart';
-import '../core/layout_mode.dart' show isTablet;
+import '../core/layout_mode.dart' show isTablet, phoneWindow;
 import '../core/playback/music.dart';
 import '../features/music/album_page.dart' show MusicEqualiser;
 import '../ui/blurhash.dart';
@@ -39,6 +39,53 @@ class PhoneHalf extends StatelessWidget {
       child: SizedBox.fromSize(size: size * 2, child: child),
     ),
   );
+}
+
+/// A computer's narrow window: Tab and the arrows reach [child], Return does
+/// [onTap], and a ring shows where you are.
+class PhoneKeys extends StatefulWidget {
+  const PhoneKeys({super.key, required this.onTap, required this.child});
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  State<PhoneKeys> createState() => _PhoneKeysState();
+}
+
+class _PhoneKeysState extends State<PhoneKeys> {
+  bool _on = false;
+
+  @override
+  Widget build(BuildContext context) => !phoneWindow || widget.onTap == null
+      ? widget.child
+      : FocusableActionDetector(
+          includeFocusSemantics: false,
+          onShowFocusHighlight: (on) => setState(() => _on = on),
+          onFocusChange: (on) {
+            if (on) {
+              Scrollable.ensureVisible(
+                context,
+                alignment: 0.5,
+                duration: const Duration(milliseconds: 180),
+              );
+            }
+          },
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) => widget.onTap?.call(),
+            ),
+          },
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: _on
+                  ? Border.all(color: context.colors.focusFill, width: 2)
+                  : null,
+            ),
+            child: widget.child,
+          ),
+        );
 }
 
 /// Something to tap, said out loud as one button: [label], in place of
@@ -76,14 +123,17 @@ class PhoneTap extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       customSemanticsActions: more.isEmpty ? null : more,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: PhoneKeys(
         onTap: onTap,
-        onLongPress: onHold,
-        // A right-click: what holding does, or (a row that's held to be
-        // dragged) its menu.
-        onSecondaryTap: onHold ?? actions[_more],
-        child: child,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          onLongPress: onHold,
+          // A right-click: what holding does, or (a row that's held to be
+          // dragged) its menu.
+          onSecondaryTap: onHold ?? actions[_more],
+          child: child,
+        ),
       ),
     );
   }
@@ -125,13 +175,16 @@ class _PhonePressState extends State<PhonePress> {
   @override
   Widget build(BuildContext context) {
     final on = widget.onTap != null;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return PhoneKeys(
       onTap: widget.onTap,
-      onTapDown: on ? (_) => _press(true) : null,
-      onTapUp: on ? (_) => _press(false) : null,
-      onTapCancel: on ? () => _press(false) : null,
-      child: widget.builder(context, _down),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapDown: on ? (_) => _press(true) : null,
+        onTapUp: on ? (_) => _press(false) : null,
+        onTapCancel: on ? () => _press(false) : null,
+        child: widget.builder(context, _down),
+      ),
     );
   }
 }
@@ -857,27 +910,35 @@ class PhoneField extends StatelessWidget {
                   children: [
                     ?leading,
                     Expanded(
-                      child: TextField(
-                        controller: controller,
-                        focusNode: focusNode,
-                        autofocus: autofocus,
-                        obscureText: obscure,
-                        autocorrect: false,
-                        enableSuggestions: !obscure,
-                        keyboardType: keyboardType,
-                        keyboardAppearance: Brightness.dark,
-                        textInputAction: textInputAction,
-                        autofillHints: autofillHints,
-                        onChanged: onChanged,
-                        onSubmitted: onSubmitted,
-                        cursorColor: c.accentSage,
-                        style: HonuPhoneText.body.copyWith(
-                          color: c.textPrimary,
+                      // Its name once the hint is gone, too.
+                      child: ListenableBuilder(
+                        listenable: controller,
+                        builder: (context, field) => Semantics(
+                          label: controller.text.isEmpty ? null : semanticLabel,
+                          child: field,
                         ),
-                        decoration: InputDecoration.collapsed(
-                          hintText: semanticLabel,
-                          hintStyle: HonuPhoneText.body.copyWith(
-                            color: c.textOnPlastic,
+                        child: TextField(
+                          controller: controller,
+                          focusNode: focusNode,
+                          autofocus: autofocus,
+                          obscureText: obscure,
+                          autocorrect: false,
+                          enableSuggestions: !obscure,
+                          keyboardType: keyboardType,
+                          keyboardAppearance: Brightness.dark,
+                          textInputAction: textInputAction,
+                          autofillHints: autofillHints,
+                          onChanged: onChanged,
+                          onSubmitted: onSubmitted,
+                          cursorColor: c.accentSage,
+                          style: HonuPhoneText.body.copyWith(
+                            color: c.textPrimary,
+                          ),
+                          decoration: InputDecoration.collapsed(
+                            hintText: semanticLabel,
+                            hintStyle: HonuPhoneText.body.copyWith(
+                              color: c.textOnPlastic,
+                            ),
                           ),
                         ),
                       ),
@@ -1074,15 +1135,18 @@ class PhoneArt extends StatelessWidget {
   /// Laid-out width; decoded at 3× for sharp phone screens.
   final double width;
 
+  /// In steps: a window being resized would ask for a new size each pixel.
+  int get _pixels => (width / 40).ceil() * 120;
+
   @override
   // Square corners, as the live build's art.
   Widget build(BuildContext context) => ClipRect(
     child: image == null
         ? ColoredBox(color: context.colors.surfaceGlass)
         : HonuImage(
-            url: jellyfin.imageUrl(image!, maxWidth: (width * 3).round()),
+            url: jellyfin.imageUrl(image!, maxWidth: _pixels),
             headers: jellyfin.headers,
-            width: (width * 3).round(),
+            width: _pixels,
             blurHash: item.blurHash(image),
           ),
   );
@@ -1125,10 +1189,13 @@ class PhoneHeading extends StatelessWidget {
       button: onTap != null,
       child: onTap == null
           ? heading
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
+          : PhoneKeys(
               onTap: onTap,
-              child: heading,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTap,
+                child: heading,
+              ),
             ),
     );
   }
@@ -1460,6 +1527,7 @@ class _PhoneSearchBarState extends State<PhoneSearchBar>
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 14,
+                                              vertical: 12,
                                             ),
                                             child: Opacity(
                                               opacity: shown,

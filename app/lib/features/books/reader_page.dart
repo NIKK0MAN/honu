@@ -80,6 +80,11 @@ class _ReaderPageState extends State<ReaderPage>
   List<_Laid> _laid = const [];
   Object? _laidFor;
 
+  /// The window is being dragged: laid out once it's still (every page of a
+  /// long book, each pixel, would hold the window up).
+  Timer? _still;
+  bool _isStill = false, _laidOnPhone = false;
+
   /// The page turning: from the spread at [_turnFrom] to the one at [_left].
   late final _turn = AnimationController(
     vsync: this,
@@ -123,6 +128,7 @@ class _ReaderPageState extends State<ReaderPage>
     // (it left screens half-removed and froze the next page change).
     scheduleMicrotask(_savePlace);
     _hide?.cancel();
+    _still?.cancel();
     _turn.dispose();
     _pageNode.dispose();
     _textNode.dispose();
@@ -256,7 +262,10 @@ class _ReaderPageState extends State<ReaderPage>
     _hide?.cancel();
     if (!_podShown) setState(() => _podShown = true);
     _hide = Timer(const Duration(seconds: 4), () {
-      if (mounted && (phoneLayout || _pageNode.hasFocus) && !_menuOpen) {
+      if (mounted &&
+          (phoneLayout || _pageNode.hasFocus) &&
+          !_menuOpen &&
+          !screenReaderOn) {
         setState(() => _podShown = false);
       }
     });
@@ -490,6 +499,17 @@ class _ReaderPageState extends State<ReaderPage>
       width,
     );
     if (key == _laidFor) return;
+    if (phoneWindow && _laidOnPhone && !_isStill && _goTo == null) {
+      _still?.cancel();
+      _still = Timer(const Duration(milliseconds: 200), () {
+        _isStill = true;
+        setState(() {});
+      });
+      return;
+    }
+    _still?.cancel();
+    _isStill = false;
+    _laidOnPhone = phoneLayout;
     final keep = _goTo ?? (_laid.isEmpty ? null : _place);
     _laid = _paginate(chapters, styles, scaler, textHeight, width);
     _laidFor = key;

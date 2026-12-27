@@ -116,14 +116,17 @@ class HonuVideoPod extends StatelessWidget {
                   final s? => FittedBox(
                     key: ValueKey(s.label),
                     fit: BoxFit.scaleDown,
-                    child: HonuButton(
-                      label: s.label,
-                      icon: HonuIcons.next,
-                      size: HonuButtonSize.small,
-                      // Lit by focus (it takes it as it appears), like
-                      // any button: not once focus moves on.
-                      focusNode: s.node,
-                      onPressed: s.onSkip,
+                    child: Semantics(
+                      liveRegion: true,
+                      child: HonuButton(
+                        label: s.label,
+                        icon: HonuIcons.next,
+                        size: HonuButtonSize.small,
+                        // Lit by focus (it takes it as it appears), like
+                        // any button: not once focus moves on.
+                        focusNode: s.node,
+                        onPressed: s.onSkip,
+                      ),
                     ),
                   ),
                   // One line: past an hour it only just fits a phone's pod.

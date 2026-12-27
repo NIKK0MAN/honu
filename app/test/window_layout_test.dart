@@ -32,6 +32,7 @@ import 'package:honu/phone/phone_shell.dart';
 import 'package:honu/phone/phone_ui.dart';
 import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/pod.dart';
+import 'package:honu/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -609,5 +610,47 @@ void main() {
     expect(find.text('ada'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('a narrow window works from the keyboard', (t) async {
+    await open(t);
+    await resize(t, narrow);
+    final opened = nav(t);
+    expect(find.byType(PhoneDetails), findsNothing);
+    // Tab from the top until a film's tile has focus, then Return.
+    for (var i = 0; i < 12; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pump(const Duration(milliseconds: 200));
+      final at = FocusManager.instance.primaryFocus?.context;
+      if (at?.findAncestorWidgetOfExactType<PhoneTap>()?.label.startsWith(
+            'Film',
+          ) ??
+          false) {
+        break;
+      }
+    }
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(t);
+    expect(find.byType(PhoneDetails), findsOneWidget);
+    expect(opened.canPop(), isTrue);
+    await close(t);
+  });
+
+  testWidgets('a filled field still says its name', (t) async {
+    final typed = TextEditingController(text: 'ada');
+    addTearDown(typed.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: Material(
+          child: PhoneField(controller: typed, semanticLabel: 'Username'),
+        ),
+      ),
+    );
+    expect(find.bySemanticsLabel('Username'), findsOneWidget);
+    expect(
+      t.getSemantics(find.byType(EditableText)),
+      isSemantics(isTextField: true, label: 'Username', value: 'ada'),
+    );
   });
 }

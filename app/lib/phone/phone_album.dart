@@ -336,8 +336,12 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                                 else if (album.artist != null ||
                                     album.year != null ||
                                     about.isNotEmpty)
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
+                                  PhoneTap(
+                                    label: [
+                                      ?album.artist,
+                                      if (album.year != null) '${album.year}',
+                                      ...about,
+                                    ].join(', '),
                                     onTap: () =>
                                         openPhoneArtistOf(context, _jf, album),
                                     child: Text(
@@ -385,7 +389,7 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                           // music (as the mini player shows it): its equaliser.
                           sliver: ListenableBuilder(
                             listenable: Listenable.merge([
-                              ?music,
+                              ?music?.changes, // not its clock
                               devices,
                               downloads,
                             ]),
@@ -568,31 +572,37 @@ class _PhoneAlbumState extends State<PhoneAlbum> with ReloadOnSave {
                   height: screen - coverBottom,
                   child: !_settings
                       ? const SizedBox()
-                      : ColoredBox(
-                          color: base,
-                          child: PhoneSettingsPanel(
-                            eyebrow: album.title,
-                            title: 'Options',
-                            rows: album.isPlaylist
-                                ? playlistRows(
-                                    _body.currentContext ?? context,
-                                    _jf,
-                                    album,
-                                    rights: _rights,
-                                    songs: tracks,
-                                    close: () => setState(() => _menu = false),
-                                    deleted: () {
-                                      if (mounted) Navigator.of(context).pop();
-                                    },
-                                  )
-                                : libraryRows(
-                                    _body.currentContext ?? context,
-                                    _jf,
-                                    album,
-                                    changed: _reload,
-                                  ),
-                            onBack: () => setState(() => _menu = false),
-                            onClose: () => setState(() => _menu = false),
+                      : BlockSemantics(
+                          blocking: _menu,
+                          child: ColoredBox(
+                            color: base,
+                            child: PhoneSettingsPanel(
+                              eyebrow: album.title,
+                              title: 'Options',
+                              rows: album.isPlaylist
+                                  ? playlistRows(
+                                      _body.currentContext ?? context,
+                                      _jf,
+                                      album,
+                                      rights: _rights,
+                                      songs: tracks,
+                                      close: () =>
+                                          setState(() => _menu = false),
+                                      deleted: () {
+                                        if (mounted) {
+                                          Navigator.of(context).pop();
+                                        }
+                                      },
+                                    )
+                                  : libraryRows(
+                                      _body.currentContext ?? context,
+                                      _jf,
+                                      album,
+                                      changed: _reload,
+                                    ),
+                              onBack: () => setState(() => _menu = false),
+                              onClose: () => setState(() => _menu = false),
+                            ),
                           ),
                         ),
                 ),

@@ -241,7 +241,7 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
                       // Rebuilt as songs play (the playing one's bars).
                       listenable: Listenable.merge([
                         devices,
-                        HonuServices.maybeOf(context)?.music,
+                        HonuServices.maybeOf(context)?.music?.changes,
                       ]),
                       builder: (context, _) {
                         final music = HonuServices.maybeOf(context)?.music;
@@ -396,19 +396,22 @@ class _PhoneArtistState extends State<PhoneArtist> with ReloadOnSave {
                 height: screen - pictureBottom,
                 child: !_library
                     ? const SizedBox()
-                    : ColoredBox(
-                        color: base,
-                        child: PhoneSettingsPanel(
-                          eyebrow: artist.name,
-                          title: 'Options',
-                          rows: libraryRows(
-                            _body.currentContext ?? context,
-                            _jf,
-                            artist,
-                            changed: _load,
+                    : BlockSemantics(
+                        blocking: _menu,
+                        child: ColoredBox(
+                          color: base,
+                          child: PhoneSettingsPanel(
+                            eyebrow: artist.name,
+                            title: 'Options',
+                            rows: libraryRows(
+                              _body.currentContext ?? context,
+                              _jf,
+                              artist,
+                              changed: _load,
+                            ),
+                            onBack: _closeMenu,
+                            onClose: _closeMenu,
                           ),
-                          onBack: _closeMenu,
-                          onClose: _closeMenu,
                         ),
                       ),
               ),

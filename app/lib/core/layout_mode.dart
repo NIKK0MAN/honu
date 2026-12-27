@@ -70,6 +70,14 @@ bool get phoneAway =>
       _ => false,
     };
 
+/// VoiceOver is on: what fades away by itself stays, as it would go from
+/// under the listener.
+bool get screenReaderOn => WidgetsBinding
+    .instance
+    .platformDispatcher
+    .accessibilityFeatures
+    .accessibleNavigation;
+
 /// An iPad (or an Android tablet): by its screen, so in a narrow window
 /// beside another app too. A computer's narrow window: by its own size.
 bool get isTablet {

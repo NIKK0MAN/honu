@@ -267,9 +267,12 @@ class _PhoneSignInPageState extends State<PhoneSignInPage> {
       ? null
       : Padding(
           padding: const EdgeInsets.only(top: 16, left: 4),
-          child: Text(
-            _problem!,
-            style: HonuPhoneText.body.copyWith(color: context.colors.error),
+          child: Semantics(
+            liveRegion: true, // said as it appears
+            child: Text(
+              _problem!,
+              style: HonuPhoneText.body.copyWith(color: context.colors.error),
+            ),
           ),
         );
 

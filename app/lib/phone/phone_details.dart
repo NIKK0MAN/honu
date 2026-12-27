@@ -759,41 +759,44 @@ class _PhoneDetailsState extends State<PhoneDetails>
                     : PhoneArtPage.column(
                         context,
                         left,
-                        DecoratedBox(
-                          // The page's ground, as the desktop's panel; only the
-                          // rows fade as a level changes, never the page.
-                          decoration: BoxDecoration(
-                            color: c.ground,
-                            boxShadow: [
-                              if (!beside)
-                                const BoxShadow(
-                                  color: Color(0x40000000),
-                                  offset: Offset(0, -6),
-                                  blurRadius: 24,
-                                ),
-                            ],
-                          ),
-                          // Turning back upright from the player, the page is
-                          // briefly sideways and this a sliver: laid out at a
-                          // usable height and clipped, not crushed.
-                          child: ClipRect(
-                            child: OverflowBox(
-                              alignment: Alignment.topCenter,
-                              minHeight: 0,
-                              maxHeight: math.max(screen - menuTop, 320),
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 160),
-                                child: PhoneSettingsPanel(
-                                  key: ValueKey(shown),
-                                  eyebrow: switch (shown) {
-                                    DetailsLevel.root ||
-                                    DetailsLevel.version => item.title,
-                                    _ => 'Options',
-                                  },
-                                  title: shown.label,
-                                  rows: menuRows(shown),
-                                  onBack: _menuBack,
-                                  onClose: () => openMenu(null),
+                        BlockSemantics(
+                          blocking: menuLevel != null,
+                          child: DecoratedBox(
+                            // The page's ground, as the desktop's panel; only the
+                            // rows fade as a level changes, never the page.
+                            decoration: BoxDecoration(
+                              color: c.ground,
+                              boxShadow: [
+                                if (!beside)
+                                  const BoxShadow(
+                                    color: Color(0x40000000),
+                                    offset: Offset(0, -6),
+                                    blurRadius: 24,
+                                  ),
+                              ],
+                            ),
+                            // Turning back upright from the player, the page is
+                            // briefly sideways and this a sliver: laid out at a
+                            // usable height and clipped, not crushed.
+                            child: ClipRect(
+                              child: OverflowBox(
+                                alignment: Alignment.topCenter,
+                                minHeight: 0,
+                                maxHeight: math.max(screen - menuTop, 320),
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 160),
+                                  child: PhoneSettingsPanel(
+                                    key: ValueKey(shown),
+                                    eyebrow: switch (shown) {
+                                      DetailsLevel.root ||
+                                      DetailsLevel.version => item.title,
+                                      _ => 'Options',
+                                    },
+                                    title: shown.label,
+                                    rows: menuRows(shown),
+                                    onBack: _menuBack,
+                                    onClose: () => openMenu(null),
+                                  ),
                                 ),
                               ),
                             ),

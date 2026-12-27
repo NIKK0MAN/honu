@@ -132,7 +132,12 @@ class PhoneWindowPage extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => !phoneWindow
+  Widget build(BuildContext context) =>
+      // On a phone too for VoiceOver and Switch Control, which can't swipe.
+      // shortcut: Voice Control can't be told apart; it has the swipe's
+      // spoken commands.
+      !phoneWindow &&
+          !WidgetsBinding.instance.platformDispatcher.semanticsEnabled
       ? child
       : Stack(
           fit: StackFit.expand,

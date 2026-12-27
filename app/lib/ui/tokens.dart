@@ -64,7 +64,7 @@ class HonuColors extends ThemeExtension<HonuColors> {
     statusOnline: Color(0xFFB5C499),
     statusAway: Color(0xFFDEC79E),
     statusDnd: Color(0xFFD98C73),
-    error: Color(0xFFD98C73),
+    error: Color(0xFFDD9279),
     overlayDim: Color(0x73131512),
     shadow: Color(0x80000000),
   );

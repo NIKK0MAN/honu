@@ -534,18 +534,22 @@ class _PhoneShellState extends State<PhoneShell>
               key: ValueKey(_era),
               index: _tab,
               children: [
-                PhoneHome(
-                  key: _sectionKey(0),
-                  jellyfin: widget.jellyfin,
-                  place: _place,
-                  onSection: (type) => _show(
-                    1 +
-                        const [
-                          'movies',
-                          'tvshows',
-                          'music',
-                          'books',
-                        ].indexOf(type),
+                // (Tab doesn't go into a section that's not showing.)
+                ExcludeFocus(
+                  excluding: _tab != 0,
+                  child: PhoneHome(
+                    key: _sectionKey(0),
+                    jellyfin: widget.jellyfin,
+                    place: _place,
+                    onSection: (type) => _show(
+                      1 +
+                          const [
+                            'movies',
+                            'tvshows',
+                            'music',
+                            'books',
+                          ].indexOf(type),
+                    ),
                   ),
                 ),
                 for (final (t, type) in [
@@ -554,8 +558,9 @@ class _PhoneShellState extends State<PhoneShell>
                   ('Music', 'music'),
                   ('Books', 'books'),
                 ])
-                  KeyedSubtree(
+                  ExcludeFocus(
                     key: _sectionKey(tabs.indexOf(t)),
+                    excluding: _tab != tabs.indexOf(t),
                     child: _opened.contains(tabs.indexOf(t))
                         ? _section(t, type, c)
                         : const SizedBox(),

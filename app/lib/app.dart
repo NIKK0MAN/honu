@@ -54,6 +54,10 @@ class _HonuAppState extends State<HonuApp> with WidgetsBindingObserver {
     NowPlayingBridge(_music);
     WidgetsBinding.instance.addObserver(this);
     _lane.addListener(_fitWindow);
+    // A 4K picture takes 33 MB: the usual 100 MB holds hardly three.
+    if (!onPhone) {
+      PaintingBinding.instance.imageCache.maximumSizeBytes = 300 << 20;
+    }
   }
 
   @override
