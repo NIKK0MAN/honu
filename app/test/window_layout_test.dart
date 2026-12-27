@@ -442,7 +442,9 @@ void main() {
       t,
       before: () async {
         downloads.add(jf, [MediaItem(_item('m1').cast())]);
-        await settle(t);
+        while (downloads.fileOf('m1') == null) {
+          await settle(t);
+        }
         await t.runAsync(() => server.close(force: true));
       },
     );
@@ -468,7 +470,9 @@ void main() {
           'IndexNumber': n,
         }),
     ]);
-    await settle(t);
+    while (downloads.all.any((d) => !d.done)) {
+      await settle(t);
+    }
     await t.runAsync(() => server.close(force: true));
     jf.reachable.value = false;
     openDownloads(nav(t).context, jf);
@@ -480,6 +484,37 @@ void main() {
       t.getTopLeft(find.text('Song 1').last).dy,
       lessThan(t.getTopLeft(find.text('Song 2').last).dy),
     );
+    await close(t);
+  });
+
+  testWidgets('a show says which of its episodes are here', (t) async {
+    await open(t);
+    MediaItem episode(int n) => MediaItem({
+      'Id': 'm$n',
+      'Type': 'Episode',
+      'Name': 'Part $n',
+      'SeriesId': 't1',
+      'SeriesName': 'Number t1',
+      'SeasonId': 'm0', // the server's first season
+    });
+    downloads.add(jf, [episode(1), episode(2)]);
+    while (downloads.all.any((d) => !d.done)) {
+      await settle(t);
+    }
+    openItem(nav(t).overlay!.context, jf, MediaItem(_item('t1')));
+    await settle(t);
+    expect(find.byType(DownloadMark), findsOneWidget);
+    await t.tap(find.byType(DownloadButton));
+    await settle(t);
+    expect(find.textContaining('2 HERE'), findsOneWidget);
+    // Kept current while it's open.
+    downloads.remove('m2');
+    await settle(t);
+    expect(find.textContaining('1 HERE'), findsOneWidget);
+    await t.tap(find.textContaining('Delete from this'));
+    await settle(t);
+    expect(downloads.all, isEmpty);
+    nav(t).popUntil((r) => r is! PageRoute || r.isFirst);
     await close(t);
   });
 

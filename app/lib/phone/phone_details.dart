@@ -481,6 +481,7 @@ class _PhoneDetailsState extends State<PhoneDetails>
                 DownloadButton(
                   jellyfin: _jf,
                   items: item.isSeries ? const [] : [item],
+                  from: item.isSeries ? item : null,
                   // A series: choose the episodes first.
                   onPressed: item.isSeries ? () => _pick(beside) : null,
                 ),

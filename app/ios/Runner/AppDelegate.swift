@@ -423,8 +423,8 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
     _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
   ) {
     guard let id = downloadTask.taskDescription, let to = path(id) else { return }
-    let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
-    if status >= 400 { return }  // reported as failed below
+    let size = (try? location.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+    if !isFile(downloadTask) || size == 0 { return }  // reported as failed below
     let dest = URL(fileURLWithPath: to)
     try? FileManager.default.createDirectory(
       at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -433,13 +433,20 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
     try? FileManager.default.moveItem(at: location, to: dest)
   }
 
+  /// The server sent the file: not an error, or a hotel's sign-in page
+  /// (which says 200 too). 206: iOS carried on a cut-off one.
+  private func isFile(_ task: URLSessionTask) -> Bool {
+    guard let r = task.response as? HTTPURLResponse else { return true }
+    return (r.statusCode == 200 || r.statusCode == 206) && r.mimeType != "text/html"
+  }
+
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     guard let id = task.taskDescription else { return }
     told[id] = nil
     let status = (task.response as? HTTPURLResponse)?.statusCode ?? 200
     let path = path(id)
     paths[id] = nil
-    let ok = error == nil && status < 400 && path.map { FileManager.default.fileExists(atPath: $0) } == true
+    let ok = error == nil && isFile(task) && path.map { FileManager.default.fileExists(atPath: $0) } == true
     // Only a saved one counts as here; a failed one starts again later.
     if coming.removeValue(forKey: id) != nil, ok { arrived += 1 }
     island(final: coming.isEmpty)
@@ -448,7 +455,7 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
     } else {
       let why = error?.localizedDescription ?? "server said \(status)"
       channel?.invokeMethod("failed", arguments: [
-        "id": id, "error": why, "tooMuch": task.countOfBytesReceived > Fetches.most,
+        "id": id, "error": why, "status": status, "tooMuch": task.countOfBytesReceived > Fetches.most,
       ])
     }
   }

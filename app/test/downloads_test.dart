@@ -48,6 +48,40 @@ void main() {
   test('a computer\'s own Downloads folder is left alone', () {
     expect(Downloads().dir.path, endsWith('.local/share/honu/downloads'));
   });
+  test('a film too big for the disk isn\'t started', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((r) {
+      r.response
+        ..headers.contentLength = 5
+        ..add('hello'.codeUnits);
+      r.response.close().ignore();
+    });
+    final dir = await Directory.systemTemp.createTemp('honu-downloads');
+    addTearDown(() async {
+      await server.close(force: true);
+      await dir.delete(recursive: true);
+    });
+    final store = Downloads(dir.path);
+    if (!Platform.isWindows) {
+      expect(await store.freeSpace(dir), greaterThan(0));
+    }
+    store.freeSpace = (_) async => 1 << 20; // under what's kept free
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+    );
+    store.add(jf, [
+      MediaItem({'Id': 'film1', 'Type': 'Movie', 'Name': 'Red'}),
+    ]);
+    while (store.all.single.problem == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(store.all.single.problem, 'Not enough space');
+    expect(dir.listSync().whereType<File>().map((f) => f.path), [
+      endsWith('downloads.json'),
+    ]);
+  });
   test('a server error is never saved as the film', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     var asked = false;
@@ -78,7 +112,7 @@ void main() {
     ]);
     await settled.future.timeout(const Duration(seconds: 5));
     expect(store.fileOf('film1'), isNull);
-    expect(store.all.single.failed, isTrue);
+    expect(store.all.single.problem, 'Didn’t finish');
     expect(File('${dir.path}/film1').existsSync(), isFalse);
   });
   test('a download cut off leaves nothing on the disk', () async {
@@ -134,6 +168,7 @@ void main() {
     final jf = Jellyfin('http://127.0.0.1:1', deviceId: 'd', token: 't');
     final film = MediaItem({'Id': 'film1', 'Type': 'Movie', 'Name': 'Red'});
     Downloads(dir.path, ios).add(jf, [film]);
+    await Future<void>.delayed(Duration.zero);
     Downloads(dir.path, ios).remove('film1'); // Honu opened again
     await Future<void>.delayed(Duration.zero);
     expect(asked, ['start film1', 'cancel film1']);

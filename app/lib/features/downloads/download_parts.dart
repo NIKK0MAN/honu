@@ -8,10 +8,10 @@ import '../../phone/phone_menu.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/icons.dart';
 import '../../ui/layout.dart';
-import '../../ui/message.dart';
 import '../../ui/pod.dart';
 import '../../ui/sheet.dart';
 import '../../ui/theme.dart';
+import '../note.dart';
 import '../open_page.dart';
 import '../playback/open_item.dart';
 import '../player/player_page.dart';
@@ -35,6 +35,13 @@ void openDownloads(BuildContext context, Jellyfin jf) =>
     }
   }
 
+  // Those already here stay (one may have arrived since this was drawn).
+  void stop() {
+    for (final i in items) {
+      if (downloads.of(i.id)?.done == false) downloads.remove(i.id);
+    }
+  }
+
   return here
       ? (
           icon: HonuIcons.del,
@@ -46,7 +53,7 @@ void openDownloads(BuildContext context, Jellyfin jf) =>
       ? (
           icon: HonuIcons.del,
           label: 'Stop downloading',
-          act: remove,
+          act: stop,
           danger: false,
         )
       : (
@@ -57,13 +64,33 @@ void openDownloads(BuildContext context, Jellyfin jf) =>
         );
 }
 
+/// Saves [album]'s (or playlist's) songs, asking the server which they are.
+Future<void> downloadAlbum(
+  BuildContext context,
+  Jellyfin jf,
+  MediaItem album,
+) async {
+  try {
+    downloads.add(jf, await jf.tracks(album), from: album);
+  } on JellyfinException {
+    if (context.mounted) await _couldNot(context);
+  }
+}
+
+Future<void> _couldNot(BuildContext context) => showNote(
+  context,
+  eyebrow: 'Download',
+  title: 'Couldn’t download',
+  body: 'Check the connection and try again.',
+);
+
 /// One on its way, in words.
-String downloadState(Download d) => d.failed
-    ? 'Didn’t finish'
-    : switch (d.progress) {
-        null => 'Waiting',
-        final p => 'Downloading · ${(p * 100).round()}%',
-      };
+String downloadState(Download d) =>
+    d.problem ??
+    switch (d.progress) {
+      null => 'Waiting',
+      final p => 'Downloading · ${(p * 100).round()}%',
+    };
 
 typedef _SheetRow = ({
   HonuIcons icon,
@@ -72,23 +99,25 @@ typedef _SheetRow = ({
   VoidCallback act,
 });
 
-/// The desktop's sheet of [rows]: picking one closes it.
+/// The desktop's sheet of [rows], kept current while downloads go on: picking
+/// one closes it.
 Future<void> _sheet(
   BuildContext context, {
   required String eyebrow,
   required String title,
-  required List<_SheetRow> rows,
+  required List<_SheetRow> Function() rows,
   String? tint,
 }) => showHonuSheet<void>(
   context,
-  Builder(
-    builder: (sheet) => Column(
+  ListenableBuilder(
+    listenable: downloads,
+    builder: (sheet, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
       children: [
         HonuSheetHeader(eyebrow: eyebrow, title: title),
         if (!isCompactSheet(sheet)) const SizedBox(height: 16),
-        for (final (i, r) in rows.indexed)
+        for (final (i, r) in rows().indexed)
           HonuSheetRow(
             label: r.label,
             icon: r.icon,
@@ -117,31 +146,36 @@ Future<void> showSeasonDownloads(
   eyebrow: series.title,
   title: 'Download to this $deviceWord',
   tint: series.artBlurHash,
-  rows: [
+  rows: () => [
     for (final s in seasons)
       (
         icon: HonuIcons.download,
         label: s.name,
-        value: switch (downloads.all
-            .where((d) => d.item.raw['SeasonId'] == s.id)
-            .length) {
-          0 => null,
-          final n => '$n here',
+        value: switch (downloads.all.where(
+          (d) => d.item.raw['SeasonId'] == s.id,
+        )) {
+          final d when d.isEmpty => null,
+          final d when d.every((d) => d.done) => '${d.length} here',
+          final d => '${d.where((d) => !d.done).length} to go',
         },
         act: () async {
           try {
             downloads.add(jf, await jf.episodes(series.id, s.id));
           } on JellyfinException {
-            if (!context.mounted) return;
-            await showHonuSheet<void>(
-              context,
-              const HonuMessage(
-                icon: HonuIcons.alert,
-                compact: true,
-                title: 'Couldn’t download',
-                body: 'Check the connection and try again.',
-              ),
-            );
+            if (context.mounted) await _couldNot(context);
+          }
+        },
+      ),
+    // What's here of any season: chosen on this page, so deleted on it too.
+    if (downloads.all.where((d) => d.item.seriesId == series.id).toList()
+        case final saved when saved.isNotEmpty)
+      (
+        icon: HonuIcons.del,
+        label: 'Delete from this $deviceWord',
+        value: '${saved.length} ep${saved.length == 1 ? '' : 's'}',
+        act: () {
+          for (final d in saved) {
+            downloads.remove(d.item.id);
           }
         },
       ),
@@ -215,7 +249,7 @@ Future<void> openSaved(
       eyebrow: 'On this $deviceWord',
       title: first.title,
       tint: first.blurHash(first.poster),
-      rows: [
+      rows: () => [
         for (final e in episodes)
           (
             icon: HonuIcons.play,
@@ -243,7 +277,8 @@ class DownloadButton extends StatelessWidget {
   final Jellyfin jellyfin;
   final List<MediaItem> items;
 
-  /// The playlist [items] are, if so (it shows offline as saved).
+  /// The album or playlist [items] are, if so (a playlist shows offline as
+  /// saved); or a series, whose episodes chosen so far are shown.
   final MediaItem? from;
   final VoidCallback? onPressed;
 
@@ -254,15 +289,21 @@ class DownloadButton extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: downloads,
     builder: (context, _) {
-      final saved = [for (final i in items) downloads.of(i.id)];
-      final here = items.isNotEmpty && saved.every((d) => d?.done == true);
+      final series = from?.isSeries == true;
+      final saved = [
+        if (series)
+          ...downloads.all.where((d) => d.item.seriesId == from!.id)
+        else
+          for (final i in items) downloads.of(i.id),
+      ];
+      final here = saved.isNotEmpty && saved.every((d) => d?.done == true);
       final coming = saved.any((d) => d != null && !d.done);
       // All of them together: each saved one whole, the rest as far as
       // they've come.
-      final progress = items.isEmpty
+      final progress = saved.isEmpty
           ? 0.0
           : saved.fold(0.0, (sum, d) => sum + (d?.progress ?? 0)) /
-                items.length;
+                saved.length;
       return PodButton(
         icon: HonuIcons.download,
         face: here || coming
@@ -272,7 +313,11 @@ class DownloadButton extends StatelessWidget {
                 color: color ?? context.colors.textPrimary,
               )
             : null,
-        semanticLabel: here
+        semanticLabel: series && here
+            ? 'Episodes on this $deviceWord. Download more'
+            : series && coming
+            ? 'Downloading episodes. Download more'
+            : here
             ? 'Downloaded. Delete from this $deviceWord'
             : coming
             ? 'Downloading. Stop'
@@ -284,6 +329,7 @@ class DownloadButton extends StatelessWidget {
               if (!here && !coming) {
                 return downloads.add(jellyfin, items, from: from);
               }
+              final name = from?.title ?? items.first.title;
               final title = here ? 'On this $deviceWord' : 'Downloading';
               final art = items.first.isTrack
                   ? items.first.artBlurHash
@@ -291,27 +337,29 @@ class DownloadButton extends StatelessWidget {
               if (phoneLayout) {
                 showPhoneMenu(
                   context,
-                  eyebrow: items.first.title,
+                  eyebrow: name,
                   title: title,
                   art: art,
                   items: [phoneDownloadRow(jellyfin, items)],
                 );
                 return;
               }
-              final choice = downloadChoice(jellyfin, items);
               _sheet(
                 context,
-                eyebrow: items.first.title,
+                eyebrow: name,
                 title: title,
                 tint: art,
-                rows: [
-                  (
-                    icon: choice.icon,
-                    label: choice.label,
-                    value: null,
-                    act: choice.act,
-                  ),
-                ],
+                rows: () {
+                  final choice = downloadChoice(jellyfin, items);
+                  return [
+                    (
+                      icon: choice.icon,
+                      label: choice.label,
+                      value: null,
+                      act: choice.act,
+                    ),
+                  ];
+                },
               );
             },
       );
@@ -323,45 +371,59 @@ class DownloadButton extends StatelessWidget {
 /// [color] while it comes, then a filled circle with a down arrow once it's
 /// here.
 class DownloadMark extends StatelessWidget {
-  const DownloadMark({super.key, required this.progress, required this.color});
+  const DownloadMark({
+    super.key,
+    required this.progress,
+    required this.color,
+    this.arrow = false,
+  });
 
   /// 0–1; 1: here.
   final double progress;
   final Color color;
 
+  /// The arrow in the ring too, where nothing else says what it is.
+  final bool arrow;
+
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: _MarkPainter(progress, color, context.colors.ground),
+    painter: _MarkPainter(progress, color, context.colors.ground, arrow),
   );
 }
 
 class _MarkPainter extends CustomPainter {
-  _MarkPainter(this.progress, this.color, this.cut);
+  _MarkPainter(this.progress, this.color, this.cut, this.arrow);
+  final bool arrow;
   final double progress;
   final Color color, cut;
+
+  void _arrow(Canvas canvas, Offset c, double r, Color color) {
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.22
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas
+      ..drawLine(c.translate(0, -r * 0.5), c.translate(0, r * 0.45), line)
+      ..drawPath(
+        Path()
+          ..moveTo(c.dx - r * 0.42, c.dy + r * 0.05)
+          ..lineTo(c.dx, c.dy + r * 0.47)
+          ..lineTo(c.dx + r * 0.42, c.dy + r * 0.05),
+        line,
+      );
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final r = size.shortestSide / 2, c = size.center(Offset.zero);
     if (progress >= 1) {
       canvas.drawCircle(c, r, Paint()..color = color);
-      final arrow = Paint()
-        ..color = cut
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = r * 0.22
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
-      canvas
-        ..drawLine(c.translate(0, -r * 0.5), c.translate(0, r * 0.45), arrow)
-        ..drawPath(
-          Path()
-            ..moveTo(c.dx - r * 0.42, c.dy + r * 0.05)
-            ..lineTo(c.dx, c.dy + r * 0.47)
-            ..lineTo(c.dx + r * 0.42, c.dy + r * 0.05),
-          arrow,
-        );
+      _arrow(canvas, c, r, cut);
       return;
     }
+    if (arrow) _arrow(canvas, c, r * 0.8, color);
     final w = r * 0.24;
     final ring = Rect.fromCircle(center: c, radius: r - w / 2);
     canvas.drawArc(
@@ -389,5 +451,8 @@ class _MarkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MarkPainter old) =>
-      old.progress != progress || old.color != color || old.cut != cut;
+      old.progress != progress ||
+      old.color != color ||
+      old.cut != cut ||
+      old.arrow != arrow;
 }

@@ -1054,12 +1054,13 @@ class _DownloadsButton extends StatelessWidget {
               child: coming.isEmpty
                   ? HonuIcon(HonuIcons.download, size: 22, color: ink)
                   : SizedBox.square(
-                      dimension: 24,
+                      dimension: 28,
                       child: DownloadMark(
                         progress: coming
                             .map((d) => d.progress ?? 0)
                             .reduce(math.max),
                         color: ink,
+                        arrow: true,
                       ),
                     ),
             ),

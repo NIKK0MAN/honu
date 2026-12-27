@@ -17,18 +17,34 @@ import 'layout_mode.dart' show isPhone;
 import 'log.dart';
 
 class Download {
-  Download(this.item, {this.bytes = 0, this.done = false});
+  Download(this.item, {this.bytes = 0, this.done = false, this.server});
   final MediaItem item;
+  final String? server; // whose it is; null: saved before that was kept
   int bytes; // the file's size (while downloading: so far)
   int? total; // while downloading, if the server says
   bool done;
 
-  /// The last try stopped (the disk is full, the server said no…); it's
-  /// tried again by [Downloads.resume].
-  bool failed = false;
+  /// Why the last try stopped, in words; it's tried again by
+  /// [Downloads.resume].
+  String? problem;
 
   double? get progress =>
       done ? 1 : (total == null || total == 0 ? null : bytes / total!);
+}
+
+/// The disk hasn't the space for a download.
+class NoRoom implements Exception {}
+
+/// The server said no: trying again by itself won't help.
+class _Refused extends HttpException {
+  _Refused(this.status) : super('server said $status');
+  final int status;
+  String get words => switch (status) {
+    401 => 'Sign in again',
+    403 => 'Your server doesn’t allow it',
+    _ => 'No longer on your server',
+  };
+  static bool has(int? status) => const {401, 403, 404}.contains(status);
 }
 
 class Downloads extends ChangeNotifier {
@@ -67,18 +83,34 @@ class Downloads extends ChangeNotifier {
   void _load() {
     if (_loaded) return;
     _loaded = true;
-    try {
-      for (final e
-          in (jsonDecode(_index.readAsStringSync()) as List).cast<Map>()) {
-        final d = Download(
-          MediaItem((e['item'] as Map).cast<String, dynamic>()),
-          bytes: e['bytes'] as int? ?? 0,
-          done: e['done'] == true,
-        );
-        if (isFileName(d.item.id)) _all[d.item.id] = d;
+    if (_index.existsSync()) {
+      var damaged = false;
+      try {
+        for (final e in jsonDecode(_index.readAsStringSync()) as List) {
+          try {
+            final d = Download(
+              MediaItem(((e as Map)['item'] as Map).cast<String, dynamic>()),
+              bytes: e['bytes'] as int? ?? 0,
+              done: e['done'] == true,
+              server: e['server'] as String?,
+            );
+            if (isFileName(d.item.id)) _all[d.item.id] = d;
+          } on Object {
+            damaged = true; // this one only: the rest still load
+          }
+        }
+      } on Object {
+        damaged = true;
       }
-    } on Object {
-      // None yet, or unreadable: start empty.
+      if (damaged) {
+        // The next save writes over it: keep what it said.
+        log('[downloads] the list is damaged; kept as downloads.damaged.json');
+        try {
+          _index.copySync('${dir.path}/downloads.damaged.json');
+        } on FileSystemException {
+          // Nothing more to do.
+        }
+      }
     }
     // Ones that arrived while Honu wasn't running (iOS finished them).
     for (final d in _all.values.where((d) => !d.done)) {
@@ -96,13 +128,61 @@ class Downloads extends ChangeNotifier {
     }
   }
 
+  /// Whether this Honu may change what's here. A second one open at the same
+  /// time only reads: each would undo the other's list and files.
+  bool get _mine {
+    if (alone) return true;
+    try {
+      dir.createSync(recursive: true);
+      final f = File('${dir.path}/lock').openSync(mode: FileMode.write);
+      try {
+        f.lockSync();
+      } on FileSystemException catch (e) {
+        // Held by another (macOS 35, Linux 11 or 13, Windows 33). Anything
+        // else: a disk without locks, no reason to stop.
+        if (const {35, 11, 13, 33}.contains(e.osError?.errorCode)) {
+          f.closeSync();
+          return false;
+        }
+      }
+      _lock = f;
+    } on FileSystemException catch (e) {
+      log('[downloads] could not lock: ${e.message}');
+    }
+    alone = true;
+    // The other may have changed the list since this one read it.
+    if (_loaded) {
+      final asked = _all.values.where((d) => d.problem == _twice).toList();
+      _all.clear();
+      _loaded = false;
+      _load();
+      for (final d in asked) {
+        _all.putIfAbsent(d.item.id, () => d);
+      }
+    }
+    return true;
+  }
+
+  /// No other Honu can have these files open (a phone, or a test's folder).
+  @visibleForTesting
+  late bool alone = isPhone || _folder != null;
+  // ignore: unused_field, held open: closing it gives up the lock
+  RandomAccessFile? _lock;
+  static const _twice = 'Honu is open twice';
+
   void _save() {
+    if (!alone) return;
     try {
       writeWhole(
         _index,
         jsonEncode([
           for (final d in _all.values)
-            {'item': d.item.raw, 'bytes': d.bytes, 'done': d.done},
+            {
+              'item': d.item.raw,
+              'bytes': d.bytes,
+              'done': d.done,
+              'server': ?d.server,
+            },
         ]),
       );
     } on FileSystemException catch (e) {
@@ -239,7 +319,12 @@ class Downloads extends ChangeNotifier {
       .firstOrNull;
 
   /// The saved file for [id], once it has fully arrived.
-  File? fileOf(String id) => of(id)?.done == true ? fileFor(id) : null;
+  /// (Not one deleted by hand: online, it streams instead.)
+  File? fileOf(String id) {
+    if (of(id)?.done != true) return null;
+    final f = fileFor(id);
+    return f.existsSync() ? f : null;
+  }
 
   int get usedBytes => all.fold(0, (sum, d) => sum + d.bytes);
 
@@ -249,6 +334,7 @@ class Downloads extends ChangeNotifier {
   /// shows offline as saved.
   void add(Jellyfin jf, List<MediaItem> items, {MediaItem? from}) {
     _load();
+    final mine = _mine;
     for (final item in items) {
       if (from != null && from.isPlaylist) {
         final song = _all[item.id]?.item ?? item;
@@ -270,7 +356,13 @@ class Downloads extends ChangeNotifier {
         }
       }
       if (_all.containsKey(item.id) || !isFileName(item.id)) continue;
-      _all[item.id] = Download(item);
+      _all[item.id] = Download(item, server: jf.serverId);
+      if (!mine) {
+        _all[item.id]!.problem = _twice;
+        _again?.cancel();
+        _again = Timer(_wait, () => resume(jf));
+        continue;
+      }
       if (_iosChannel != null) {
         _toIos(jf, _all[item.id]!);
       } else {
@@ -347,9 +439,21 @@ class Downloads extends ChangeNotifier {
   /// the network going (called when the server answers again).
   void resume(Jellyfin jf) {
     _load();
+    _again?.cancel();
+    _again = null;
+    if (!_mine) {
+      if (_all.values.any((d) => d.problem == _twice)) {
+        _again = Timer(_wait, () => resume(jf));
+      }
+      return;
+    }
     for (final d in _all.values) {
       final id = d.item.id;
       if (_tooMuch.contains(id)) continue;
+      // Another server's: it wouldn't know it.
+      if (d.server != null && jf.serverId != null && d.server != jf.serverId) {
+        continue;
+      }
       if (d.done || id == _running || _queue.any((q) => q.$2 == id)) continue;
       if (_iosChannel != null) {
         // iOS keeps the ones it has (and their progress) and starts the rest.
@@ -358,27 +462,42 @@ class Downloads extends ChangeNotifier {
       }
       d
         ..bytes = 0
-        ..failed = false;
+        ..problem = null;
       _queue.add((jf, id));
     }
     _next();
   }
 
-  void _toIos(Jellyfin jf, Download d) {
+  /// Signed out: [jf]'s key has ended, so nothing more is asked with it.
+  /// What's unfinished waits for the next sign-in.
+  void stop(Jellyfin jf) {
+    _ended = jf.token;
+    _again?.cancel();
+    _again = null;
+    _queue.removeWhere((q) => q.$1.token == _ended);
+    if (_runningKey == _ended) _http?.close(force: true);
+  }
+
+  String? _ended, _runningKey;
+
+  Future<void> _toIos(Jellyfin jf, Download d) async {
     _sent.add(d.item.id);
-    _iosChannel!
-        .invokeMethod<void>('start', {
-          'id': d.item.id,
-          'name': d.item.title,
-          'url': '${jf.baseUrl}/Items/${d.item.id}/Download',
-          'headers': jf.headers,
-          'to': fileFor(d.item.id).path,
-          'cellular': cellular,
-        })
-        .catchError((Object e) {
-          _sent.remove(d.item.id);
-          log('[downloads] could not start ${d.item.name}: $e');
-        });
+    d.problem = null;
+    try {
+      await jf.makeSure();
+      if (!_sent.contains(d.item.id)) return; // stopped meanwhile
+      await _iosChannel!.invokeMethod<void>('start', {
+        'id': d.item.id,
+        'name': d.item.title,
+        'url': '${jf.baseUrl}/Items/${d.item.id}/Download',
+        'headers': jf.headers,
+        'to': fileFor(d.item.id).path,
+        'cellular': cellular,
+      });
+    } on Object catch (e) {
+      _sent.remove(d.item.id);
+      log('[downloads] could not start ${d.item.name}: $e');
+    }
   }
 
   Future<void> _fromIos(MethodCall call) async {
@@ -404,9 +523,11 @@ class Downloads extends ChangeNotifier {
         log('[downloads] ${d.item.name} failed: ${args['error']}');
         if (args['tooMuch'] == true) _tooMuch.add(d.item.id);
         // Waiting again: it starts over when the server answers.
+        final status = args['status'] as int?;
         d
           ..bytes = 0
-          ..total = null;
+          ..total = null
+          ..problem = _Refused.has(status) ? _Refused(status!).words : null;
         _save();
     }
     notifyListeners();
@@ -415,15 +536,35 @@ class Downloads extends ChangeNotifier {
   /// Deletes a download, or stops one on its way.
   void remove(String id) {
     _load();
+    if (!_mine) {
+      // The other Honu's to delete; only what was asked for here goes.
+      if (_all[id]?.problem == _twice) _all.remove(id);
+      notifyListeners();
+      return;
+    }
+    if (_all[id]?.done == true) {
+      try {
+        if (fileFor(id).existsSync()) fileFor(id).deleteSync();
+      } on FileSystemException catch (e) {
+        // Still open (Windows, while it plays): it stays listed, to delete
+        // later, instead of taking space unseen.
+        log('[downloads] could not delete it: ${e.message}');
+        return;
+      }
+    }
     final gone = _all.remove(id);
     _tooMuch.remove(id);
     // Its pictures, unless another download shows them (an album's songs).
     if (gone != null && ImageStore.used) {
       final still = {for (final d in _all.values) ..._art(d.item)};
-      imageStore.forget([
-        for (final a in _art(gone.item))
-          if (!still.contains(a)) '/Items/${a.$1}/Images/${a.$2}?tag=${a.$3}',
-      ]);
+      try {
+        imageStore.forget([
+          for (final a in _art(gone.item))
+            if (!still.contains(a)) '/Items/${a.$1}/Images/${a.$2}?tag=${a.$3}',
+        ]);
+      } on FileSystemException {
+        // A picture left behind is no reason to keep the film.
+      }
     }
     _queue.removeWhere((q) => q.$2 == id);
     if (_running == id) {
@@ -453,34 +594,95 @@ class Downloads extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Tries again what failed, waiting longer each time.
+  Timer? _again;
+  static const _firstWait = Duration(seconds: 30);
+  static const _longestWait = Duration(minutes: 10);
+  Duration _wait = _firstWait;
+  Jellyfin? _failed; // something since the queue last emptied
+
   Future<void> _next() async {
-    if (_running != null || _queue.isEmpty) return;
+    if (_running != null) return;
+    if (_queue.isEmpty) {
+      // Nothing else may notice the network was gone (a laptop slept). Once
+      // for all that failed: an album is one wait, not one a song.
+      if (_failed case final jf?) {
+        _failed = null;
+        _again?.cancel();
+        _again = Timer(_wait, () => resume(jf));
+        _wait = _wait * 2 > _longestWait ? _longestWait : _wait * 2;
+      }
+      return;
+    }
     final (jf, id) = _queue.removeAt(0);
     final d = _all[id];
     if (d == null) return _next();
     _running = id;
+    _runningKey = jf.token;
     try {
       await _fetch(jf, d);
       if (_all[id] == d) {
         d.done = true;
         d.total = null;
+        _wait = _firstWait;
         log('[downloads] saved ${d.item.name} (${d.bytes} bytes)');
       }
     } on Object catch (e) {
       log('[downloads] ${d.item.name} failed: $e');
       // Left in the list, not done: [resume] tries again.
-      d.failed = true;
+      d.problem = switch (e) {
+        NoRoom() => 'Not enough space',
+        final _Refused e => e.words,
+        _ => 'Didn’t finish',
+      };
       d.total = null;
       d.bytes = 0;
-      if (e is TooMuch) _tooMuch.add(id);
+      if (e is TooMuch) {
+        _tooMuch.add(id);
+      } else if (e is! _Refused && _all[id] == d && jf.token != _ended) {
+        _failed = jf;
+      }
     }
-    _running = null;
+    _running = _runningKey = null;
     _save();
     notifyListeners();
     unawaited(_next());
   }
 
+  /// Kept free on a computer's disk, which other things need too.
+  static const _leftFree = 1 << 30;
+
+  /// Free bytes where [dir] is, on a Mac or Linux; else null.
+  // shortcut: not known on Windows, where a full disk stops the download
+  // itself; ask PowerShell once that can be tried on one.
+  Future<int?> Function(Directory dir) freeSpace = _freeSpace;
+  static Future<int?> _freeSpace(Directory dir) async {
+    if (!Platform.isMacOS && !Platform.isLinux) return null;
+    try {
+      final r = await Process.run('df', ['-Pk', dir.path]);
+      final cells = '${r.stdout}'.trim().split('\n').last.split(RegExp(r'\s+'));
+      final at = cells.indexWhere((c) => c.endsWith('%'));
+      final kb = at < 1 ? null : int.tryParse(cells[at - 1]);
+      return kb == null ? null : kb * 1024;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// The file's size by the server's record, for a reply that doesn't say.
+  static int? _size(MediaItem i) => switch (i.raw['MediaSources']) {
+    [{'Size': final int size}, ...] => size,
+    _ => null,
+  };
+
   Future<void> _fetch(Jellyfin jf, Download d) async {
+    // Before the key goes anywhere: on another network, home's address can
+    // be someone else's machine.
+    await jf.makeSure();
+    if (_all[d.item.id] != d) return; // removed meanwhile
+    if (jf.token == _ended && _ended != null) {
+      throw const HttpException('signed out');
+    }
     final to = fileFor(d.item.id), part = File('${to.path}.part');
     final http = _http = HttpClient();
     try {
@@ -489,11 +691,16 @@ class Downloads extends ChangeNotifier {
       );
       jf.headers.forEach(req.headers.set);
       final res = await req.close().timeout(const Duration(seconds: 30));
-      if (res.statusCode >= 400) {
-        throw HttpException('download -> ${res.statusCode}');
+      if (_Refused.has(res.statusCode)) throw _Refused(res.statusCode);
+      // A hotel's sign-in page says 200 too.
+      if (res.statusCode != 200 ||
+          res.headers.contentType?.mimeType == 'text/html') {
+        throw HttpException('download -> ${res.statusCode}, not the file');
       }
       d.total = res.contentLength > 0 ? res.contentLength : null;
       await part.parent.create(recursive: true);
+      final free = await freeSpace(part.parent);
+      if (free != null && (d.total ?? 0) > free - _leftFree) throw NoRoom();
       var shown = DateTime.now();
       // Nothing for 20 s (the network went): it fails, and starts again
       // when the server answers, instead of sitting there. Piped, so a full
@@ -510,6 +717,9 @@ class Downloads extends ChangeNotifier {
           })
           .pipe(part.openWrite());
       if (_all[d.item.id] != d) return; // removed meanwhile
+      if (d.bytes == 0 || (d.total == null && d.bytes < (_size(d.item) ?? 0))) {
+        throw const HttpException('cut off');
+      }
       await part.rename(to.path);
     } finally {
       // Not left on a disk it may have filled.

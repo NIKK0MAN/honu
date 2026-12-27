@@ -82,11 +82,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   void _menu(_Saved g, {required bool coming}) {
     final items = [for (final d in g.saved) d.item];
-    final choice = downloadChoice(_jf, items);
     showHonuSheet<void>(
       context,
-      Builder(
-        builder: (sheet) {
+      ListenableBuilder(
+        listenable: downloads,
+        builder: (sheet, _) {
+          final choice = downloadChoice(_jf, items);
           Widget row(HonuIcons icon, String label, VoidCallback act) =>
               HonuSheetRow(
                 label: label,
@@ -103,12 +104,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
             children: [
               HonuSheetHeader(
                 eyebrow: coming ? _comingLine(g) : _line(g),
-                title: g.item.title,
+                title: _name(g, coming: coming),
               ),
               if (!isCompactSheet(sheet)) const SizedBox(height: 16),
               if (!coming)
                 row(HonuIcons.info, 'Open', () => _open(g))
-              else if (g.saved.any((d) => d.failed))
+              else if (g.saved.any((d) => d.problem != null))
                 row(HonuIcons.download, 'Try again', _check),
               row(choice.icon, choice.label, choice.act),
             ],
@@ -198,11 +199,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     )
                   : HonuPoster(
                       width: _tile,
-                      title: coming && g.saved.length == 1 && !g.item.isTrack
-                          ? _title(g.item)
-                          : g.item.isTrack
-                          ? g.item.album ?? g.item.name
-                          : g.item.title,
+                      title: _name(g, coming: coming),
                       subtitle: line,
                       art: art,
                       onSelect: open,
@@ -215,9 +212,16 @@ class _DownloadsPageState extends State<DownloadsPage> {
     ];
   }
 
-  static String _title(MediaItem i) => i.isEpisode
-      ? '${i.title} · S${i.parentIndexNumber ?? '?'} E${i.indexNumber ?? '?'}'
-      : i.title;
+  /// A song is its album's, and one episode on its way says which.
+  static String _name(_Saved g, {required bool coming}) {
+    final i = g.item;
+    return i.isTrack
+        ? i.album ?? i.name
+        : coming && i.isEpisode && g.saved.length == 1
+        ? '${i.title} · S${i.parentIndexNumber ?? '?'} '
+              'E${i.indexNumber ?? '?'}'
+        : i.title;
+  }
 
   @override
   Widget build(BuildContext context) {

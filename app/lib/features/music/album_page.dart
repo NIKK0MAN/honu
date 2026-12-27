@@ -1222,10 +1222,14 @@ class _AlbumPageState extends State<AlbumPage> with LibraryMenu<AlbumPage> {
                                           Expanded(
                                             child: Center(
                                               // An album's: its format
-                                              // too; too long, it scrolls.
+                                              // (its songs are numbered);
+                                              // too long, it scrolls.
                                               child: HonuMarquee(
                                                 [
-                                                  if (_tracks.isNotEmpty) count,
+                                                  if (_tracks.isNotEmpty &&
+                                                      (album.isPlaylist ||
+                                                          !canDownload))
+                                                    count,
                                                   if (total > Duration.zero)
                                                     shortLength(total),
                                                   if (!album.isPlaylist)

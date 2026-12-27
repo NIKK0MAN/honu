@@ -345,6 +345,7 @@ class _Top extends StatelessWidget {
                   DownloadButton(
                     jellyfin: jellyfin,
                     items: item.isSeries ? const [] : [item],
+                    from: item.isSeries ? item : null,
                     onPressed: item.isSeries ? onDownload : null,
                   ),
                 Expanded(

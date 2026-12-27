@@ -18,7 +18,8 @@ import '../ui/blurhash.dart';
 import '../ui/icons.dart';
 import '../ui/layout.dart' show deviceWord, refreshPages;
 import '../ui/pod.dart' show formatTime;
-import '../features/downloads/download_parts.dart' show downloadChoice;
+import '../features/downloads/download_parts.dart'
+    show downloadAlbum, downloadChoice;
 import 'phone_artist.dart';
 import 'phone_details.dart';
 import 'phone_sort_sheet.dart';
@@ -177,16 +178,19 @@ Future<void> showPhoneAlbumMenu(
           album.setUserData(favorite: on);
         },
       ),
-      if (kept.any((d) => !d.done) ||
-          (kept.isNotEmpty && kept.length >= (count ?? 1)))
+      if (kept.any((d) => !d.done) || (kept.isNotEmpty && kept.length == count))
         phoneDownloadRow(jf, [for (final d in kept) d.item])
-      else
+      else ...[
         PhoneMenuItem(
           HonuIcons.download,
           'Download to this $deviceWord',
-          () async => downloads.add(jf, await songs(), from: album),
+          () => downloadAlbum(context, jf, album),
           value: count == null ? null : '$count song${count == 1 ? '' : 's'}',
         ),
+        // Part of it is here (or how many it has isn't known).
+        if (kept.isNotEmpty)
+          phoneDownloadRow(jf, [for (final d in kept) d.item]),
+      ],
       null,
       if (album.artistRef case final artist? when !album.isPlaylist)
         PhoneMenuItem(

@@ -151,6 +151,7 @@ class _SettingsPageState extends State<SettingsPage> {
     services.music?.stop();
     final profile = profileOf(context, _jf);
     var ended = true;
+    downloads.stop(_jf);
     try {
       await _jf.logout();
     } on JellyfinException catch (e) {
