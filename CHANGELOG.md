@@ -32,13 +32,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Music pages scroll smoothly while a song plays, and downloading an album fetches its cover once.
 - Music carries on by itself after the connection drops.
 - iPhone: a download left from the last time Honu was open can be cancelled.
-- A server that sends an endless answer, picture or song can't fill Honu's memory, and odd answers and messages from one are ignored.
+- A server that sends an endless answer, message, picture or song can't fill Honu's memory, a download that never ends or is cut off leaves nothing behind, and odd answers and messages from one are ignored.
 - A book or description made to stall Honu or fill its memory can't, and a book with a % in a file's name opens.
 - A mistyped server address (`http://nas:x`) says it can't be reached, instead of doing nothing.
 - A volume or place in the queue that makes no sense, from another device, no longer means full volume or a stuck player.
 - Someone you blocked no longer shows in a friend's jam or watch party, and blocking whoever runs the server doesn't hide your reviews from them (needs the new Honu Social).
-- Honu Social limits what one person can make it hold, and takes reviews for films, shows and other videos only.
-- iPhone: of two downloaded subtitles picked quickly, the last one shows.
+- Honu Social tells the administrator of 20 reports a day from one person at most, limits what one person can make it hold, and takes reviews for films, shows and other videos only.
+- iPhone: of two downloaded subtitles picked quickly, the last one shows, or none if it can't be fetched.
+- A PDF with broken bookmarks opens.
 - A narrow or widened window no longer shows a page from before a change you just made.
 - Mac: Honu plays with only the video files it comes with. If Homebrew's FFmpeg was installed, it loaded that too.
 

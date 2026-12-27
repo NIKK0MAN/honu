@@ -162,11 +162,15 @@ class _ReaderPageState extends State<ReaderPage>
           for (var i = 1; i <= doc.pages.length; i++)
             (title: 'Page $i', blocks: const <Block>[]),
         ];
-        _outline = [
-          for (final node in await doc.loadOutline())
-            if (node.dest case final dest?)
-              (title: node.title, page: dest.pageNumber - 1),
-        ];
+        try {
+          _outline = [
+            for (final node in await doc.loadOutline())
+              if (node.dest case final dest?)
+                (title: node.title, page: dest.pageNumber - 1),
+          ];
+        } on Object {
+          // Broken bookmarks (going round in circles): its pages, then.
+        }
       } else {
         chapters = await readEpub(file.path);
       }

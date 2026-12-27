@@ -121,6 +121,7 @@ jobs:
           flutter pub get
           flutter analyze
           flutter test
+          flutter test --dart-define=HONU_STORE=true test/store_test.dart
 
       - name: Build Linux bundle
         env:

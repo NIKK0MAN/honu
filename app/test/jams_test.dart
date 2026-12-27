@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honu/core/desktop_bridge.dart';
+import 'package:honu/core/playback/remote.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/playback/devices.dart';
 import 'package:honu/core/playback/jams.dart';
@@ -201,6 +203,27 @@ void main() {
     expect(jams.addedBy(music, 0), isNull, reason: 'the host\'s own');
     expect(jams.offer, isNull);
     expect(music.holdAtEnd?.call(), isTrue, reason: 'hosting: the pod stays');
+    await music.stop();
+  });
+
+  test('media keys are the film\'s while one is open over music', () async {
+    final music = MusicPlayer();
+    await music.play(jf, [
+      MediaItem({'Id': 's1', 'Type': 'Audio'}),
+    ], here: true);
+    final keys = NowPlayingBridge(music), film = <Object?>[];
+    filmCommands = (c) => film.add(c.data['Command']);
+    addTearDown(() => filmCommands = null);
+    music.underVideo = true;
+    for (final key in ['play', 'pause', 'toggle', 'next']) {
+      keys.apply(key, null);
+    }
+    expect(film, ['Unpause', 'Pause', 'PlayPause']);
+    expect(music.playing, isTrue, reason: 'the pause key left it alone');
+    music.underVideo = false;
+    keys.apply('pause', null);
+    expect(film, hasLength(3), reason: 'no film: the music\'s again');
+    expect(music.playing, isFalse);
     await music.stop();
   });
 

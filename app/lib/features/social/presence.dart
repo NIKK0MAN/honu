@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/image_store.dart' show serverImage;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/parties.dart';
@@ -983,9 +984,12 @@ class _FriendLine extends StatelessWidget {
             width: (square ? 76 : 56) * h / 76,
             height: h,
             radius: r,
-            child: Image.network(
-              jellyfin.imageUrl((a.artId, 'Primary', ''), maxWidth: 160),
-              headers: jellyfin.headers,
+            child: Image(
+              image: serverImage(
+                jellyfin.imageUrl((a.artId, 'Primary', ''), maxWidth: 160),
+                jellyfin.headers,
+                fresh: true,
+              ),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => ColoredBox(color: c.surfaceGlass),

@@ -297,6 +297,7 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
   /// The app's folder: an update of Honu can move it, so paths are kept from
   /// here on.
   private static let home = NSHomeDirectory()
+  private static let most: Int64 = 128 << 30
   private func path(_ id: String) -> String? {
     guard let kept = paths[id] else { return nil }
     return kept.hasPrefix("~") ? Fetches.home + kept.dropFirst() : kept
@@ -406,6 +407,8 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
     didWriteData _: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
   ) {
     guard let id = downloadTask.taskDescription else { return }
+    // More than any film (lib/core/files.dart, mostToSave): a server can send without end.
+    if totalBytesWritten > Fetches.most { return downloadTask.cancel() }
     // A few a second is enough for the rings.
     if let last = told[id], Date().timeIntervalSince(last) < 0.25 { return }
     told[id] = Date()
@@ -444,7 +447,9 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
       channel?.invokeMethod("done", arguments: ["id": id])
     } else {
       let why = error?.localizedDescription ?? "server said \(status)"
-      channel?.invokeMethod("failed", arguments: ["id": id, "error": why])
+      channel?.invokeMethod("failed", arguments: [
+        "id": id, "error": why, "tooMuch": task.countOfBytesReceived > Fetches.most,
+      ])
     }
   }
 

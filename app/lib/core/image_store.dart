@@ -166,7 +166,26 @@ class ImageStore {
     if (res.statusCode >= 400) {
       throw NoSuchPicture('image -> ${res.statusCode}', uri: Uri.parse(url));
     }
-    return b.takeBytes();
+    final data = b.takeBytes();
+    await _refuseHuge(data);
+    return data;
+  }
+
+  /// A few KB can say they're billions of pixels, and decode to gigabytes.
+  static Future<void> _refuseHuge(Uint8List data) async {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(data);
+    try {
+      final d = await ui.ImageDescriptor.encoded(buffer);
+      final pixels = d.width * d.height;
+      d.dispose();
+      if (pixels > 50000000) throw NoSuchPicture('image of $pixels pixels');
+    } on NoSuchPicture {
+      rethrow;
+    } on Object {
+      // No picture: showing it fails, as ever.
+    } finally {
+      buffer.dispose();
+    }
   }
 
   Future<void> _touch(File f) async {
@@ -294,16 +313,21 @@ final imageStore = ImageStore();
 /// A picture's address without its size.
 String pictureOf(String url) => url.split('&maxWidth=').first;
 
-/// A picture from the server, through the store (kept on disk).
-ImageProvider serverImage(String url, Map<String, String>? headers) =>
-    ImageStore.used
-    ? StoredImage(url, headers ?? const {})
+/// A picture from the server, through the store: kept on disk, or [fresh]
+/// from the server each time (its address stays when the picture changes).
+ImageProvider serverImage(
+  String url,
+  Map<String, String>? headers, {
+  bool fresh = false,
+}) => ImageStore.used
+    ? StoredImage(url, headers ?? const {}, fresh: fresh)
     : NetworkImage(url, headers: headers);
 
 /// A picture from [ImageStore] (for Image's image).
 @immutable
 class StoredImage extends ImageProvider<StoredImage> {
-  const StoredImage(this.url, this.headers);
+  const StoredImage(this.url, this.headers, {this.fresh = false});
+  final bool fresh;
   final String url;
   final Map<String, String> headers;
 
@@ -316,13 +340,23 @@ class StoredImage extends ImageProvider<StoredImage> {
     StoredImage key,
     ImageDecoderCallback decode,
   ) => MultiFrameImageStreamCompleter(
-    codec: imageStore
-        .bytes(url, headers)
-        .then(ui.ImmutableBuffer.fromUint8List)
-        .then(decode),
+    codec: _codec(key, decode),
     scale: 1,
     debugLabel: url,
   );
+
+  Future<ui.Codec> _codec(StoredImage key, ImageDecoderCallback decode) async {
+    try {
+      final data = await (fresh
+          ? imageStore._fetch(url, headers)
+          : imageStore.bytes(url, headers));
+      return await decode(await ui.ImmutableBuffer.fromUint8List(data));
+    } on Object {
+      // Asked for again next time it's shown, as NetworkImage does.
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+      rethrow;
+    }
+  }
 
   @override
   bool operator ==(Object other) => other is StoredImage && other.url == url;

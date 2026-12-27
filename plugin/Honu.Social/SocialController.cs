@@ -233,6 +233,11 @@ public class SocialController : ControllerBase
         // The app's own reasons are short; nobody writes the admin an essay.
         var reason = report.Reason.Length > 60 ? report.Reason[..60] : report.Reason;
         var review = item == null ? null : _store.ReviewsOf(item.Id, me).FirstOrDefault(r => r.UserId == report.UserId);
+        if (_store.AlertsFull(me))
+        {
+            return StatusCode(429);
+        }
+
         if (!_store.AddReport(me, report.UserId, item?.Id))
         {
             return NoContent();

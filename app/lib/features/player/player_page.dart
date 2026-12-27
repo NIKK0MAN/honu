@@ -15,6 +15,7 @@ import '../../core/playback/volume.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/downloads.dart';
+import '../../core/image_store.dart' show serverImage;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/jellyfin/live.dart';
 import '../../core/log.dart';
@@ -219,9 +220,12 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                   -spot.column * t.width.toDouble(),
                   -spot.row * t.height.toDouble(),
                 ),
-                child: Image.network(
-                  _jf.trickplayTileUrl(details, t, spot.tile),
-                  headers: _jf.headers,
+                child: Image(
+                  image: serverImage(
+                    _jf.trickplayTileUrl(details, t, spot.tile),
+                    _jf.headers,
+                    fresh: true,
+                  ),
                   width: t.width * t.columns.toDouble(),
                   height: t.height * t.rows.toDouble(),
                   fit: BoxFit.fill,
@@ -1736,9 +1740,11 @@ class _UpNextPod extends StatelessWidget {
               child: ClipOval(
                 child: still == null
                     ? ColoredBox(color: c.surfaceGlass)
-                    : Image.network(
-                        jellyfin.imageUrl(still, maxWidth: 240),
-                        headers: jellyfin.headers,
+                    : Image(
+                        image: serverImage(
+                          jellyfin.imageUrl(still, maxWidth: 240),
+                          jellyfin.headers,
+                        ),
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) =>
                             ColoredBox(color: c.surfaceGlass),

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/image_store.dart';
 
@@ -84,6 +86,26 @@ void main() {
   test('a cover kept for many songs at once is fetched once', () async {
     await Future.wait([for (var i = 0; i < 5; i++) store.keep(url(300), {})]);
     expect(served, 1);
+  });
+
+  test('a picture that failed once is asked for again', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    HttpOverrides.global = null;
+    final picture = StoredImage(url(300), const {}, fresh: true);
+    for (var i = 1; i <= 2; i++) {
+      final failed = Completer<void>();
+      picture
+          .resolve(ImageConfiguration.empty)
+          .addListener(
+            ImageStreamListener(
+              (_, _) {},
+              onError: (_, _) => failed.isCompleted ? null : failed.complete(),
+            ),
+          );
+      await failed.future; // the server's bytes are no picture
+      await Future<void>.delayed(Duration.zero);
+      expect(served, i);
+    }
   });
 
   test('a full cache drops what was used longest ago', () async {

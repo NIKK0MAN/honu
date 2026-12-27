@@ -51,11 +51,19 @@ void _mode(String mode, String path) {
   }
 }
 
+/// A server that sends more than it could need to.
+class TooMuch extends HttpException {
+  const TooMuch(super.message);
+}
+
+/// More than any film: what a download may take of the disk.
+const mostToSave = 128 << 30;
+
 /// [from], given up on past [most] bytes: a server can send without end.
 Stream<List<int>> atMost(Stream<List<int>> from, int most) {
   var left = most;
   return from.map((part) {
-    if ((left -= part.length) < 0) throw HttpException('over $most bytes');
+    if ((left -= part.length) < 0) throw TooMuch('over $most bytes');
     return part;
   });
 }

@@ -8,6 +8,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import 'jellyfin/jellyfin_client.dart';
@@ -81,7 +82,7 @@ class NowPlayingBridge {
   NowPlayingBridge(this.local) {
     if (!_nowPlayingHere) return;
     if (Platform.isLinux) {
-      _mpris = Mpris((name, {position}) => _apply(name, position))..start();
+      _mpris = Mpris((name, {position}) => apply(name, position))..start();
     } else {
       _channel.setMethodCallHandler(_command);
     }
@@ -207,7 +208,7 @@ class NowPlayingBridge {
     if (call.method != 'command') return null;
     final args = (call.arguments as Map).cast<String, Object?>();
     final at = args['position'] as num?;
-    _apply(
+    apply(
       args['name'] as String? ?? '',
       at == null ? null : Duration(milliseconds: at.toInt()),
     );
@@ -215,7 +216,8 @@ class NowPlayingBridge {
   }
 
   /// A media key, the system's media controls, or the Mac's menu bar.
-  void _apply(String name, Duration? position) {
+  @visibleForTesting
+  void apply(String name, Duration? position) {
     if (name == 'settings') return settingsMenu?.call();
     final music = _music;
     if (music == null) return;

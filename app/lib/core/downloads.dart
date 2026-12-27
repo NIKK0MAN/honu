@@ -27,7 +27,9 @@ class Download {
 }
 
 class Downloads extends ChangeNotifier {
-  Downloads([this._folder]);
+  Downloads([this._folder, MethodChannel? ios])
+    : _iosChannel =
+          ios ?? (Platform.isIOS ? const MethodChannel('honu/download') : null);
   final String? _folder; // tests: a temporary folder
 
   Directory get dir => Directory(_folder ?? '$homeDir/Downloads');
@@ -43,10 +45,9 @@ class Downloads extends ChangeNotifier {
 
   /// iPhones hand downloads to iOS (ios/Runner/AppDelegate.swift), so they
   /// carry on locked or in the background; these are on their way there.
-  static final _iosChannel = Platform.isIOS
-      ? const MethodChannel('honu/download')
-      : null;
+  final MethodChannel? _iosChannel; // tests: a pretend one
   final _sent = <String>{};
+  final _tooMuch = <String>{}; // without end: not started again by itself
   final _queue = <(Jellyfin, String)>[];
   String? _running;
   HttpClient? _http;
@@ -320,6 +321,7 @@ class Downloads extends ChangeNotifier {
     _load();
     for (final d in _all.values) {
       final id = d.item.id;
+      if (_tooMuch.contains(id)) continue;
       if (d.done || id == _running || _queue.any((q) => q.$2 == id)) continue;
       if (_iosChannel != null) {
         // iOS keeps the ones it has (and their progress) and starts the rest.
@@ -370,6 +372,7 @@ class Downloads extends ChangeNotifier {
       case 'failed':
         _sent.remove(d.item.id);
         log('[downloads] ${d.item.name} failed: ${args['error']}');
+        if (args['tooMuch'] == true) _tooMuch.add(d.item.id);
         // Waiting again: it starts over when the server answers.
         d
           ..bytes = 0
@@ -383,6 +386,7 @@ class Downloads extends ChangeNotifier {
   void remove(String id) {
     _load();
     final gone = _all.remove(id);
+    _tooMuch.remove(id);
     // Its pictures, unless another download shows them (an album's songs).
     if (gone != null && ImageStore.used) {
       final still = {for (final d in _all.values) ..._art(d.item)};
@@ -437,6 +441,7 @@ class Downloads extends ChangeNotifier {
       // Left in the list, not done: the page offers to try again.
       d.total = null;
       d.bytes = 0;
+      if (e is TooMuch) _tooMuch.add(id);
     }
     _running = null;
     _save();
@@ -458,29 +463,26 @@ class Downloads extends ChangeNotifier {
       }
       d.total = res.contentLength > 0 ? res.contentLength : null;
       await part.parent.create(recursive: true);
-      final sink = part.openWrite();
       var shown = DateTime.now();
-      try {
-        // Nothing for 20 s (the network went): it fails, and starts again
-        // when the server answers, instead of sitting there.
-        await for (final chunk in res.timeout(const Duration(seconds: 20))) {
-          sink.add(chunk);
-          d.bytes += chunk.length;
-          // A few updates a second: enough for the bar.
-          if (DateTime.now().difference(shown).inMilliseconds > 250) {
-            shown = DateTime.now();
-            notifyListeners();
-          }
-        }
-      } finally {
-        await sink.close();
-      }
-      if (_all[d.item.id] != d) {
-        if (part.existsSync()) part.deleteSync(); // removed meanwhile
-        return;
-      }
+      // Nothing for 20 s (the network went): it fails, and starts again
+      // when the server answers, instead of sitting there. Piped, so a full
+      // disk stops it at once.
+      await atMost(res.timeout(const Duration(seconds: 20)), mostToSave)
+          .map((chunk) {
+            d.bytes += chunk.length;
+            // A few updates a second: enough for the bar.
+            if (DateTime.now().difference(shown).inMilliseconds > 250) {
+              shown = DateTime.now();
+              notifyListeners();
+            }
+            return chunk;
+          })
+          .pipe(part.openWrite());
+      if (_all[d.item.id] != d) return; // removed meanwhile
       await part.rename(to.path);
     } finally {
+      // Not left on a disk it may have filled.
+      if (part.existsSync()) part.deleteSync();
       http.close();
       _http = null;
     }

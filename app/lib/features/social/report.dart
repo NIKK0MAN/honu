@@ -57,13 +57,16 @@ Future<bool> reportOrBlock(
       _Do.block => social.block(id),
       _Do.delete => jf.deleteReview(item!.id, userId: id),
     };
-  } on JellyfinException {
+  } on JellyfinException catch (e) {
     if (context.mounted) {
       await showNote(
         context,
         eyebrow: name,
         title: 'That didn’t work',
-        body: 'The server didn’t answer. Try again in a moment.',
+        body: e.tooMany
+            ? 'You’ve sent a lot of reports today. Try again tomorrow, or '
+                  'block them.'
+            : 'The server didn’t answer. Try again in a moment.',
       );
     }
     return false;

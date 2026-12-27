@@ -453,6 +453,22 @@ public sealed class SocialStore
         }
     }
 
+    /// <summary>How many of one person's reports reach the admin in a day: two accounts together could make any number, one rewriting reviews for the other to report.</summary>
+    public const int AlertsMax = 20;
+
+    private readonly Dictionary<Guid, List<DateTime>> _alerts = new();
+
+    /// <summary>Whether <paramref name="by"/> has made all the reports they may today.</summary>
+    /// <param name="by">Who reports.</param>
+    /// <returns>Whether another is too many.</returns>
+    public bool AlertsFull(Guid by)
+    {
+        lock (_lock)
+        {
+            return _alerts.TryGetValue(by, out var told) && told.Count(at => _now() - at < TimeSpan.FromDays(1)) >= AlertsMax;
+        }
+    }
+
     /// <summary>Remembers a report, so what it's about is hidden from whoever made it.</summary>
     /// <param name="by">Who reports.</param>
     /// <param name="about">Whom.</param>
@@ -474,6 +490,13 @@ public sealed class SocialStore
             }
 
             _saved.Reports.RemoveAll(p => p.By == by && p.About == about && p.ItemId == item);
+            if (!_alerts.TryGetValue(by, out var told))
+            {
+                told = _alerts[by] = new();
+            }
+
+            told.RemoveAll(at => _now() - at >= TimeSpan.FromDays(1));
+            told.Add(_now());
             _saved.Reports.Add(new Report(by, about, item, _now()));
             Save();
             return true;
@@ -490,6 +513,7 @@ public sealed class SocialStore
             _saved.Opened!.Remove(user);
             _saved.Log.RemoveAll(w => w.UserId == user);
             _saved.Reviews.RemoveAll(r => r.UserId == user);
+            _alerts.Remove(user);
             _saved.Reports.RemoveAll(r => r.By == user || r.About == user);
             _saved.Blocks.Remove(user);
             foreach (var blocked in _saved.Blocks.Values)

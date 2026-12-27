@@ -425,12 +425,18 @@ extension JellyfinPlayback on Jellyfin {
         );
       }
       await part.parent.create(recursive: true);
-      await res.timeout(const Duration(seconds: 20)).pipe(part.openWrite());
+      await atMost(
+        res.timeout(const Duration(seconds: 20)),
+        4 << 30,
+      ).pipe(part.openWrite());
       return await part.rename(to.path);
     } on SocketException catch (e) {
       throw JellyfinException(JellyfinError.unreachable, e.message);
     } on TimeoutException {
       throw JellyfinException(JellyfinError.unreachable, 'timed out');
+    } finally {
+      // Not left on a disk it may have filled.
+      if (part.existsSync()) part.deleteSync();
     }
   }
 

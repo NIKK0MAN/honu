@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/downloads.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
@@ -76,6 +77,64 @@ void main() {
     expect(store.fileOf('film1'), isNull);
     expect(File('${dir.path}/film1').existsSync(), isFalse);
   });
+  test('a download cut off leaves nothing on the disk', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var asked = 0;
+    server.listen((r) async {
+      asked++;
+      r.response.headers.contentLength = 1000;
+      final line = await r.response.detachSocket();
+      line.add(List.filled(500, 1));
+      await line.flush();
+      line.destroy();
+    });
+    final dir = await Directory.systemTemp.createTemp('honu-downloads');
+    addTearDown(() async {
+      await server.close(force: true);
+      await dir.delete(recursive: true);
+    });
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+    );
+    final store = Downloads(dir.path);
+    final film = MediaItem({'Id': 'film1', 'Type': 'Movie', 'Name': 'Red'});
+    final gone = Completer<void>();
+    store.addListener(() {
+      if (asked > 0 && !gone.isCompleted) gone.complete();
+    });
+    store.add(jf, [film]);
+    await gone.future;
+    expect(File('${dir.path}/film1.part').existsSync(), isFalse);
+    expect(store.fileOf('film1'), isNull);
+    await expectLater(
+      jf.downloadTo('film1', File('${dir.path}/book')),
+      throwsA(anything),
+    );
+    expect(File('${dir.path}/book.part').existsSync(), isFalse);
+  });
+
+  test('iPhone: one asked for before Honu closed can be cancelled', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    HttpOverrides.global = null; // which stops the other tests' servers
+    const ios = MethodChannel('honu/download');
+    final asked = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ios, (call) async {
+          asked.add('${call.method} ${(call.arguments as Map)['id']}');
+          return null;
+        });
+    final dir = await Directory.systemTemp.createTemp('honu-downloads');
+    addTearDown(() => dir.delete(recursive: true));
+    final jf = Jellyfin('http://127.0.0.1:1', deviceId: 'd', token: 't');
+    final film = MediaItem({'Id': 'film1', 'Type': 'Movie', 'Name': 'Red'});
+    Downloads(dir.path, ios).add(jf, [film]);
+    Downloads(dir.path, ios).remove('film1'); // Honu opened again
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, ['start film1', 'cancel film1']);
+  });
+
   test('a song keeps its lyrics, read back offline', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((r) {

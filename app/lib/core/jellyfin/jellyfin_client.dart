@@ -41,6 +41,9 @@ class JellyfinException implements Exception {
   /// Honu Social won't post these words (422).
   bool get badWords => detail.endsWith('-> 422');
 
+  /// Honu Social has had enough of these for today (429).
+  bool get tooMany => detail.endsWith('-> 429');
+
   /// Its https certificate can't be trusted (Honu refuses it).
   bool get badCertificate => detail.contains('CERTIFICATE_VERIFY_FAILED');
   @override

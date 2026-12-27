@@ -260,6 +260,26 @@ public class SocialStoreTests
     }
 
     [Fact]
+    public void ReportsCantFloodTheAdmin()
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var s = new SocialStore(null, () => now);
+        // One rewrites a review, the other reports it anew each time.
+        for (var i = 0; i < SocialStore.AlertsMax; i++)
+        {
+            Assert.False(s.AlertsFull(Bo));
+            s.SetReview(Ana, Film, 4, "Good " + i);
+            Assert.True(s.AddReport(Bo, Ana, Film));
+            now = now.AddMinutes(1);
+        }
+
+        Assert.True(s.AlertsFull(Bo));
+        Assert.False(s.AlertsFull(Ana));
+        now = now.AddDays(1);
+        Assert.False(s.AlertsFull(Bo));
+    }
+
+    [Fact]
     public void ADeletedAccountLeavesNothing()
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + "/HonuSocial.json");

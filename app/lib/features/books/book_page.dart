@@ -93,11 +93,11 @@ class _BookPageState extends State<BookPage> with LibraryMenu<BookPage> {
     if (mounted) setState(() {}); // your new place, in the pod
   }
 
-  /// Download: a copy to keep, in ~/Books.
+  /// Download: a copy to keep.
   Future<void> _download() async {
     try {
       final file = await saveBookCopy(_jf, _book);
-      if (mounted) _say('Downloaded', 'Saved to ${file.path}');
+      if (mounted && file != null) _say('Downloaded', 'Saved to ${file.path}');
     } on Object {
       if (mounted) {
         _say('Couldn’t download', 'Check the connection and try again.');

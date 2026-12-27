@@ -29,9 +29,7 @@ class UserFace extends StatelessWidget {
     return Image(
       // Kept on disk when its version is in the address (a new picture is a
       // new address): there at once next time, wherever the server is.
-      image: url.contains('tag=')
-          ? serverImage(url, headers)
-          : NetworkImage(url, headers: headers),
+      image: serverImage(url, headers, fresh: !url.contains('tag=')),
       fit: BoxFit.cover,
       gaplessPlayback: true,
       frameBuilder: (_, child, frame, sync) => sync

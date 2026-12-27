@@ -28,6 +28,7 @@ final class MpvPlayer {
   private var jumps = 0
   private var file: Int64?  // the subtitle file added last
   private var wantedFile: String?  // where the last one asked for is
+  private var asks: UInt64 = 0  // files asked for so far
   private var wantedSubtitle: String?
   private var bufferedSent = -1.0
   private var triedCopy = false
@@ -185,9 +186,10 @@ final class MpvPlayer {
       self.dropFile()
       self.wantedSubtitle = nil
       self.wantedFile = url
+      self.asks += 1
       // It comes over the network: the film plays on meanwhile.
       MpvPlayer.withArgs(["sub-add", url, "select"]) {
-        _ = mpv_command_async(self.mpv, 1, $0)
+        _ = mpv_command_async(self.mpv, self.asks, $0)
       }
     }
   }
@@ -271,7 +273,7 @@ final class MpvPlayer {
       case MPV_EVENT_SEEK:
         break
       case MPV_EVENT_COMMAND_REPLY:
-        fileAdded(event.error)
+        fileAdded(event.error, event.reply_userdata)
       case MPV_EVENT_PROPERTY_CHANGE:
         changed(event.data.assumingMemoryBound(to: mpv_event_property.self).pointee)
       case MPV_EVENT_LOG_MESSAGE:
@@ -408,7 +410,7 @@ final class MpvPlayer {
     MpvPlayer.run(mpv, ["seek", "\(at)", "absolute+exact"])
   }
 
-  private func fileAdded(_ error: CInt) {
+  private func fileAdded(_ error: CInt, _ ask: UInt64) {
     guard let url = wantedFile else { return }
     guard error >= 0 else {
       return tell("log", ["text": "subtitle file: \(String(cString: mpv_error_string(error)))"])
@@ -417,8 +419,12 @@ final class MpvPlayer {
     let added = (0..<count).filter {
       text("track-list/\($0)/type") == "sub" && text("track-list/\($0)/external") == "yes"
     }
-    // Two picked quickly can come in either order: only the last one stays.
-    let wanted = added.last { text("track-list/\($0)/external-filename") == url } ?? added.last
+    // Two picked quickly can come in either order, or the last not at all:
+    // an earlier one never shows.
+    let wanted =
+      ask == asks
+      ? added.last { text("track-list/\($0)/external-filename") == url } ?? added.last
+      : added.first { file != nil && number("track-list/\($0)/id").map { Int64($0) } == file }
     file = wanted.flatMap { number("track-list/\($0)/id") }.map { Int64($0) }
     let others = added.filter { $0 != wanted }.compactMap { number("track-list/\($0)/id") }
     for other in others { MpvPlayer.run(mpv, ["sub-remove", "\(Int64(other))"]) }

@@ -3,7 +3,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:archive/archive.dart' show getCrc32;
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/downloads.dart';
@@ -290,6 +292,111 @@ void main() {
       await r.response.close();
     });
     await expectLater(jf.publicInfo(), throwsA(isA<JellyfinException>()));
+  });
+
+  test('a live message without end drops the line, which comes back', () async {
+    var lines = 0, sent = 0;
+    final jf = await odd((r) async {
+      if (r.uri.path != '/socket') return r.response.close();
+      lines++;
+      if (lines > 1) {
+        (await WebSocketTransformer.upgrade(r))
+            .add('{"MessageType": "Play", "Data": {}}');
+        return;
+      }
+      r.response
+        ..statusCode = 101
+        ..headers.set('Connection', 'Upgrade')
+        ..headers.set('Upgrade', 'websocket');
+      final line = await r.response.detachSocket();
+      unawaited(line.done.catchError((_) {}));
+      line.listen((_) {}, onError: (_) {});
+      // Pieces of 1 MB, none of them the last.
+      final piece = [
+        0,
+        127,
+        0,
+        0,
+        0,
+        0,
+        0,
+        16,
+        0,
+        0,
+        ...List.filled(1 << 20, 97),
+      ];
+      try {
+        for (; sent < 100 && lines == 1; sent++) {
+          line.add(sent == 0 ? [1, ...piece.skip(1)] : piece);
+          await line.flush();
+        }
+      } on Object {
+        // Dropped, as it should be.
+      }
+    });
+    final live = JellyfinLive(jf)..start();
+    expect((await live.commands.first).type, 'Play');
+    expect(sent, lessThan(60));
+    live.close();
+  });
+
+  test('a live line that answers too late is dropped', () async {
+    final first = Completer<Socket>();
+    var lines = 0;
+    final jf = await odd((r) async {
+      if (r.uri.path != '/socket') return r.response.close();
+      if (++lines > 1) {
+        final line = await WebSocketTransformer.upgrade(r);
+        // Whole messages, together more than one may be.
+        for (var i = 0; i < 20; i++) {
+          line.add('"${'a' * (1 << 20)}"');
+        }
+        return line.add('{"MessageType": "Play", "Data": {}}');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      r.response
+        ..statusCode = 101
+        ..headers.set('Connection', 'Upgrade')
+        ..headers.set('Upgrade', 'websocket');
+      first.complete(await r.response.detachSocket());
+    });
+    final was = JellyfinLive.answerWithin;
+    JellyfinLive.answerWithin = const Duration(milliseconds: 300);
+    addTearDown(() => JellyfinLive.answerWithin = was);
+    final live = JellyfinLive(jf)..start();
+    expect((await live.commands.first).type, 'Play');
+    expect(lines, 2, reason: 'the second line stays');
+    final late = await first.future;
+    await late.drain<void>().catchError((_) {}); // closed from this side
+    live.close();
+  });
+
+  test('a picture that says it is enormous is refused', () async {
+    final head =
+        ByteData(53) // and an empty picture part
+          ..setUint32(8, 13)
+          ..setUint32(16, 60000)
+          ..setUint32(20, 60000);
+    final png = head.buffer.asUint8List()
+      ..setAll(0, const [137, 80, 78, 71, 13, 10, 26, 10])
+      ..setAll(12, ascii.encode('IHDR'))
+      ..setAll(24, const [8, 0, 0, 0, 0]);
+    head
+      ..setUint32(29, getCrc32(png.sublist(12, 29)))
+      ..setUint32(33, 8);
+    png.setAll(37, ascii.encode('IDAT'));
+    head.setUint32(49, getCrc32(png.sublist(37, 49)));
+    final jf = await odd((r) async {
+      r.response.add(png);
+      await r.response.close();
+    });
+    final dir = await Directory.systemTemp.createTemp('honu');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ImageStore(cacheFolder: dir.path, keptFolder: dir.path);
+    await expectLater(
+      store.bytes('${jf.baseUrl}/Items/a/Images/Primary?tag=t', const {}),
+      throwsA(isA<NoSuchPicture>()),
+    );
   });
 
   test('odd messages and answers are left alone', () async {

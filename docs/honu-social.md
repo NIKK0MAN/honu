@@ -6,7 +6,7 @@ Tell the people on your server before you install it. Once they've opened Honu, 
 
 ## Reports and blocking
 
-Anyone can report a review or a person in Honu. You'll find reports in Jellyfin's dashboard, under Alerts. To delete a review, sign in to Honu as an administrator, open the review, press the three dots, then **Delete this review**. That works on a computer or phone, for reviews with words.
+Anyone can report a review or a person in Honu. You'll find reports in Jellyfin's dashboard, under Alerts, at most 20 a day from each person. To delete a review, sign in to Honu as an administrator, open the review, press the three dots, then **Delete this review**. That works on a computer or phone, for reviews with words.
 
 People can block each other. Neither then sees the other's status, reviews or invites. An administrator still sees the reviews of someone who blocked them, to be able to delete them.
 
