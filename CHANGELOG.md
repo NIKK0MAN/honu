@@ -25,6 +25,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPad: an album or playlist sideways is laid out as the desktop's, with Album and Queue tabs.
 - Albums, artists and Now Playing have the same background colour on phones as on desktop.
 - Mac: in a narrow window, what's under the mouse (or the keyboard) lights up as on desktop: cream rows, tabs and buttons, a cream edge round posters and covers.
+- Desktop: Honu opens filling the screen.
 - Desktop: Downloads is a word in the top bar, like the other tabs, once something is saved.
 - Episodes to download are picked on the show's own page at every size, as on the phone.
 - Desktop: the download button is at the right end of the pod, before Settings, and an album's songs each show their own download.
@@ -35,6 +36,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
+- Desktop: highlights under the mouse no longer stop after a menu opens mid-press.
 - Desktop: opened with no network, "Try again" and the countdown kept asking the server's first address only, so Honu stayed offline after the network came back. Every page now finds the address that answers.
 - A saved song's mark was a plain dot while its row was highlighted; its arrow shows now.
 - Desktop and TV: on album and artist pages, song rows end level with the pod, with the same gap on both sides.

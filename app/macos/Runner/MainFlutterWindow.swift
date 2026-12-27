@@ -19,6 +19,9 @@ class MainFlutterWindow: NSWindow {
     self.minSize = NSSize(width: 375, height: 640)
     self.setContentSize(NSSize(width: 1440, height: 900))
     self.center()
+    // Opens filling the screen; the size above is what a double-click on the
+    // title bar brings back.
+    self.zoom(nil)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 

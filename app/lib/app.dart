@@ -53,6 +53,12 @@ class _HonuAppState extends State<HonuApp> with WidgetsBindingObserver {
     HardwareKeyboard.instance.addHandler(_keyPressed);
     NowPlayingBridge(_music);
     WidgetsBinding.instance.addObserver(this);
+    // A press cut short by a menu opening counts as a touch to Flutter, which
+    // then hides every highlight until a key is pressed.
+    if (!onPhone) {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+    }
     _lane.addListener(_fitWindow);
     layoutHeldBy.addListener(_fitSoon);
     // A 4K picture takes 33 MB: the usual 100 MB holds hardly three.

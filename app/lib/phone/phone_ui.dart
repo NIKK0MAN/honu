@@ -77,6 +77,26 @@ class PhoneKeys extends StatefulWidget {
 class _PhoneKeysState extends State<PhoneKeys> {
   bool _on = false, _over = false;
 
+  /// One thing at a time, as the desktop: what's under the mouse, or once a
+  /// key is pressed what the keyboard is on.
+  bool get _lit => pointerInUse.value ? _over : _on;
+
+  @override
+  void initState() {
+    super.initState();
+    pointerInUse.addListener(_pointer);
+  }
+
+  @override
+  void dispose() {
+    pointerInUse.removeListener(_pointer);
+    super.dispose();
+  }
+
+  void _pointer() {
+    if (_on || _over) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) => !phoneWindow || widget.onTap == null
       ? widget.child
@@ -102,16 +122,17 @@ class _PhoneKeysState extends State<PhoneKeys> {
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
-              border: _on && widget.look == PhoneLook.plain
+              border:
+                  _on && !pointerInUse.value && widget.look == PhoneLook.plain
                   ? Border.all(color: context.colors.focusFill, width: 2)
                   : null,
             ),
             child: _ArtLit(
-              on: widget.look == PhoneLook.art && (_on || _over),
+              on: widget.look == PhoneLook.art && _lit,
               child: OnFocusFill(
                 active:
                     OnFocusFill.of(context) ||
-                    widget.look == PhoneLook.face && (_on || _over),
+                    widget.look == PhoneLook.face && _lit,
                 child: widget.child,
               ),
             ),

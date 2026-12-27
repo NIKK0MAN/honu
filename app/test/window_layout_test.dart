@@ -36,6 +36,7 @@ import 'package:honu/phone/phone_library.dart';
 import 'package:honu/phone/phone_mini_player.dart' show phoneMiniMusic;
 import 'package:honu/phone/phone_search.dart';
 import 'package:honu/phone/phone_shell.dart';
+import 'package:honu/phone/phone_sort_sheet.dart' show PhoneMenuRow;
 import 'package:honu/phone/phone_ui.dart';
 import 'package:honu/phone/phone_whos_watching.dart';
 import 'package:honu/ui/layout.dart';
@@ -761,6 +762,53 @@ void main() {
     await mouse.moveTo(Offset.zero);
     await settle(t);
     expect(face, findsNothing);
+    await mouse.removePointer();
+    await close(t);
+  });
+
+  testWidgets('a menu opened mid-press leaves the highlights working', (
+    t,
+  ) async {
+    await open(t);
+    await resize(t, narrow);
+    openItem(nav(t).overlay!.context, jf, MediaItem(_item('a1')));
+    await settle(t);
+    final song = find.text('Number s1');
+    final at = t.getCenter(song);
+    // Held until the menu opens under it, which cuts the press short.
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: at);
+    await mouse.down(at);
+    await t.pump(const Duration(milliseconds: 700));
+    await settle(t);
+    expect(find.byType(PhoneMenuRow), findsWidgets);
+    await mouse.up();
+    await mouse.moveTo(const Offset(200, 60));
+    await mouse.down(const Offset(200, 60));
+    await mouse.up();
+    await settle(t);
+    expect(find.byType(PhoneMenuRow), findsNothing);
+    await mouse.moveTo(at);
+    await settle(t);
+    final lit = find.byWidgetPredicate((w) => w is PhoneFace && w.lit);
+    expect(lit, findsOneWidget, reason: 'the song under the mouse');
+    // A key puts the mouse's highlight out; only one thing is ever lit.
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await settle(t);
+    expect(lit.evaluate().length, lessThan(2));
+    await mouse.moveTo(at + const Offset(2, 0));
+    await settle(t);
+    expect(lit, findsOneWidget);
+    await resize(t, wide);
+    final row = find.byType(TrackRow).at(1);
+    await mouse.moveTo(t.getCenter(row));
+    await settle(t);
+    final title = find.descendant(of: row, matching: find.text('Number s1'));
+    expect(
+      t.widget<Text>(title).style!.color,
+      HonuColors.dark.focusOn,
+      reason: 'and the desktop\'s, made wide',
+    );
     await mouse.removePointer();
     await close(t);
   });
