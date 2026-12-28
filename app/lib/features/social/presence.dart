@@ -9,6 +9,7 @@
 // the nav bar reach it.
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
@@ -649,18 +650,35 @@ class PresenceState extends State<Presence> {
                   ),
                   duration: presenceMove,
                   curve: presenceCurve,
-                  builder: (context, n, _) => CustomPaint(
-                    painter: PresenceBeads(
+                  builder: (context, n, _) {
+                    final beads = PresenceBeads(
                       n,
-                      context.colors.surfaceFloat,
+                      navPlastic(context),
                       radius: _bead / 2,
                       at: (k) => Offset(_beadCentre(k), 95),
                       yours: (
                         Offset(_meBeadLeft + _meBead / 2, 95),
                         _meBead / 2,
                       ),
-                    ),
-                  ),
+                    );
+                    return CustomPaint(
+                      foregroundPainter: beads,
+                      // Frosted as the nav bar; not on the TV (the box
+                      // allows one live blur, the nav's).
+                      child: desktopLayout
+                          ? ClipPath(
+                              clipper: _BeadsClip(beads),
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(
+                                  sigmaX: HonuEffects.glassSigma,
+                                  sigmaY: HonuEffects.glassSigma,
+                                ),
+                                child: const SizedBox.expand(),
+                              ),
+                            )
+                          : null,
+                    );
+                  },
                 ),
               ),
             ),
@@ -779,7 +797,7 @@ class PresenceState extends State<Presence> {
 
 /// One avatar (here, and in the player's watch party): fills its place (which animates its size), keeps its status
 /// ring, pops in when it arrives and fades as it leaves. Focus: a cream
-/// ring outside a dark gap, and a slight grow in the row.
+/// ring, and a slight grow in the row.
 class PresenceFace extends StatefulWidget {
   const PresenceFace({
     super.key,
@@ -823,7 +841,6 @@ class _PresenceFaceState extends State<PresenceFace> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final here = _arrived && !widget.leaving;
     return AnimatedOpacity(
       opacity: here ? 1 : 0,
@@ -845,24 +862,13 @@ class _PresenceFaceState extends State<PresenceFace> {
               builder: (context, box) => AnimatedScale(
                 scale: focused && widget.grows ? 1.12 : 1,
                 duration: const Duration(milliseconds: 150),
-                child: Container(
-                  decoration: focused && !widget.grows
-                      ? BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: c.ground,
-                            width: 3,
-                            strokeAlign: BorderSide.strokeAlignOutside,
-                          ),
-                        )
-                      : null,
-                  child: HonuAvatar(
-                    name: widget.name,
-                    diameter: box.maxWidth,
-                    status: widget.status,
-                    focused: focused,
-                    image: widget.face(box.maxWidth.round().clamp(44, 130)),
-                  ),
+                child: HonuAvatar(
+                  name: widget.name,
+                  diameter: box.maxWidth,
+                  status: widget.status,
+                  focused: focused,
+                  onPlastic: true,
+                  image: widget.face(box.maxWidth.round().clamp(44, 130)),
                 ),
               ),
             ),
@@ -892,16 +898,29 @@ class PresenceBeads extends CustomPainter {
   final Offset Function(int k) at;
   final (Offset, double)? yours;
 
-  @override
-  void paint(Canvas canvas, Size size) => paintBeads(canvas, [
+  List<(Offset, double)> get beads => [
     ?yours,
     for (var k = 0; k < n.ceil(); k++)
       (at(k), radius * (n - k).clamp(0.0, 1.0)),
-  ], base);
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) => paintBeads(canvas, beads, base);
 
   @override
   bool shouldRepaint(PresenceBeads old) =>
       old.n != n || old.base != base || old.radius != radius;
+}
+
+class _BeadsClip extends CustomClipper<Path> {
+  _BeadsClip(this.of);
+  final PresenceBeads of;
+
+  @override
+  Path getClip(Size size) => beadsPath(of.beads);
+
+  @override
+  bool shouldReclip(_BeadsClip old) => of.shouldRepaint(old.of);
 }
 
 /// Figma 15, the pill. Playing something: its picture (the show's

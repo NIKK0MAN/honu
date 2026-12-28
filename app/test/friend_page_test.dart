@@ -7,6 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/features/social/friend_page.dart';
 import 'package:honu/features/social/social.dart';
+import 'package:honu/phone/phone_friend.dart';
+import 'package:honu/ui/focusable.dart';
+import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/nav.dart';
 import 'package:honu/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -106,6 +109,12 @@ void main() {
       reason: 'the page fills the screen',
     );
     expect(find.text('ONLINE · WATCHING LOW TIDE · S2 E4'), findsOneWidget);
+    // Name and status: close together, in the picture's middle.
+    final face = t.getRect(find.byType(HonuAvatar));
+    final named = t.getRect(find.text('Mika'));
+    final under = t.getRect(find.text('ONLINE · WATCHING LOW TIDE · S2 E4'));
+    expect(under.top - named.bottom, inInclusiveRange(0, 12));
+    expect((named.top + under.bottom) / 2, closeTo(face.center.dy, 2));
     // Favourites first, then watched, listened to and read.
     final order = [
       'FAVOURITES',
@@ -143,6 +152,56 @@ void main() {
     expect(find.text('INVISIBLE'), findsOneWidget);
     jf.close();
     await t.runAsync(server.close);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 16));
+  });
+
+  testWidgets('on a phone: what they play under their status, and only a '
+      'pencil to edit your own', (t) async {
+    phoneLayout = true;
+    addTearDown(() => phoneLayout = false);
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final jf = Jellyfin(
+      'http://127.0.0.1:1',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    )..userName = 'Alex';
+    addTearDown(jf.close);
+    final social = Social(jf)
+      ..available = true
+      ..friends = [
+        Friend({
+          'Id': 'a',
+          'Name': 'Mika',
+          'Status': 'online',
+          'Activity': {
+            'Id': 'm',
+            'Type': 'Movie',
+            'Name': 'A very long title that would never fit on one line',
+          },
+        }),
+      ];
+    addTearDown(social.dispose);
+    Future<void> show(String id) => t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: PhoneFriend(key: ValueKey(id), social: social, friendId: id),
+      ),
+    );
+    await show('a');
+    final status = t.getRect(find.text('ONLINE'));
+    final film = t.getRect(find.textContaining('WATCHING A VERY LONG'));
+    expect(film.top, greaterThan(status.bottom));
+    expect(film.height, status.height, reason: 'one line');
+    await show('u');
+    expect(find.text('Edit profile'), findsNothing);
+    final edit = find.byWidgetPredicate(
+      (w) => w is HonuFocusable && w.semanticLabel == 'Edit profile',
+    );
+    expect(t.getSize(edit), const Size(44, 44));
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 16));
   });

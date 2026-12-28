@@ -629,6 +629,13 @@ class PodFade extends StatelessWidget {
 /// Soft plastic beads (centre, radius) joined by curved necks, as the pod's
 /// circle joins its pill: what avatars sit in on Home and in a watch party.
 void paintBeads(Canvas canvas, List<(Offset, double)> beads, Color base) {
+  final body = beadsPath(beads);
+  paintSoftLayer(canvas, body, base);
+  paintSoftEdge(canvas, body, base);
+}
+
+/// The outline of [paintBeads].
+Path beadsPath(List<(Offset, double)> beads) {
   var body = Path();
   for (final (c, r) in beads) {
     body = Path.combine(
@@ -649,8 +656,7 @@ void paintBeads(Canvas canvas, List<(Offset, double)> beads, Color base) {
       circleNeck(c1, r1, c2, r2, 12),
     );
   }
-  paintSoftLayer(canvas, body, base);
-  paintSoftEdge(canvas, body, base);
+  return body;
 }
 
 /// The pod's plastic as a lone pill (or a circle, when square) [size] on

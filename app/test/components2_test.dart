@@ -143,32 +143,60 @@ void main() {
     expect(focused.findAncestorWidgetOfExactType<HonuButton>(), isNotNull);
   });
 
-  testWidgets('the status badge sits over the focus ring, and stays small on '
-      'a big picture', (t) async {
-    await t.pumpWidget(
-      _app(
-        const Center(
-          child: HonuAvatar(
-            name: 'Mika',
-            status: HonuStatus.away,
-            diameter: 112,
-            focused: true,
-            image: ColoredBox(color: Color(0xFF887766)),
+  testWidgets('the status badge is the plastic it sits on: no picture or '
+      'ring under it; and stays small on a big picture', (t) async {
+    const ground = Color(0xFF204060);
+    final key = GlobalKey();
+    Future<List<int>> beside(bool onPlastic) async {
+      await t.pumpWidget(
+        _app(
+          Center(
+            child: RepaintBoundary(
+              key: key,
+              child: ColoredBox(
+                color: ground,
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: HonuAvatar(
+                    name: 'Mika',
+                    status: HonuStatus.away,
+                    diameter: 112,
+                    focused: true,
+                    onPlastic: onPlastic,
+                    image: const ColoredBox(color: Color(0xFFFF0000)),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-      ),
-    );
-    final parts = t
-        .widgetList<Positioned>(
-          find.descendant(
-            of: find.byType(HonuAvatar),
-            matching: find.byType(Positioned),
-          ),
-        )
-        .toList();
-    expect(parts, hasLength(3), reason: 'picture, ring, badge');
-    expect(parts[1].child, isA<DecoratedBox>());
-    expect(parts.last.width, inInclusiveRange(21, 32));
+      );
+      final badge = t.widget<Positioned>(
+        find
+            .descendant(
+              of: find.byType(HonuAvatar),
+              matching: find.byType(Positioned),
+            )
+            .last,
+      );
+      expect(badge.width, inInclusiveRange(21, 32));
+      // Inside the badge, left of its moon: on the picture otherwise.
+      final x = (132 - badge.right! - badge.width! + 3).round();
+      final y = (132 - badge.bottom! - badge.height! / 2).round();
+      return (await t.runAsync(() async {
+        final box =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await box.toImage();
+        final data = (await image.toByteData())!;
+        final at = (y * image.width + x) * 4;
+        return [for (var i = 0; i < 3; i++) data.getUint8(at + i)];
+      }))!;
+    }
+
+    expect(await beside(true), [0x20, 0x40, 0x60]);
+    final own = await beside(false);
+    expect(own[0], lessThan(own[2]), reason: 'no red picture through it');
+    expect(own, isNot([0x20, 0x40, 0x60]), reason: 'plastic of its own');
   });
 
   testWidgets('avatar announces name and status', (t) async {
