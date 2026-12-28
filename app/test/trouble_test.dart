@@ -90,7 +90,21 @@ void main() {
     await expectLater(store.bytes(url('missing'), {}), throwsA(anything));
     await expectLater(store.bytes(url('drop'), {}), throwsA(anything));
     expect((await Future.wait(slow)).every((b) => b.isNotEmpty), isTrue);
-    await Future<void>.delayed(const Duration(milliseconds: 50)); // cached
+    // All five saved, or the folder can't be deleted yet.
+    final cache = Directory('${tmp.path}/cache');
+    final end = DateTime.now().add(const Duration(seconds: 10));
+    bool saved() {
+      final files = cache.existsSync()
+          ? cache.listSync(recursive: true).whereType<File>().toList()
+          : const <File>[];
+      return files.length == 5 &&
+          !files.any((f) => f.uri.pathSegments.last.startsWith('new'));
+    }
+
+    while (!saved()) {
+      expect(DateTime.now().isBefore(end), isTrue, reason: 'never saved');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
   });
 
   test("an answer that isn't Jellyfin's is an error pages know", () async {

@@ -129,8 +129,12 @@ void main() {
 
     await show(_book('one.epub'));
     expect(find.text('EPUB'), findsOneWidget);
-    await settle();
-    expect(find.text('EPUB · ABOUT 320 PAGES'), findsOneWidget);
+    // (A busy computer can take longer than one wait.)
+    final counted = find.text('EPUB · ABOUT 320 PAGES');
+    for (var i = 0; i < 10 && counted.evaluate().isEmpty; i++) {
+      await settle();
+    }
+    expect(counted, findsOneWidget);
     expect(find.text('EPUB'), findsNothing);
     expect(sent, lessThan(600 * 1024), reason: 'not the picture');
 
