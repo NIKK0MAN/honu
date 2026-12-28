@@ -63,7 +63,8 @@ class HonuPod extends StatefulWidget {
 
   /// Sits on the pill's top edge at its right (a jam's people, Figma 11j,
   /// 11m), as avatars nest on an open status pod. Rides up with a menu,
-  /// as the mini player's disc does.
+  /// as the mini player's disc does. Shows as far as [nestCount]'s perches
+  /// have grown.
   final Widget? nest;
 
   /// The main colour of what the pod is for (its art's average); dark
@@ -307,7 +308,11 @@ class _HonuPodState extends State<HonuPod> {
                       right: 660 - podPerchX - podPerchSize / 2,
                       top: podTop(up) - 28 / 3 - podPerchSize / 2,
                       height: podPerchSize,
-                      child: nest,
+                      // Fading with the plastic drawn round it.
+                      child: Opacity(
+                        opacity: faces.firstOrNull?.$2 ?? 0,
+                        child: nest,
+                      ),
                     ),
                   // On a phone from the ridge's ends, 8 in: the buttons
                   // (centred in the pill) sit in its round ends.
