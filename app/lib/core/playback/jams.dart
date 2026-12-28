@@ -85,12 +85,20 @@ class Jams extends ChangeNotifier {
   /// Asked for already: one you can't see never comes.
   final _wanted = <String>{};
 
+  /// What a guest's press should come to, shown from the moment it's made
+  /// until the host reports it done (or, 5 s later, whatever is true).
+  ({bool playing, int index, Duration position, double? volume, DateTime at})?
+  _pressed;
+  Timer? _pressing;
+
   /// A guest's own music, paused while in the jam and back after.
   ({List<MediaItem> queue, int index, Duration at})? _own;
 
   void attach(Jellyfin jf, MusicPlayer music) {
     _jf = jf;
+    _music?.changes.removeListener(_hostChanged);
     _music = music;
+    music.changes.addListener(_hostChanged);
     // Hosting, the end of the queue keeps the pod for guests' songs.
     music.holdAtEnd = () => hosting != null;
     _refresh();
@@ -107,6 +115,10 @@ class Jams extends ChangeNotifier {
 
   void detach() {
     _poll?.cancel();
+    _tell?.cancel();
+    _tell = null;
+    _music?.changes.removeListener(_hostChanged);
+    _unpress();
     _announce?.cancel();
     _announce = null;
     _socket?.close();
@@ -142,6 +154,7 @@ class Jams extends ChangeNotifier {
       wasIn = joined;
       _all = all;
       available = true;
+      _settle();
       _declined.removeWhere(
         (id) => !_all.any((j) => j.id == id && j.role == 'invited'),
       );
@@ -176,13 +189,30 @@ class Jams extends ChangeNotifier {
     for (final s in _music!.queue) (id: s.id, addedBy: _addedBy[s]),
   ];
 
+  /// The song and play or pause, as last told to the server.
+  (int, bool)? _told;
+  Timer? _tell;
+
+  /// Guests hear of a change here at once, not at the next round.
+  void _hostChanged() {
+    final m = _music!;
+    if (hosting != null && (m.index, m.going) != _told) _tellSoon();
+  }
+
+  /// A moment later, so one press is one report.
+  void _tellSoon() => _tell ??= Timer(const Duration(milliseconds: 100), () {
+    _tell = null;
+    _refresh();
+  });
+
   Map<String, Object?> _state(List<({String id, String? addedBy})>? items) {
     final m = _music!;
+    _told = (m.index, m.going);
     return Jellyfin.jamState(
       items,
       m.index,
       position: m.value.position,
-      playing: m.playing,
+      playing: m.going, // the next song still opening isn't a pause
       volume: appVolume.value,
     );
   }
@@ -235,6 +265,7 @@ class Jams extends ChangeNotifier {
         case 'Volume':
           appVolume.value = (c.volume / 100).clamp(0.0, 1.0);
       }
+      _tellSoon();
     }
   }
 
@@ -388,12 +419,84 @@ class Jams extends ChangeNotifier {
   Future<void> control(String kind, {int volume = 0}) async {
     final jf = _jf, jam = joined;
     if (jf == null || jam == null || !jam.guestsControl) return;
+    final at = DateTime.now();
+    _press(kind, volume, at);
     try {
       await jf.jamCommand(jam.id, kind, volume: volume);
     } on JellyfinException catch (e) {
       log('[jams] $kind: $e');
+      if (_pressed?.at == at) {
+        _unpress();
+        notifyListeners();
+      }
     }
     Timer(const Duration(milliseconds: 1500), _refresh);
+  }
+
+  /// The jam as shown: the press just made, else the host's last report.
+  ({bool playing, int index, Duration position, double? volume, DateTime at})
+  _shown(Jam jam) =>
+      _pressed ??
+      (
+        playing: jam.playing,
+        index: jam.index,
+        position: jam.position,
+        volume: jam.volume,
+        at: jam.heard,
+      );
+
+  void _press(String kind, int volume, DateTime at) {
+    final jam = joined!, was = _shown(jam), here = positionNow();
+    final song = switch (kind) {
+      'Next' => was.index + 1,
+      'Previous' when here <= const Duration(seconds: 3) => was.index - 1,
+      _ => was.index,
+    };
+    // Past either end: the host's to say (it may repeat).
+    if (song < 0 || song >= jam.items.length) return;
+    _pressed = (
+      playing: switch (kind) {
+        'PlayPause' => !was.playing,
+        _ => was.playing || song != was.index, // another song starts playing
+      },
+      index: song,
+      position: kind == 'Next' || kind == 'Previous' ? Duration.zero : here,
+      volume: kind == 'Volume' ? volume / 100 : was.volume,
+      at: at,
+    );
+    _pressing?.cancel();
+    _pressing = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (t.tick < 5) {
+        _refresh();
+        return;
+      }
+      _unpress(); // never done: back to what's true
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  /// The press is done with once a report made after it says the same: an
+  /// older one, or one from just before the host did it, doesn't.
+  void _settle() {
+    final jam = joined, p = _pressed;
+    if (p == null) return;
+    if (jam == null) return _unpress();
+    int percent(double? v) => ((v ?? p.volume ?? 0) * 100).round();
+    final apart = positionNow() - _positionOf(jam);
+    if (jam.heard.subtract(jam.age).isAfter(p.at) &&
+        jam.playing == p.playing &&
+        jam.index == p.index &&
+        percent(jam.volume) == percent(p.volume) &&
+        apart.abs() < const Duration(seconds: 4)) {
+      _unpress();
+    }
+  }
+
+  void _unpress() {
+    _pressing?.cancel();
+    _pressing = null;
+    _pressed = null;
   }
 
   /// The jam as "another device" for the mini player and Now Playing: the
@@ -401,19 +504,19 @@ class Jams extends ChangeNotifier {
   OtherDevice? get guestDevice {
     final jam = joined;
     if (jam == null || jam.items.isEmpty) return null;
-    final i = jam.index.clamp(0, jam.items.length - 1);
+    final now = _shown(jam), i = now.index.clamp(0, jam.items.length - 1);
     return (
       sessionId: 'jam:${jam.id}',
       name: jam.hostName,
       // Past the songs a jam shows (a very long queue): none, not a wrong one.
-      playing: jam.index == i ? _songs[jam.items[i].id] : null,
-      paused: !jam.playing,
-      position: jam.position,
+      playing: now.index == i ? _songs[jam.items[i].id] : null,
+      paused: !now.playing,
+      position: now.position,
       queue: [for (final s in jam.items) s.id],
       queueIndex: i,
       repeat: null,
       shuffle: null,
-      volume: jam.volume,
+      volume: now.volume,
     );
   }
 
@@ -423,10 +526,16 @@ class Jams extends ChangeNotifier {
   Duration positionNow() {
     final jam = joined;
     if (jam == null) return Duration.zero;
-    return jam.playing
-        ? jam.position + DateTime.now().difference(jam.heard)
-        : jam.position;
+    final p = _pressed;
+    if (p == null) return _positionOf(jam);
+    return p.playing
+        ? p.position + DateTime.now().difference(p.at)
+        : p.position;
   }
+
+  Duration _positionOf(Jam jam) => jam.playing
+      ? jam.position + DateTime.now().difference(jam.heard)
+      : jam.position;
 
   // --- Nearby (the local network) ----------------------------------------
 

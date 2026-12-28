@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/features/social/social.dart';
@@ -102,6 +103,66 @@ void main() {
     social.dispose();
     jf.close();
     await server.close();
+  });
+
+  testWidgets('back on the phone, or touched after a rest: active at once', (
+    t,
+  ) async {
+    await t.runAsync(() async {
+      final asked = <String>[];
+      var down = 0; // the network, just back, fails this many times
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        asked.add('${req.method} ${req.uri}');
+        if (down > 0) {
+          down--;
+          req.response.statusCode = 500;
+        } else {
+          req.response.write(
+            jsonEncode({'Status': 'Dnd', 'Friends': const []}),
+          );
+        }
+        await req.response.close();
+      });
+      final jf = Jellyfin(
+        'http://127.0.0.1:${server.port}',
+        deviceId: 'd',
+        token: 't',
+        userId: 'u',
+      );
+      const rest = Duration(milliseconds: 300);
+      Future<void> wait(int ms) =>
+          Future<void>.delayed(Duration(milliseconds: ms));
+      // No round of its own in this test.
+      final social = Social(
+        jf,
+        every: const Duration(hours: 1),
+        idleAfter: rest,
+      )..start();
+      await wait(400);
+      await social.refresh();
+      expect(asked.last, contains('idle=true'), reason: 'left alone');
+
+      down = 1;
+      asked.clear();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await wait(200);
+      expect(asked.single, contains('idle=false'));
+      await wait(1100);
+      expect(asked, hasLength(2), reason: 'asked again: the first one failed');
+
+      asked.clear();
+      await t.tapAt(const Offset(5, 5));
+      await wait(200);
+      expect(asked.single, contains('idle=false'), reason: 'one for the tap');
+      expect(social.mine, HonuStatus.doNotDisturb);
+      expect(asked.where((a) => a.startsWith('POST')), isEmpty);
+      social.dispose();
+      await wait(100);
+      jf.close();
+      await server.close(force: true);
+    });
   });
 
   test('what a friend\'s pod shows for a show, a song and a film', () {

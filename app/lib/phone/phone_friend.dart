@@ -196,11 +196,17 @@ class _PhoneFriendState extends State<PhoneFriend> {
           final me = widget.friendId == _jf.userId;
           final name = me ? (_jf.userName ?? '') : friend?.name ?? '';
           final status = me ? widget.social.mine : friend?.status;
-          final line = [
-            // Invisible is only ever your own to see.
-            statusName(status == HonuStatus.invisible && !me ? null : status),
-            if (friend?.watching case final w?) '${friend!.doing} $w',
-          ].join(' · ');
+          // Invisible is only ever your own to see.
+          final here = statusName(
+            status == HonuStatus.invisible && !me ? null : status,
+          );
+          final watching = friend?.watching;
+          Widget line(String text) => Text(
+            HonuText.label(text),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: HonuPhoneText.label.copyWith(color: c.textSecondary),
+          );
           UserFace face() => UserFace(
             url: _jf.userImageUrl(widget.friendId, maxWidth: 240),
             headers: _jf.headers,
@@ -215,7 +221,11 @@ class _PhoneFriendState extends State<PhoneFriend> {
                 children: [
                   // Their picture, blurred and darkened, behind their face.
                   SizedBox(
-                    height: 320 + top,
+                    // Taller with bigger text, and with what they're playing.
+                    height:
+                        260 +
+                        textRoom(context, watching == null ? 60 : 80) +
+                        top,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -251,22 +261,20 @@ class _PhoneFriendState extends State<PhoneFriend> {
                                   color: c.textPrimary,
                                 ),
                               ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 8,
+                              Column(
+                                spacing: 6,
                                 children: [
-                                  if (status != null)
-                                    HonuStatusGlyph(status, size: 10),
-                                  Flexible(
-                                    child: Text(
-                                      HonuText.label(line),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: HonuPhoneText.label.copyWith(
-                                        color: c.textSecondary,
-                                      ),
-                                    ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    spacing: 8,
+                                    children: [
+                                      if (status != null)
+                                        HonuStatusGlyph(status, size: 10),
+                                      Flexible(child: line(here)),
+                                    ],
                                   ),
+                                  if (watching != null)
+                                    line('${friend!.doing} $watching'),
                                 ],
                               ),
                             ],
@@ -306,10 +314,9 @@ class _PhoneFriendState extends State<PhoneFriend> {
                 Positioned(
                   right: 24,
                   top: top + 8,
-                  child: PhoneChip(
-                    label: 'Edit profile',
+                  child: PhoneIconButton(
                     icon: HonuIcons.pencil,
-                    control: true,
+                    semanticLabel: 'Edit profile',
                     onPressed: () => editProfile(
                       context,
                       _jf,

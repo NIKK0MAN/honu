@@ -36,6 +36,7 @@ class HonuAvatar extends StatelessWidget {
     this.status,
     this.diameter = 52,
     this.focused = false,
+    this.onPlastic = false,
   });
 
   final Widget image;
@@ -45,6 +46,9 @@ class HonuAvatar extends StatelessWidget {
 
   /// The cream focus ring, round the picture and under the badge.
   final bool focused;
+
+  /// Sitting in a bead or a pod: that's the badge's plastic too.
+  final bool onPlastic;
 
   @override
   Widget build(BuildContext context) {
@@ -69,31 +73,37 @@ class HonuAvatar extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
+            // The picture and both rings, cut away under the badge: its
+            // plastic is see-through.
             Positioned.fill(
-              child: Container(
-                foregroundDecoration: ring == null
-                    ? null
-                    : BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: ring, width: 3),
-                      ),
-                child: ClipOval(child: image),
-              ),
-            ),
-            if (focused)
-              Positioned.fill(
+              child: ClipPath(
+                clipper: badge ? _BadgeCut(corner, bead) : null,
+                clipBehavior: badge ? Clip.antiAlias : Clip.none,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: c.focusFill,
-                      width: HonuEffects.ringWidth,
-                      strokeAlign: BorderSide.strokeAlignOutside,
-                    ),
+                    border: focused
+                        ? Border.all(
+                            color: c.focusFill,
+                            // A pixel of it in under the picture, so no gap
+                            // shows between them.
+                            width: HonuEffects.ringWidth + 1,
+                            strokeAlign: 0.5,
+                          )
+                        : null,
+                  ),
+                  child: Container(
+                    foregroundDecoration: ring == null
+                        ? null
+                        : BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: ring, width: 3),
+                          ),
+                    child: ClipOval(child: image),
                   ),
                 ),
               ),
-            // In a bead of the pod's plastic, as avatars nested on a pod.
+            ),
             if (badge)
               Positioned(
                 right: corner,
@@ -101,7 +111,11 @@ class HonuAvatar extends StatelessWidget {
                 width: bead,
                 height: bead,
                 child: CustomPaint(
-                  painter: _BadgeBead(c.surfaceFloat.withValues(alpha: 1)),
+                  painter: onPlastic
+                      ? null
+                      : _StackBeads([
+                          (Offset(bead / 2, bead / 2), bead / 2),
+                        ], c.surfaceFloat),
                   child: Padding(
                     padding: EdgeInsets.all(bead * 0.22),
                     child: CustomPaint(painter: _StatusGlyph(status!, ring!)),
@@ -115,20 +129,27 @@ class HonuAvatar extends StatelessWidget {
   }
 }
 
-class _BadgeBead extends CustomPainter {
-  _BadgeBead(this.base);
-  final Color base;
+/// All but the badge's circle, [size] across and [corner] in from the
+/// picture's bottom right.
+class _BadgeCut extends CustomClipper<Path> {
+  _BadgeCut(this.corner, this.size);
+  final double corner, size;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final centre = size.center(Offset.zero), r = size.width / 2;
-    // Solid beneath: the plastic alone lets the rings show through.
-    canvas.drawCircle(centre, r, Paint()..color = base);
-    paintBeads(canvas, [(centre, r)], base);
-  }
+  Path getClip(Size box) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect((Offset.zero & box).inflate(box.width))
+    ..addOval(
+      Rect.fromLTWH(
+        box.width - corner - size,
+        box.height - corner - size,
+        size,
+        size,
+      ),
+    );
 
   @override
-  bool shouldRepaint(_BadgeBead old) => old.base != base;
+  bool shouldReclip(_BadgeCut old) => old.corner != corner || old.size != size;
 }
 
 /// Warm placeholder portrait picked from the name, until profile pictures

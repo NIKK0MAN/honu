@@ -18,6 +18,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - App Store builds for iPhone and Mac (`tools/store.sh`), not published yet: no updater, and trailers open in YouTube or the browser.
 
 ### Changed
+- Jams: a guest's play, pause, skip and volume show at once on their own device, and reach everyone else sooner.
+- Phone: as a jam's or watch party's pod opens back out of the tab bar, people's pictures fade in with the plastic round them.
+- Profile pages on desktop have a taller top, with the name and status centred beside the picture. On phones, what someone is playing has a line of its own, and Edit profile is just a pencil.
 - Trays on desktop and TV (jams, watch parties, sort, settings, editing): highlights, pills, fields and buttons share one edge, and all their text lines up with the heading. Deleting is always in red.
 - Choosing episodes: the download button is in the middle at the bottom, over a fade, so nothing shows through behind it.
 - Honu asks before deleting a review, your profile picture or a picture on the server.
@@ -44,7 +47,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
-- The Away and Do not disturb badge on a profile picture sits on top of the highlight ring, in a small plastic circle of its own, and is smaller on big pictures.
+- The Away and Do not disturb badge on a profile picture is no longer covered by the highlight ring, is smaller on big pictures, and is made of the plastic it sits on. The circles round friends' pictures match the menu bar.
+- Friends no longer see you as Away while you use Honu on a phone, or just after you come back to it.
 - Mac: with Downloads in the top bar, a full row of friends no longer runs into the search field in a window about 1000 wide.
 - Phone and narrow windows: the pencil on your review is in the middle of its end of the pill.
 - Desktop: highlights under the mouse no longer stop after a menu opens mid-press.

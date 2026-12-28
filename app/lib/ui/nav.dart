@@ -55,10 +55,8 @@ class HonuNavBar extends StatelessWidget {
     final c = context.colors;
     // One soft layer, as everything floating on a page (Figma "Explore · One
     // style" B). The chosen tab is rimmed in cream, the focused one cream.
-    // More solid than other floating plastic: it sits straight on Home's art,
-    // and the tabs must read over a white picture.
     return PlasticPill.soft(
-      base: c.surfaceFloat.withValues(alpha: 1),
+      base: navPlastic(context),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
@@ -108,6 +106,13 @@ class HonuNavBar extends StatelessWidget {
     );
   }
 }
+
+/// The nav bar's plastic, and the avatars' beads beside it. More solid than
+/// other floating plastic: it sits straight on Home's art, and the tabs must
+/// read over a white picture. (A phone's tab bar is a pod's.)
+Color navPlastic(BuildContext context) => phoneLayout
+    ? context.colors.surfaceFloat
+    : context.colors.surfaceFloat.withValues(alpha: 1);
 
 /// A name in the nav bar: rimmed in cream when [selected], cream when
 /// focused; [mark] goes before it, in its ink.

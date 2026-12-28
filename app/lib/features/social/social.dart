@@ -4,6 +4,7 @@
 // [available] stays false and screens show no social parts.
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/updates.dart' show storeBuild;
@@ -128,11 +129,18 @@ class Friend {
 /// check-in; the reader sets it while open.
 final nowReading = ValueNotifier<String?>(null);
 
-class Social extends ChangeNotifier {
-  Social(this.jellyfin, {this.every = const Duration(seconds: 10)});
+class Social extends ChangeNotifier with WidgetsBindingObserver {
+  Social(
+    this.jellyfin, {
+    this.every = const Duration(seconds: 10),
+    this.idleAfter = const Duration(minutes: 10),
+  });
 
   final Jellyfin jellyfin;
   final Duration every;
+
+  /// Away by itself after this long without input.
+  final Duration idleAfter;
 
   /// The one running (Home's), for pages that open a friend's profile.
   static Social? current;
@@ -176,12 +184,12 @@ class Social extends ChangeNotifier {
   /// Books' authors by item id ('' when a book has none).
   final _authors = <String, String>{};
 
-  /// Away by itself after this long without input.
-  static const idleAfter = Duration(minutes: 10);
-
   void start() {
     current = this;
     FocusManager.instance.addListener(_input);
+    // Touch and the mouse mostly leave the focus where it is.
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_pointer);
+    WidgetsBinding.instance.addObserver(this);
     nowReading.addListener(refresh);
     // Locked: every third time still keeps you online (Honu Social waits
     // 40 s for a check-in).
@@ -191,21 +199,51 @@ class Social extends ChangeNotifier {
     ready = refresh();
   }
 
-  void _input() => _lastInput = DateTime.now();
+  DateTime _checked = DateTime(0);
+
+  /// In use: friends are at most about 5 s old, and being away ends now.
+  void _input() {
+    final now = DateTime.now();
+    final idle = now.difference(_lastInput) >= idleAfter;
+    _lastInput = now;
+    if (idle || now.difference(_checked) >= const Duration(seconds: 5)) {
+      refresh();
+    }
+  }
+
+  void _pointer(PointerEvent _) => _input();
+
+  /// Back from the lock screen or another app: checked in at once, asked
+  /// again while the network comes back.
+  @override
+  Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
+    if (state != AppLifecycleState.resumed) return;
+    _lastInput = DateTime.now();
+    for (var i = 0; i < 4 && _timer != null && !await refresh(); i++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+  }
 
   /// Statuses picked here: an answer asked for before the last one is old.
   int _picked = 0;
 
-  Future<void> refresh() async {
-    final picked = _picked;
+  /// The last check asked and the last answered: an older answer coming
+  /// late isn't news.
+  int _asked = 0, _answered = 0;
+
+  /// Checks in; whether the server answered.
+  Future<bool> refresh() async {
+    final picked = _picked, ask = ++_asked;
+    _checked = DateTime.now();
     try {
       final r = await jellyfin.socialFriends(
         idle: DateTime.now().difference(_lastInput) >= idleAfter,
         reading: nowReading.value,
       );
-      if (picked != _picked) return;
+      if (picked != _picked || ask < _answered) return true;
+      _answered = ask;
       tooOld = storeBuild && r['Blocked'] == null;
-      if (tooOld) return;
+      if (tooOld) return true;
       available = true;
       mine = switch (r['Status']) {
         'Away' => HonuStatus.away,
@@ -240,13 +278,15 @@ class Social extends ChangeNotifier {
     } on JellyfinException catch (e) {
       // Not installed (404) hides social; any other trouble keeps what was
       // there until the next try.
-      if (!e.missing) return;
+      if (!e.missing) return false;
       available = false;
       friends = const [];
     } on Object catch (e) {
-      return log('[social] an odd answer: $e');
+      log('[social] an odd answer: $e');
+      return true;
     }
     if (_timer != null) notifyListeners();
+    return true;
   }
 
   Future<void> _lookUpAuthor(String bookId) async {
@@ -291,8 +331,12 @@ class Social extends ChangeNotifier {
     if (_timer != null && available) {
       jellyfin.socialBye().then((_) {}, onError: (_) {});
     }
+    if (_timer != null) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointer);
+    }
     _timer?.cancel();
     _timer = null;
+    WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_input);
     nowReading.removeListener(refresh);
     super.dispose();

@@ -58,7 +58,7 @@ class FriendPage extends StatefulWidget {
 }
 
 /// The fixed banner's height (back button, picture, name and status).
-const _banner = 330.0;
+double get _banner => desktopLayout ? 390 : 330;
 
 class _FriendPageState extends State<FriendPage> {
   Jellyfin get _jf => widget.social.jellyfin;
@@ -204,7 +204,7 @@ class _FriendPageState extends State<FriendPage> {
                   },
                   child: SingleChildScrollView(
                     controller: _scroll,
-                    padding: const EdgeInsets.only(
+                    padding: EdgeInsets.only(
                       top: _banner + 48,
                       bottom: laneRoom,
                     ),
@@ -293,7 +293,7 @@ class _FriendPageState extends State<FriendPage> {
                           Positioned(
                             left: 96,
                             right: 96,
-                            top: 140,
+                            top: desktopLayout ? 170 : 140,
                             child: Row(
                               spacing: 36,
                               children: [
@@ -314,13 +314,16 @@ class _FriendPageState extends State<FriendPage> {
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
-                                    spacing: 16,
                                     children: [
                                       Text(
                                         name,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
+                                        // No room above or below it: the
+                                        // two lines sit close, and in the
+                                        // picture's middle.
                                         style: HonuText.title.copyWith(
+                                          height: 1,
                                           color: c.textPrimary,
                                         ),
                                       ),

@@ -926,6 +926,7 @@ class Jam {
         _ => null,
       },
       role = j['Role'] as String? ?? 'none',
+      age = Duration(milliseconds: j['AgeMs'] as int? ?? 0),
       heard = DateTime.now();
 
   static List<({String id, String name})> _people(Object? list) => [
@@ -951,6 +952,9 @@ class Jam {
   /// host, member, invited, or none (heard about nearby).
   final String role;
   final DateTime heard;
+
+  /// How old the host's report was by then.
+  final Duration age;
 
   /// Everyone in it: the host, then guests.
   int get people => 1 + members.length;
