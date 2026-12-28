@@ -368,7 +368,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       case 'Seek':
         _seekTo(fromTicks(d['SeekPositionTicks']));
       case 'Stop':
-        Navigator.of(context).maybePop();
+        closePlayer(context); // at once, the controls up or not
     }
   }
 
@@ -510,6 +510,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
           }
         case 'Seek':
           _inStep = false;
+          _seekTarget = c.position;
           await video.pause();
           await video.seekTo(c.position);
           _ready();
@@ -1052,10 +1053,13 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     final v = _v;
     if (!v.isCompleted && !v.hasError) _last = v.position;
     // Well before its end the connection went: opened again from there. The
-    // same place twice is its end (a file that says it's longer).
+    // same place twice is its end (a file that says it's longer). A jump
+    // there (Skip credits) is its end too, though it was far off just before.
     if (v.isCompleted &&
         mounted &&
         v.duration - _last > const Duration(seconds: 30) &&
+        v.duration - (_seekTarget ?? Duration.zero) >
+            const Duration(seconds: 30) &&
         (_reopened == null ||
             (_last - _reopened!).abs() > const Duration(seconds: 5))) {
       log('[play] broke off at ${_last.inSeconds} s');
@@ -1238,6 +1242,11 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   void _seekBy(Duration by, {bool show = true}) {
     final v = _v;
+    // Still loading, its length is zero: a party would all go to the start.
+    if (!v.isInitialized) {
+      if (show) _showControls();
+      return;
+    }
     // Quick presses add up from where the last one was heading (the player
     // reports the new position only once it gets there).
     final from =

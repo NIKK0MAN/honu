@@ -75,7 +75,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Artist pages line up with their title, and a book's caption sits under the book you point at.
 - iPhone SE: a film's story no longer runs under its buttons.
 - Music pages scroll smoothly while a song plays, and downloading an album fetches its cover once.
-- Music carries on by itself after the connection drops.
+- Music carries on by itself after the connection drops, between songs too, and passes over a song that won't play.
+- Skip credits, or a jump to the very end, closes the film instead of opening it again.
+- Stop from another device closes the player the first time.
+- Watch parties: skipping while the film loads no longer sends everyone back to the start.
 - iPhone: a download left from the last time Honu was open can be cancelled.
 - A server that sends an endless answer, message, picture or song can't fill Honu's memory, a download that never ends or is cut off leaves nothing behind, and odd answers and messages from one are ignored.
 - A book or description made to stall Honu or fill its memory can't, and a book with a % in a file's name opens.

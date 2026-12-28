@@ -168,6 +168,12 @@ final _reports = <String, Map>{};
 Map? _askedHow;
 final _played = <String>[];
 var _parties = const <Map>[];
+
+/// What was asked of the watch party's group.
+final _group = <(String, String)>[];
+
+/// PlaybackInfo waits for it (a slow server).
+Completer<void>? _slow;
 Map<String, String>? _askedQuery;
 
 /// Where the server says credits start (null: it doesn't know).
@@ -177,6 +183,10 @@ Future<HttpServer> _fakeServer() async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((req) async {
     final body = await utf8.decoder.bind(req).join();
+    if (req.uri.path.startsWith('/SyncPlay/')) {
+      _group.add((req.uri.path, body));
+    }
+    if (req.uri.path.endsWith('/PlaybackInfo')) await _slow?.future;
     if (req.uri.path.startsWith('/Sessions/Playing')) {
       _reports[req.uri.path] = jsonDecode(body) as Map;
     }
@@ -1217,6 +1227,93 @@ void main() {
     expect(video.position, const Duration(minutes: 45));
     await t.pumpWidget(const SizedBox());
     await settle(t);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('Skip credits to the very end closes the film', (t) async {
+    _credits = const Duration(minutes: 55);
+    addTearDown(() => _credits = null);
+    final video = _FakeVideo();
+    final (jf, server) = await openLeft(t, video);
+    await settle(t);
+    video.position = const Duration(minutes: 55, seconds: 5);
+    await t.pump(const Duration(milliseconds: 600));
+    await settle(t);
+    await t.tap(find.text('Skip credits'));
+    await settle(t);
+    await t.pump(const Duration(seconds: 1));
+    expect(video._made, 1, reason: 'not opened again');
+    expect(find.byType(PlayerPage), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('Stop from another device closes the player at once', (t) async {
+    final video = _FakeVideo();
+    final (jf, server) = await openLeft(t, video);
+    await settle(t);
+    filmCommands!((type: 'Playstate', data: {'Command': 'Stop'}));
+    await settle(t);
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(PlayerPage), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('skipping while a party\'s film loads moves nobody', (t) async {
+    _slow = Completer();
+    addTearDown(() => _slow = null);
+    final live = StreamController<RemoteCommand>.broadcast(sync: true);
+    final video = _FakeVideo();
+    final (jf, server) = await openLeft(t, video);
+    parties.attach(jf, live.stream);
+    live.add((
+      type: 'SyncPlayGroupUpdate',
+      data: {
+        'GroupId': 'g1',
+        'Type': 'GroupJoined',
+        'Data': {'GroupId': 'g1'},
+      },
+    ));
+    live.add((
+      type: 'SyncPlayGroupUpdate',
+      data: {
+        'GroupId': 'g1',
+        'Type': 'PlayQueue',
+        'Data': {
+          'Playlist': [
+            {'ItemId': 'm1', 'PlaylistItemId': 'pl1'},
+          ],
+          'PlayingItemIndex': 0,
+        },
+      },
+    ));
+    await settle(t);
+    expect(parties.inParty, isTrue);
+    bool seeked() => _group.any((g) => g.$1 == '/SyncPlay/Seek');
+    void seek() => filmCommands!((
+      type: 'Playstate',
+      data: {'Command': 'Seek', 'SeekPositionTicks': 6000000000},
+    ));
+    _group.clear();
+    seek();
+    await settle(t);
+    expect(seeked(), isFalse);
+    _slow!.complete();
+    await settle(t);
+    seek();
+    await settle(t);
+    expect(seeked(), isTrue, reason: 'loaded: everyone moves');
+    await t.pumpWidget(const SizedBox());
+    parties.detach();
+    await settle(t);
+    await t.pump(const Duration(seconds: 15));
+    await t.runAsync(live.close);
     jf.close();
     await t.runAsync(server.close);
   });
