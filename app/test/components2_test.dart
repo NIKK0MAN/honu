@@ -143,6 +143,34 @@ void main() {
     expect(focused.findAncestorWidgetOfExactType<HonuButton>(), isNotNull);
   });
 
+  testWidgets('the status badge sits over the focus ring, and stays small on '
+      'a big picture', (t) async {
+    await t.pumpWidget(
+      _app(
+        const Center(
+          child: HonuAvatar(
+            name: 'Mika',
+            status: HonuStatus.away,
+            diameter: 112,
+            focused: true,
+            image: ColoredBox(color: Color(0xFF887766)),
+          ),
+        ),
+      ),
+    );
+    final parts = t
+        .widgetList<Positioned>(
+          find.descendant(
+            of: find.byType(HonuAvatar),
+            matching: find.byType(Positioned),
+          ),
+        )
+        .toList();
+    expect(parts, hasLength(3), reason: 'picture, ring, badge');
+    expect(parts[1].child, isA<DecoratedBox>());
+    expect(parts.last.width, inInclusiveRange(21, 32));
+  });
+
   testWidgets('avatar announces name and status', (t) async {
     await t.pumpWidget(
       _app(

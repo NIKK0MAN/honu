@@ -846,16 +846,6 @@ class _PresenceFaceState extends State<PresenceFace> {
                 scale: focused && widget.grows ? 1.12 : 1,
                 duration: const Duration(milliseconds: 150),
                 child: Container(
-                  foregroundDecoration: focused
-                      ? BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: c.focusFill,
-                            width: HonuEffects.ringWidth,
-                            strokeAlign: BorderSide.strokeAlignOutside,
-                          ),
-                        )
-                      : null,
                   decoration: focused && !widget.grows
                       ? BoxDecoration(
                           shape: BoxShape.circle,
@@ -870,6 +860,7 @@ class _PresenceFaceState extends State<PresenceFace> {
                     name: widget.name,
                     diameter: box.maxWidth,
                     status: widget.status,
+                    focused: focused,
                     image: widget.face(box.maxWidth.round().clamp(44, 130)),
                   ),
                 ),
