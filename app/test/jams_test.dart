@@ -114,6 +114,7 @@ void main() {
   var todo = <Map<String, Object?>>[];
   final posted = <String>[];
   final acks = <int>[], stopped = <String>[], states = <List?>[];
+  final playing = <bool>[]; // as the host said, each time
   var over = false; // the jam, when joined
   String? have; // the queues said to be here already
   final asked = <String>[], missing = <String>{};
@@ -125,6 +126,7 @@ void main() {
     posted.clear();
     acks.clear();
     states.clear();
+    playing.clear();
     asked.clear();
     stopped.clear();
     over = false;
@@ -142,6 +144,7 @@ void main() {
           final said = jsonDecode(body) as Map;
           acks.add(said['Ack'] as int);
           states.add((said['State'] as Map)['Items'] as List?);
+          playing.add((said['State'] as Map)['Playing'] as bool);
           final t = todo;
           todo = [];
           return t;
@@ -329,6 +332,79 @@ void main() {
     ];
     await jams.lookNow();
     expect(states.last, hasLength(2));
+    await music.stop();
+  });
+
+  group('a guest\'s press', () {
+    // The host's report, made [age] ago.
+    Map<String, Object?> report({bool playing = true, int age = 0}) => {
+      ..._jam('member', items: ['s1', 's2']),
+      'GuestsControl': true,
+      'Playing': playing,
+      'AgeMs': age,
+    };
+
+    setUp(() async {
+      listed = [report()];
+      jams.attach(jf, MusicPlayer());
+      await settle();
+    });
+
+    test('shows at once, and an older report doesn\'t undo it', () async {
+      expect(jams.guestDevice!.paused, isFalse);
+      unawaited(jams.control('PlayPause'));
+      expect(jams.guestDevice!.paused, isTrue, reason: 'before any answer');
+      final at = jams.positionNow();
+      await settle();
+      expect(jams.positionNow(), at, reason: 'the clock stands still too');
+      listed = [report(age: 1500)]; // made before the press
+      await jams.lookNow();
+      expect(jams.guestDevice!.paused, isTrue);
+      listed = [report()]; // after it, but the host hasn't got to it
+      await jams.lookNow();
+      expect(jams.guestDevice!.paused, isTrue);
+      listed = [report(playing: false)]; // done
+      await jams.lookNow();
+      listed = [report()]; // the host plays on: that's news
+      await jams.lookNow();
+      expect(jams.guestDevice!.paused, isFalse);
+    });
+
+    test('the next song and the volume show at once', () async {
+      unawaited(jams.control('Next'));
+      expect(jams.guestDevice!.queueIndex, 1);
+      expect(jams.guestDevice!.playing?.id, 's2');
+      expect(jams.positionNow(), lessThan(const Duration(seconds: 1)));
+      unawaited(jams.control('Volume', volume: 20));
+      expect(jams.guestDevice!.volume, 0.2);
+      expect(jams.guestDevice!.queueIndex, 1);
+      await settle();
+    });
+
+    test('never carried out: back to the truth', () async {
+      unawaited(jams.control('PlayPause'));
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(jams.guestDevice!.paused, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(jams.guestDevice!.paused, isFalse);
+    });
+  });
+
+  test('the host tells of a pause at once, not at the next round', () async {
+    final music = MusicPlayer();
+    await music.play(jf, [
+      MediaItem({'Id': 's1', 'Type': 'Audio'}),
+    ], here: true);
+    listed = [
+      _jam('host', items: ['s1']),
+    ];
+    todo = [
+      {'Seq': 9, 'By': 'g1', 'Kind': 'PlayPause'},
+    ];
+    jams.attach(jf, music);
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(music.playing, isFalse);
+    expect(playing, [true, false]);
     await music.stop();
   });
 

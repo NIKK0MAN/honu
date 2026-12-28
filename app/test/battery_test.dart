@@ -202,7 +202,8 @@ void main() {
       expect(await minute(), closeTo(on, 2));
       phoneLayout = true;
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      expect(await minute(), closeTo(on, 2));
+      // And up to 4 check-ins just back: nothing answers here.
+      expect(await minute(), inInclusiveRange(on - 2, on + 4));
       devices.detach();
       jams.detach();
       parties.detach();
