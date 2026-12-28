@@ -1653,6 +1653,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                                     jellyfin: _jf,
                                     width: box.maxWidth - playerTopGap,
                                     onNews: _showControls,
+                                    onMore: _partySheet,
                                   ),
                                 ],
                               ),

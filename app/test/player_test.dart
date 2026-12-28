@@ -12,6 +12,7 @@ import 'package:honu/core/playback/remote.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
 import 'package:honu/features/onboarding/services.dart';
+import 'package:honu/features/player/party_corner.dart';
 import 'package:honu/features/player/player_page.dart';
 import 'package:honu/ui/controls.dart';
 import 'package:honu/ui/focusable.dart';
@@ -569,6 +570,29 @@ void main() {
         await settle();
         expect(line, findsNothing);
         expect(find.text('3 WATCHING'), findsOneWidget);
+
+        // More than fit: "+N" ends the row; never "+1", which takes a face's
+        // place.
+        members(['Mika', 'Kai', for (var i = 0; i < 9; i++) 'Guest $i']);
+        await look();
+        await t.pump(const Duration(milliseconds: 500));
+        await settle();
+        await t.pump(const Duration(milliseconds: 600));
+        final faces = switch (size.width) {
+          1440 => 5,
+          _ => 2,
+        };
+        expect(find.text('+${12 - faces}'), findsOneWidget);
+        expect(t.getRect(find.byType(PartyCorner)).left, greaterThan(100));
+        members(
+          ['Mika', 'Kai', 'Guest 0', 'Guest 1', 'Guest 2'].take(faces).toList(),
+        );
+        await look();
+        await t.pump(const Duration(milliseconds: 1300));
+        await settle();
+        await t.pump(const Duration(seconds: 4));
+        await settle();
+        expect(find.textContaining('+'), findsNothing);
       }
       await t.pump(const Duration(seconds: 5));
       _parties = const [];

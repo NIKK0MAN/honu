@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/parties.dart';
 import '../../ui/controls.dart';
+import '../../ui/nav.dart' show MoreFace;
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../../ui/user_face.dart';
@@ -26,6 +27,7 @@ class PartyCorner extends StatefulWidget {
     required this.jellyfin,
     required this.width,
     required this.onNews,
+    required this.onMore,
   });
 
   final Jellyfin jellyfin;
@@ -35,6 +37,9 @@ class PartyCorner extends StatefulWidget {
 
   /// Someone joined or left: the controls come up to show it.
   final VoidCallback onNews;
+
+  /// The "+N" was pressed: everyone here.
+  final VoidCallback onMore;
 
   @override
   State<PartyCorner> createState() => _PartyCornerState();
@@ -179,11 +184,14 @@ class _PartyCornerState extends State<PartyCorner> {
     final width = narrow ? widget.width : widget.width * 0.66;
     final room = ((width + gap - (narrow ? 0 : playerTopGap + 200)) / step)
         .floor()
-        .clamp(1, 5);
-    final staying = _some([
+        .clamp(2, 6); // five and "+N", as on Home
+    final here = [
       for (final p in _shown)
         if (!_leaving.contains(p.id)) p,
-    ], room);
+    ];
+    final staying = _some(here, here.length > room ? room - 1 : room);
+    final more = here.length - staying.length;
+    final beads = staying.length + (more > 0 ? 1 : 0);
     for (final (k, p) in staying.indexed) {
       _seats[p.id] = k;
     }
@@ -222,7 +230,7 @@ class _PartyCornerState extends State<PartyCorner> {
       duration: presenceMove,
       // The line's out of the way before a face is in it, and back after.
       curve: out.isEmpty ? Curves.easeOutCubic : Curves.easeInCubic,
-      width: math.max(0, staying.length * step - gap),
+      width: math.max(0, beads * step - gap),
       // Nobody left: the line under them moves up, level with the button.
       height: narrow && staying.isEmpty ? bead / 2 - 21 : bead,
       child: OverflowBox(
@@ -232,7 +240,7 @@ class _PartyCornerState extends State<PartyCorner> {
         minHeight: bead,
         maxHeight: bead,
         child: TweenAnimationBuilder<double>(
-          tween: Tween(end: staying.length.toDouble()),
+          tween: Tween(end: beads.toDouble()),
           duration: presenceMove,
           curve: presenceCurve,
           builder: (context, n, child) => CustomPaint(
@@ -247,6 +255,22 @@ class _PartyCornerState extends State<PartyCorner> {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
+              if (more > 0)
+                Positioned(
+                  right: step * staying.length + (bead - face) / 2,
+                  top: (bead - face) / 2,
+                  width: face,
+                  height: face,
+                  child: PresenceFace(
+                    name: '',
+                    status: null,
+                    face: (_) => MoreFace(more),
+                    focusNode: null,
+                    grows: true,
+                    semanticLabel: '$more more watching',
+                    onSelect: widget.onMore,
+                  ),
+                ),
               for (final p in _shown)
                 AnimatedPositioned(
                   key: ValueKey(p.id),

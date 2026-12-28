@@ -143,6 +143,32 @@ class _ToneStripes extends CustomPainter {
   bool shouldRepaint(_ToneStripes old) => old.colors != colors;
 }
 
+/// "+N" in a face's place: how many more there are.
+class MoreFace extends StatelessWidget {
+  const MoreFace(this.n, {super.key});
+  final int n;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: context.colors.surfaceFloat,
+    child: Center(
+      // As big in any face, a phone's small ones too.
+      child: FractionallySizedBox(
+        widthFactor: 0.66,
+        heightFactor: 0.6,
+        child: FittedBox(
+          child: Text(
+            '+$n',
+            style: HonuText.tileTitle.copyWith(
+              color: context.colors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// Overlapping avatars (presence bar, avatars nested on a pod). The first
 /// avatar sits on top, so each status badge (bottom-right) lands on top of
 /// its neighbour and stays visible.

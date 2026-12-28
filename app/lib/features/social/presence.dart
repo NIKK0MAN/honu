@@ -17,6 +17,7 @@ import '../../core/image_store.dart' show serverImage;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/parties.dart';
+import '../../phone/phone_ui.dart' show phoneWide;
 import '../../ui/controls.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
@@ -223,13 +224,14 @@ class PresenceState extends State<Presence> {
   final _leaving = <String>{};
 
   /// At most this many friends in the row; a "+N" bead past them shows
-  /// the next ones (and, after the last, the first again).
+  /// the next ones (and, after the last, the first again). With it and
+  /// yours, a full row is a third of a wide window and half of a phone.
   int get _max {
-    if (phoneLayout) return 3;
+    if (phoneLayout) return phoneWide(context) ? 5 : 3;
     if (!narrowDesktop(context)) return 5;
     // What's left right of the nav, open to type in and with Downloads (912
-    // in all), but for your bead and the "+N".
-    final room = MediaQuery.sizeOf(context).width - 96 - _meBead - 912;
+    // in all) and a gap, but for your bead and the "+N".
+    final room = MediaQuery.sizeOf(context).width - 96 - _meBead - 912 - 36;
     return (room ~/ _beadStep - 1).clamp(1, 5);
   }
 
@@ -244,12 +246,13 @@ class PresenceState extends State<Presence> {
   /// The friends in the row now (this page of [_present]).
   List<String> get _visible {
     final all = _present;
-    if (all.length <= _max) return all;
+    if (!_overflow) return all;
     final start = _page * _max < all.length ? _page * _max : 0;
     return all.sublist(start, (start + _max).clamp(0, all.length));
   }
 
-  bool get _overflow => _present.length > _max;
+  /// (One more than fits takes the "+N"'s own place.)
+  bool get _overflow => _present.length > _max + 1;
 
   void _nextPage() => setState(
     () => _page = (_page + 1) * _max < _present.length ? _page + 1 : 0,
@@ -688,19 +691,7 @@ class PresenceState extends State<Presence> {
                 key: const ValueKey('+'),
                 name: '',
                 status: null,
-                face: (_) => ColoredBox(
-                  color: context.colors.surfaceFloat,
-                  child: Center(
-                    child: Text(
-                      '+${_present.length - _visible.length}',
-                      style:
-                          (phoneLayout
-                                  ? HonuPhoneText.body
-                                  : HonuText.tileTitle)
-                              .copyWith(color: context.colors.textPrimary),
-                    ),
-                  ),
-                ),
+                face: (_) => MoreFace(_present.length - _visible.length),
                 focusNode: _more,
                 leaving: center != null,
                 grows: true,

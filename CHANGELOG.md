@@ -32,6 +32,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Edit profile is at the top right, opposite Back.
 - Watch parties: someone joining no longer pauses everyone. They load a little ahead and start as the party gets there, stay in step from then on, and only buffering of the host's that lasts holds the party up. Starting a party no longer pauses the film either. A pause by anyone still pauses everyone.
 - Watch parties: when someone joins or leaves, the controls come up and their picture pops in or out at the top right, as friends do on Home, beside a line that says who. The pictures are as tall as the back button and level with it.
+- Rows of people stop growing before they crowd what's beside them, then say "+N": five on desktop and iPad, three friends on a phone's Home, four places on a jam's or party's pod. On a pod or in the player, "+N" opens everyone's names.
 - Phone: a watch party's pod takes in the folded tab bar as the music's does, with just Rejoin and Leave (or End) on it.
 - Desktop: the search field grows first, then lights up.
 - Desktop and TV: while Home loads, the top bar is an empty shape, not a few tabs that others then push along.
@@ -41,6 +42,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
+
+- Mac: with Downloads in the top bar, a full row of friends no longer runs into the search field in a window about 1000 wide.
 - Phone and narrow windows: the pencil on your review is in the middle of its end of the pill.
 - Desktop: highlights under the mouse no longer stop after a menu opens mid-press.
 - Desktop: opened with no network, "Try again" and the countdown kept asking the server's first address only, so Honu stayed offline after the network came back. Every page now finds the address that answers.

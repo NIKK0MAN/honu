@@ -13,6 +13,7 @@ import 'package:honu/core/playback/devices.dart';
 import 'package:honu/core/playback/jams.dart';
 import 'package:honu/core/playback/music.dart';
 import 'package:honu/core/playback/volume.dart';
+import 'package:honu/features/music/jam_faces.dart';
 import 'package:honu/features/music/jam_sheet.dart';
 import 'package:honu/features/social/presence.dart';
 import 'package:honu/features/social/social.dart';
@@ -476,4 +477,60 @@ void main() {
     }
     expect(asked.where((a) => a.contains('gone')), hasLength(1));
   });
+
+  for (final phone in [false, true]) {
+    testWidgets('more people than a pod holds: "+N" lists them, a guest too '
+        '(${phone ? 'phone' : 'desktop'})', (t) async {
+      desktopLayout = !phone;
+      phoneLayout = phone;
+      t.view.physicalSize = phone
+          ? const Size(402, 874)
+          : const Size(1920, 1080);
+      t.view.devicePixelRatio = 1;
+      addTearDown(() {
+        desktopLayout = phoneLayout = false;
+        t.view.reset();
+      });
+      listed = [
+        {
+          ..._jam('member'),
+          'Members': [
+            for (final n in ['Mika', 'Kai', 'Noor', 'Theo', 'Sam'])
+              {'Id': n, 'Name': n},
+          ],
+        },
+      ];
+      Future<void> wait() async {
+        for (var i = 0; i < 10; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await t.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      devices.attach(jf);
+      jams.attach(jf, MusicPlayer());
+      await wait();
+      expect(jams.joined, isNotNull);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: honuTheme(),
+          home: const Scaffold(body: Center(child: JamFaces())),
+        ),
+      );
+      expect(JamFaces.count, 4);
+      expect(find.text('+3'), findsOneWidget);
+      await t.tap(find.text('+3'));
+      await wait();
+      expect(find.text('Jam · 6 people'), findsOneWidget);
+      expect(find.text('Sam'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      jams.detach();
+      devices.detach();
+      jf.close();
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 16));
+    });
+  }
 }
