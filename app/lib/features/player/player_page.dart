@@ -27,6 +27,7 @@ import '../../core/playback/remote.dart';
 import '../../core/playback/sync_play.dart';
 import '../../core/playback/subtitles.dart';
 import '../../core/session/settings.dart';
+import '../../phone/phone_ui.dart' show PhoneLoading;
 import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
 import '../../ui/icons.dart';
@@ -461,7 +462,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   void _ready() {
     final video = _video, pid = _pid;
     if (video == null || pid == null) return;
-    _quietUntil = DateTime.now().add(const Duration(seconds: 2));
+    _quietUntil = partyNow().add(const Duration(seconds: 2));
     parties.sync?.state(pid, video.value.position, playing: false);
   }
 
@@ -471,35 +472,36 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     if (c.forJoin) {
       // Someone's joining: play on, "play" follows in a moment. If not, they
       // use another app, which has everyone wait until it's loaded.
-      _held = Timer(const Duration(milliseconds: 1500), () => _carryOut(c));
+      _held = Timer(Parties.joinHold, () => _carryOut(c));
     } else {
       _carryOut(c);
     }
   }
 
   void _carryOut(SyncCommand c) {
-    final wait = c.at.difference(DateTime.now());
+    final wait = c.at.difference(partyNow());
     Timer(wait.isNegative ? Duration.zero : wait, () async {
       final video = _video;
       if (!mounted || video == null || !video.value.isInitialized) return;
+      // Lining up already: it goes by the group's clock, this "play" in it.
+      if (c.kind == 'Unpause' && _lining) return;
       _easing?.cancel();
-      _tries = 0;
-      video.setPlaybackSpeed(1);
+      _quietUntil = partyNow().add(const Duration(seconds: 2));
       // Someone joined and this played on: nothing to show.
       final on = c.kind == 'Unpause' && video.value.isPlaying;
-      _quietUntil = DateTime.now().add(const Duration(seconds: 2));
+      if (on) return _keepStep();
+      _lines++; // (it stops, if it was)
+      _uncover();
+      video.setPlaybackSpeed(1);
       switch (c.kind) {
-        case 'Unpause' when on:
-          await _keepStep();
         case 'Unpause':
-          // Late (just opened, a slow line): from where the others are by now.
+          // Just opened: from where the others are by now.
           final off = (video.value.position - parties.at).abs();
-          if (off > const Duration(milliseconds: 250)) {
-            await _lineUp();
-          } else {
-            await video.play();
-            _easing = Timer(const Duration(seconds: 1), _keepStep);
+          if (off > (_inStep ? _far : const Duration(milliseconds: 250))) {
+            return _lineUp();
           }
+          await video.play();
+          _easing = Timer(const Duration(seconds: 1), _keepStep);
         case 'Pause':
           await video.pause();
           if ((video.value.position - c.position).abs() >
@@ -507,66 +509,157 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
             await video.seekTo(c.position);
           }
         case 'Seek':
+          _inStep = false;
           await video.pause();
           await video.seekTo(c.position);
           _ready();
         case 'Stop':
           await video.pause();
       }
-      if (!on) _showControls();
+      _showControls();
     });
   }
 
-  /// Jumps in a row that didn't land in step.
-  int _tries = 0;
+  /// Past this, easing back would take too long to bear.
+  static const _far = Duration(seconds: 2);
 
-  /// Into step exactly: loads a little ahead of the group, and plays as the
-  /// group gets there. Loading took longer: again, from further ahead.
-  Future<void> _lineUp() async {
+  /// In step since it opened, or since the group last jumped.
+  bool _inStep = false;
+
+  /// Getting into step: silent, under the loading mark, until it is.
+  late bool _covered = parties.inParty;
+  bool _lining = false;
+  int _lines = 0;
+
+  void _uncover() {
+    _lining = false;
+    if (!_covered) return;
+    _video?.setVolume(appVolume.value);
+    setState(() => _covered = false);
+  }
+
+  /// Into step: jumps a little ahead of the group and plays, then, once the
+  /// picture really moves, makes up what's left by speed. Nobody sees or
+  /// hears it, so that's quick, and it's shown only when it holds. [lead]:
+  /// how far ahead, about as long as loading takes.
+  Future<void> _lineUp([Duration lead = const Duration(seconds: 1)]) async {
     final video = _video;
     if (video == null) return;
-    final lead = Duration(milliseconds: 1200 << _tries++);
-    _quietUntil = DateTime.now().add(lead + const Duration(seconds: 2));
-    final to = parties.at + lead;
-    await video.pause();
-    await video.seekTo(to);
-    if (!mounted || video != _video || !parties.groupPlaying) return;
-    final wait = to - parties.at;
+    final mine = ++_lines;
+    bool over() =>
+        !mounted ||
+        video != _video ||
+        mine != _lines ||
+        !_inParty ||
+        !parties.groupPlaying;
+    Future<void> wait(int ms) =>
+        Future<void>.delayed(Duration(milliseconds: ms));
     _easing?.cancel();
-    _easing = Timer(wait.isNegative ? Duration.zero : wait, () async {
-      if (!mounted || video != _video) return;
+    _lining = true;
+    if (!_covered) setState(() => _covered = true);
+    await video.setVolume(0);
+    final began = partyNow();
+    // A line too slow for this film: shown as it is, in the end.
+    bool late() => partyNow().difference(began) > const Duration(seconds: 25);
+    var jumps = 0;
+    var here = await video.position ?? Duration.zero;
+    lining:
+    while (!over() && !late()) {
+      final asked = partyNow();
+      // (A bit off after a pause or a jump: no need for another.)
+      final jump = (here - parties.at).abs() > _far;
+      final to = jump ? parties.at + lead : here;
+      await video.setPlaybackSpeed(parties.rate);
+      if (jump) {
+        jumps++;
+        await video.seekTo(to);
+        if (over()) break;
+      }
       await video.play();
-      _easing = Timer(const Duration(seconds: 1), _keepStep);
-    });
+      // It says where it's going until it's there: wait for it to move.
+      Duration? before;
+      while (true) {
+        await wait(100);
+        if (over() || late()) break lining;
+        here = await video.position ?? Duration.zero;
+        final there = here > to - const Duration(milliseconds: 300);
+        if (before != null && there && here > before) break;
+        before = here;
+      }
+      // Next time, as far ahead as this took.
+      lead = partyNow().difference(asked) + const Duration(milliseconds: 500);
+      var good = 0;
+      while (!over() && !late()) {
+        here = await video.position ?? Duration.zero;
+        final ahead = here - parties.at, off = ahead.abs();
+        if (off > _far * 2) continue lining;
+        if (off <= _near) {
+          if (++good == 2) {
+            _inStep = true;
+            break lining;
+          }
+          await wait(250);
+          continue;
+        }
+        good = 0;
+        await video.setPlaybackSpeed(ahead.isNegative ? 1.5 : 0.5);
+        await wait(off.inMilliseconds * 2);
+        if (over()) break lining;
+        await video.setPlaybackSpeed(parties.rate);
+        await wait(250); // (until that shows in where it is)
+      }
+    }
+    if (!mounted || video != _video || mine != _lines) return;
+    log(
+      '[party] ${_inStep ? 'in step' : 'gave up'} after '
+      '${partyNow().difference(began).inMilliseconds} ms, $jumps jumps',
+    );
+    _uncover();
+    if (over()) return;
+    _quietUntil = partyNow().add(const Duration(seconds: 2));
+    _easing = Timer(const Duration(seconds: 1), _keepStep);
+    _showControls();
   }
+
+  /// As good as in step: about a picture, which is as fine as it's told.
+  static const _near = Duration(milliseconds: 40);
 
   /// Keeps in step with the group while it plays: a touch faster or slower
   /// for a while, as a jump, however small, is seen. Far off, it jumps.
   Future<void> _keepStep() async {
+    if (_lining) return;
     _easing?.cancel();
     final video = _video;
     final here = await video?.position;
     if (here == null || !mounted || video != _video || !_inParty) return;
-    if (!parties.groupPlaying || !video!.value.isPlaying) return;
+    if (!parties.groupPlaying || !video!.value.isPlaying || _lining) return;
     _easing?.cancel(); // (one set while waiting)
     final ahead = here - parties.at, off = ahead.abs();
     log('[party] ${ahead.inMilliseconds} ms ahead');
-    // Just lined up and still off: once or twice more, then eased.
-    if (off > const Duration(seconds: 2) ||
-        (off > const Duration(milliseconds: 600) && _tries > 0 && _tries < 3)) {
-      if (_tries < 3) return _lineUp();
+    // After a jump of the group's, a guest may still be loading.
+    if (off > _far ||
+        !_inStep &&
+            parties.hosting == null &&
+            off > const Duration(milliseconds: 250)) {
+      return _lineUp();
     }
-    _tries = 0;
-    if (off < const Duration(milliseconds: 80)) {
-      _easing = Timer(const Duration(seconds: 15), _keepStep);
+    _inStep = true;
+    // Looked at again when the group's clock is the server's, or in 15 s.
+    var next = const Duration(seconds: 15);
+    final gliding = parties.gliding;
+    if (gliding > Duration.zero && gliding < next) next = gliding;
+    if (off < _near) {
+      await video.setPlaybackSpeed(parties.rate);
+      _easing = Timer(next, _keepStep);
       return;
     }
-    await video.setPlaybackSpeed(ahead.isNegative ? 1.08 : 0.92);
-    // At most 15 s, then looked at again.
-    final ms = (off.inMilliseconds / 0.08).round().clamp(0, 15000);
-    _easing = Timer(Duration(milliseconds: ms), () {
-      if (!mounted || video != _video) return;
-      video.setPlaybackSpeed(1);
+    await video.setPlaybackSpeed(
+      parties.rate + (ahead.isNegative ? .08 : -.08),
+    );
+    final need = off * (1 / 0.08);
+    _easing = Timer(need < next ? need : next, () {
+      if (!mounted || video != _video || _lining) return;
+      video.setPlaybackSpeed(parties.rate);
       _easing = Timer(const Duration(seconds: 1), _keepStep);
     });
   }
@@ -580,7 +673,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       _stuck = Timer(const Duration(seconds: 3), () => _tellBuffering(true));
     } else if (_buffering) {
       _tellBuffering(false);
-    } else if (DateTime.now().isAfter(_quietUntil)) {
+    } else if (partyNow().isAfter(_quietUntil)) {
       _keepStep();
     }
   }
@@ -659,6 +752,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     // Closed, or opened again meanwhile (which closed this one's player).
     bool over() => !mounted || mine != _opens;
     _at = _last = at;
+    _lines++;
+    _lining = _inStep = false;
+    _covered = _inParty;
     final old = _video;
     if (old != null) {
       _stopReporting();
@@ -716,20 +812,30 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
             );
       _source = source;
       _video = video;
+      final asked = partyNow();
       await video.initialize();
       if (over()) return;
-      await video.setVolume(appVolume.value);
+      final took = partyNow().difference(asked);
+      await video.setVolume(_covered ? 0 : appVolume.value);
       _applyTracks();
       // In a party the group says when to play, or has played on meanwhile.
       final joining = _inParty && parties.groupPlaying;
       if (!joining && at > Duration.zero) await video.seekTo(at);
       if (over()) return;
       if (joining) {
-        _tries = 0;
-        await _lineUp();
+        // A jump loads about as long as opening did.
+        const least = Duration(seconds: 1);
+        unawaited(_lineUp(took < least ? least : took));
       } else if (_inParty) {
         _ready();
+        // Just joined, the group's "play" may be a moment away.
+        _held?.cancel();
+        _held = Timer(
+          parties.joining ? Parties.joinHold : Duration.zero,
+          _uncover,
+        );
       } else {
+        _uncover(); // (the party was over by then)
         await video.play();
       }
       if (over()) return;
@@ -1186,7 +1292,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   /// The pod's volume button: Volume closes back to it.
   final _volumeButton = FocusNode();
 
-  void _volumeChanged() => _video?.setVolume(appVolume.value);
+  void _volumeChanged() => _video?.setVolume(_covered ? 0 : appVolume.value);
 
   void _openMenu(_Menu? menu) {
     final from = _menu;
@@ -1593,6 +1699,28 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                         : const SizedBox(),
                   ),
                   if (_drawn != null) _subtitles(context, v.position),
+                  // Joining a party: seen and heard once it's in step.
+                  if (_inParty)
+                    IgnorePointer(
+                      child: AnimatedOpacity(
+                        opacity: _covered ? 1 : 0,
+                        // Gone gently; there at once.
+                        duration: Duration(milliseconds: _covered ? 0 : 400),
+                        child: ColoredBox(
+                          color: const Color(0xFF000000),
+                          child: Center(
+                            child: PhoneLoading(
+                              size: 64 * podScale,
+                              moving: _covered,
+                              color: artAccent(
+                                context,
+                                blurHashColour(widget.item.artBlurHash),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   // While hidden, this holds focus: any press just wakes controls.
                   // (Actions above the focused node, so its presses reach them.)
                   Actions(

@@ -9,11 +9,13 @@ import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/jellyfin/live.dart';
 import 'package:honu/core/playback/parties.dart';
 import 'package:honu/core/playback/remote.dart';
+import 'package:honu/core/playback/sync_play.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
 import 'package:honu/features/onboarding/services.dart';
 import 'package:honu/features/player/party_corner.dart';
 import 'package:honu/features/player/player_page.dart';
+import 'package:honu/phone/phone_ui.dart' show PhoneLoading;
 import 'package:honu/ui/controls.dart';
 import 'package:honu/ui/focusable.dart';
 import 'package:honu/ui/layout.dart';
@@ -95,6 +97,71 @@ class _FakeVideo extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   Widget buildView(int playerId) => const SizedBox();
   @override
   Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox();
+}
+
+/// Plays by a clock: a jump takes [load] to land, sound and picture start a
+/// little late, and it says where it is a picture at a time.
+class _MovingVideo extends _FakeVideo {
+  _MovingVideo(this.now, this.load, {required this.saysAtOnce});
+  final DateTime Function() now;
+  final Duration load;
+
+  /// As the iPhone's player: a jump is "done" before it has landed.
+  final bool saysAtOnce;
+  int jumps = 0, pauses = 0;
+  double volume = 1;
+  Duration _from = Duration.zero;
+  DateTime? _since;
+
+  @override
+  Duration get position {
+    final since = _since;
+    if (since == null || !playing || now().isBefore(since)) return _from;
+    final ms = _from + now().difference(since) * speed;
+    return ms - Duration(milliseconds: ms.inMilliseconds % 41);
+  }
+
+  @override
+  set position(Duration to) => _from = to;
+
+  void _again([Duration after = Duration.zero]) {
+    final at = position, since = _since;
+    _from = at;
+    final next = now().add(after);
+    _since = since != null && since.isAfter(next) ? since : next;
+  }
+
+  @override
+  Future<void> play(int playerId) async {
+    if (playing) return;
+    _again(const Duration(milliseconds: 150));
+    playing = true;
+  }
+
+  @override
+  Future<void> pause(int playerId) async {
+    if (playing) pauses++;
+    _again();
+    playing = false;
+  }
+
+  @override
+  Future<void> seekTo(int playerId, Duration to) async {
+    jumps++;
+    _from = to;
+    _since = now().add(load);
+    if (!saysAtOnce) await Future<void>.delayed(load);
+  }
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {
+    _again();
+    this.speed = speed;
+  }
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async =>
+      this.volume = volume;
 }
 
 final _reports = <String, Map>{};
@@ -337,10 +404,6 @@ void main() {
     const at = Duration(minutes: 5);
     say('Unpause', at);
     await settle();
-    // It loads a little ahead of the group, and plays as the group gets there.
-    expect(video.playing, isFalse);
-    expect(video.position, greaterThan(at + const Duration(seconds: 1)));
-    await t.pump(const Duration(milliseconds: 1300));
     expect(video.playing, isTrue);
 
     // Someone joins: the server pauses, then plays on a little behind.
@@ -353,8 +416,6 @@ void main() {
     await settle();
     expect(video.playing, isTrue);
     expect(video.position, at + const Duration(seconds: 1), reason: 'no jump');
-    // Back in step by going a touch slower.
-    expect(video.speed, lessThan(1));
 
     // A moment's buffering is nobody else's business.
     _played.clear();
@@ -406,6 +467,131 @@ void main() {
     jf.close();
     await t.runAsync(server.close);
   });
+
+  // Both kinds of player, quick and slow: one says a jump is done when it is,
+  // the iPhone's at once, and says it's there while it still loads.
+  for (final (name, says, load) in [
+    ('waits', false, const Duration(milliseconds: 300)),
+    ('waits', false, const Duration(seconds: 3)),
+    ('says so at once', true, const Duration(milliseconds: 300)),
+    ('says so at once', true, const Duration(seconds: 3)),
+  ]) {
+    testWidgets('joining shows the loading mark until in step, then plays on '
+        '(a jump $name, ${load.inMilliseconds} ms)', (t) async {
+      final clock = t.binding.clock;
+      partyNow = clock.now;
+      addTearDown(() => partyNow = DateTime.now);
+      final video = _MovingVideo(clock.now, load, saysAtOnce: says);
+      VideoPlayerPlatform.instance = video;
+      final server = (await t.runAsync(_fakeServer))!;
+      final jf = Jellyfin(
+        'http://127.0.0.1:${server.port}',
+        deviceId: 'd',
+        token: 't',
+        userId: 'u',
+      );
+      final live = StreamController<RemoteCommand>.broadcast(sync: true);
+      parties.attach(jf, live.stream);
+      void tell(String type, Object data) => live.add((
+        type: 'SyncPlayGroupUpdate',
+        data: {'GroupId': 'g1', 'Type': type, 'Data': data},
+      ));
+      void say(String command, Duration at, DateTime when) => live.add((
+        type: 'SyncPlayCommand',
+        data: {
+          'GroupId': 'g1',
+          'Command': command,
+          'When': when.toUtc().toIso8601String(),
+          'PositionTicks': at.inMicroseconds * 10,
+          'PlaylistItemId': 'pl1',
+        },
+      ));
+      // A second in short steps: what's seen in each.
+      final seen = <({bool covered, Duration off})>[];
+      Future<void> go(int ms) async {
+        for (var i = 0; i < ms ~/ 50; i++) {
+          await t.pump(const Duration(milliseconds: 50));
+          final loading = find.byType(PhoneLoading).evaluate();
+          seen.add((
+            covered:
+                loading.isNotEmpty &&
+                (loading.single.widget as PhoneLoading).moving,
+            off: video.position - parties.at,
+          ));
+        }
+      }
+
+      const at = Duration(minutes: 5);
+      tell('GroupJoined', {'GroupId': 'g1'});
+      tell('PlayQueue', {
+        'Playlist': [
+          {'ItemId': 'm1', 'PlaylistItemId': 'pl1'},
+        ],
+        'PlayingItemIndex': 0,
+        'StartPositionTicks': at.inMicroseconds * 10,
+      });
+      say('Unpause', at, clock.now());
+      await t.pumpWidget(
+        MaterialApp(
+          theme: honuTheme(),
+          home: PlayerPage(
+            jellyfin: jf,
+            item: MediaItem({'Id': 'm1', 'Type': 'Movie'}),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await go(50);
+      }
+      expect(seen.last.covered, isTrue);
+      expect(video.volume, 0, reason: 'not heard either');
+      await go(14000);
+      final shown = seen.indexWhere((s) => !s.covered);
+      expect(shown, isNot(-1), reason: 'in step within 15 s');
+      final jumps = video.jumps;
+      expect(video.volume, greaterThan(0));
+
+      // Someone else joins: the server's clock stops for 800 ms.
+      final stopped = parties.at;
+      tell('UserJoined', 'Mika');
+      say('Pause', stopped, clock.now());
+      await go(300);
+      say(
+        'Unpause',
+        stopped,
+        clock.now().add(const Duration(milliseconds: 500)),
+      );
+      await go(40000);
+      // Never again a loading mark, a stop or a jump, and always in step.
+      for (final s in seen.skip(shown)) {
+        expect(s.covered, isFalse);
+        expect(s.off.abs(), lessThan(const Duration(milliseconds: 100)));
+      }
+      expect(video.jumps, jumps);
+      expect(video.pauses, 0);
+      expect(parties.gliding, Duration.zero, reason: 'the server\u2019s clock');
+
+      // Someone jumps ahead, then pauses while it still loads: paused there,
+      // and seen.
+      say('Unpause', at * 3, clock.now());
+      await go(200);
+      expect(seen.last.covered, isTrue);
+      say('Pause', at * 3, clock.now());
+      await go(6000);
+      expect(seen.last.covered, isFalse);
+      expect(video.playing, isFalse);
+      expect(video._from, at * 3);
+      expect(video.volume, greaterThan(0));
+
+      await t.pumpWidget(const SizedBox());
+      parties.detach();
+      jf.close();
+      await t.runAsync(server.close);
+    });
+  }
 
   testWidgets('the end of a film closes its page only, controls up or not', (
     t,

@@ -29,6 +29,9 @@ typedef SyncCommand = ({
   String playlistItemId,
 });
 
+/// The time a party goes by (a test's own clock there).
+DateTime Function() partyNow = DateTime.now;
+
 class SyncPlay {
   SyncPlay(this.jf, Stream<RemoteCommand> messages) {
     _sub = messages.listen(_message);
@@ -57,6 +60,7 @@ class SyncPlay {
   /// The server's clock minus this one's, and the round trip (for Ping).
   Duration _offset = Duration.zero;
   Duration _rtt = Duration.zero;
+  Duration get roundTrip => _rtt;
 
   /// From asking for a queue to its "play": there, back, "ready", and the
   /// half second the server leaves for it to reach everyone.
@@ -64,16 +68,16 @@ class SyncPlay {
 
   /// This device's moment for a time on the server's clock.
   DateTime localOf(DateTime server) => server.subtract(_offset);
-  DateTime get serverNow => DateTime.now().toUtc().add(_offset);
+  DateTime get serverNow => partyNow().toUtc().add(_offset);
 
   /// Measures the clocks' difference: the best of a few round trips.
   Future<void> syncClock() async {
     Duration? best;
     for (var i = 0; i < 4; i++) {
       try {
-        final t0 = DateTime.now().toUtc();
+        final t0 = partyNow().toUtc();
         final t = await jf.serverTime();
-        final t3 = DateTime.now().toUtc();
+        final t3 = partyNow().toUtc();
         final rtt = t3.difference(t0) - t.sent.difference(t.received);
         if (best == null || rtt < best) {
           best = rtt;
@@ -214,7 +218,7 @@ class SyncPlay {
         forJoin:
             kind == 'Pause' &&
             joined != null &&
-            DateTime.now().difference(joined) < const Duration(seconds: 3),
+            partyNow().difference(joined) < const Duration(seconds: 3),
         kind: kind,
         at: localOf(DateTime.parse(d['When'] as String)),
         position: fromTicks(d['PositionTicks']),
@@ -230,7 +234,7 @@ class SyncPlay {
         if (groupId != null) _joining?.complete(groupId!);
         _joining = null;
       case 'UserJoined':
-        _joined = DateTime.now();
+        _joined = partyNow();
       case 'GroupLeft' || 'NotInGroup' || 'GroupDoesNotExist':
         _joining?.completeError(StateError('${d['Type']}'));
         _joining = null;

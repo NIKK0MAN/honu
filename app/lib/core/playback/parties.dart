@@ -61,13 +61,92 @@ class Parties extends ChangeNotifier {
   /// The group's last pause, play or seek: where it is now.
   SyncCommand? _last;
 
+  /// The server holds its clock while someone joins; everyone here plays on.
+  /// So its "play" is behind them by that much ([_ahead]): the clock all of
+  /// them go by, the one who joins too, starts from where they really are
+  /// and runs a touch slower ([glide]) until it's the server's again.
+  Duration _ahead = Duration.zero;
+  static const glide = 0.05;
+
+  /// The server's pause for a join, until its "play" (or it's a real one).
+  Timer? _hold;
+
+  /// You joined: when the server's clock stopped for it, and where.
+  ({DateTime when, Duration at})? _mine;
+
+  /// Joined, and not yet told whether the group plays.
+  bool get joining => _mine != null;
+
   /// Where the group is in [playing], as near as this device knows.
-  Duration get at {
+  Duration get at => _at(partyNow());
+
+  Duration _at(DateTime now) {
     final last = _last, q = sync?.queue;
     if (last == null) return q?.start ?? Duration.zero;
     if (last.kind != 'Unpause') return last.position;
-    final since = DateTime.now().difference(last.at);
-    return last.position + (since.isNegative ? Duration.zero : since);
+    final since = now.difference(last.at);
+    if (_ahead == Duration.zero) {
+      return last.position + (since.isNegative ? Duration.zero : since);
+    }
+    final left = since.isNegative ? _ahead : _ahead - since * glide;
+    return last.position + since + (left.isNegative ? Duration.zero : left);
+  }
+
+  /// How long that clock still runs slower (zero: it's the server's).
+  Duration get gliding {
+    final last = _last;
+    if (last == null || _ahead == Duration.zero) return Duration.zero;
+    final left = _ahead * (1 / glide) - partyNow().difference(last.at);
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  /// How fast the group's film goes by.
+  double get rate => gliding > Duration.zero ? 1 - glide : 1;
+
+  /// How long the server's pause for a join goes unheeded: past it, someone
+  /// uses another app, which has everyone wait until it's loaded.
+  static const joinHold = Duration(milliseconds: 1500);
+
+  void _command(SyncCommand c) {
+    if (c.kind != 'Unpause' && c.kind != 'Pause' && c.kind != 'Seek') return;
+    if (c.forJoin && groupPlaying) {
+      _hold?.cancel();
+      _hold = Timer(joinHold, () {
+        _hold = null;
+        _take(c);
+      });
+      return;
+    }
+    final last = _last;
+    // Said again, to someone who asked: nothing new.
+    if (c.kind == 'Unpause' &&
+        last?.kind == 'Unpause' &&
+        last!.position == c.position &&
+        last.at.difference(c.at).abs() < const Duration(milliseconds: 100)) {
+      return;
+    }
+    var ahead = Duration.zero;
+    if (c.kind == 'Unpause') {
+      final mine = _mine;
+      if (_hold != null) {
+        ahead = _at(c.at) - c.position;
+      } else if (mine != null &&
+          mine.at == c.position &&
+          partyNow().difference(mine.when) < joinHold) {
+        ahead = c.at.difference(mine.when);
+      }
+    }
+    _take(c, ahead.isNegative ? Duration.zero : ahead);
+  }
+
+  void _take(SyncCommand c, [Duration ahead = Duration.zero]) {
+    _hold?.cancel();
+    _hold = _mine = null;
+    _last = c;
+    _ahead = ahead;
+    starting = false;
+    if (ahead > Duration.zero) log('[party] held ${ahead.inMilliseconds} ms');
+    notifyListeners();
   }
 
   /// The group's video is playing.
@@ -106,13 +185,7 @@ class Parties extends ChangeNotifier {
     _jf = jf;
     final s = sync = SyncPlay(jf, messages);
     _queues = s.queues.listen(_queue);
-    _commands = s.commands.listen((c) {
-      if (c.kind == 'Unpause' || c.kind == 'Pause' || c.kind == 'Seek') {
-        _last = c;
-        starting = false;
-        notifyListeners();
-      }
-    });
+    _commands = s.commands.listen(_command);
     // Someone came or went: seen at once, not at the next look.
     _others = messages.listen((m) {
       if (m case (
@@ -140,7 +213,9 @@ class Parties extends ChangeNotifier {
     _queues?.cancel();
     _commands?.cancel();
     _others?.cancel();
-    _last = null;
+    _hold?.cancel();
+    _hold = _mine = _last = null;
+    _ahead = Duration.zero;
     starting = false;
     playing = null;
     sync?.close();
@@ -207,7 +282,9 @@ class Parties extends ChangeNotifier {
     if (wasIn != null && now == null) {
       await sync?.leave();
       playing = null;
-      _last = null;
+      _hold?.cancel();
+      _hold = _mine = _last = null;
+      _ahead = Duration.zero;
     }
     notifyListeners();
   }
@@ -327,12 +404,16 @@ class Parties extends ChangeNotifier {
   Future<void> _queue(SyncQueue q) async {
     final jf = _jf;
     if (jf == null || q.items.isEmpty) return;
+    if (_openOnQueue) {
+      _mine = (when: partyNow().subtract(sync!.roundTrip ~/ 2), at: q.start);
+    }
     final id = q.items[q.index.clamp(0, q.items.length - 1)].itemId;
     try {
       if (playing == null || !sameId(playing!.id, id)) {
         // A new item: from the queue's start (before the wait: the group can
         // play on meanwhile).
         _last = null;
+        _ahead = Duration.zero;
         playing = await jf.item(id);
       }
       notifyListeners();
