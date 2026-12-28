@@ -79,6 +79,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Skip credits, or a jump to the very end, closes the film instead of opening it again.
 - Stop from another device closes the player the first time.
 - Watch parties: skipping while the film loads no longer sends everyone back to the start.
+- Watch parties: after a dropped connection you're back in step by yourself; the end of the film, or of a season, closes the player; a server that's slow to answer no longer leaves someone behind at the next episode; and one started on a paused film stays paused.
+- Playing music on a device from another one closes the film open there, instead of playing over it.
+- iPhone: a song skipped before it opened no longer stops other devices from playing music on it until Honu restarts.
+- A picture cut off while it was being saved is fetched again, instead of staying blank.
+- iPhone: a download too big for the phone says "Not enough space" instead of starting.
+- A jam or watch party you can't join says why.
+- Jams send their queue only when it changes (needs the new Honu Social on the server).
+- Books: a long one no longer holds the screen up as it opens or its text size changes, and the screen stays on while you read (ten minutes from the last page turned).
 - iPhone: a download left from the last time Honu was open can be cancelled.
 - A server that sends an endless answer, message, picture or song can't fill Honu's memory, a download that never ends or is cut off leaves nothing behind, and odd answers and messages from one are ignored.
 - A book or description made to stall Honu or fill its memory can't, and a book with a % in a file's name opens.

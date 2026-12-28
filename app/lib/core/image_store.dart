@@ -96,11 +96,13 @@ class ImageStore {
   }
 
   /// As [_any], without holding up the page: a cache is thousands of files.
-  static Future<File?> _other(Directory d, String url) async {
+  /// [size]: only one of that many bytes.
+  static Future<File?> _other(Directory d, String url, {int? size}) async {
     final g = '${_group(Uri.parse(url))}-';
     try {
       await for (final f in d.list()) {
-        if (f is File && f.uri.pathSegments.last.startsWith(g)) return f;
+        if (f is! File || !f.uri.pathSegments.last.startsWith(g)) continue;
+        if (size == null ? _whole(f) : f.statSync().size == size) return f;
       }
     } on FileSystemException {
       // No folder yet.
@@ -115,7 +117,7 @@ class ImageStore {
   /// [url]'s file, or that of the same picture a bit bigger.
   File? _cached(String url) {
     final hit = _in(cacheDir, url);
-    if (hit.existsSync()) return hit;
+    if (_whole(hit)) return hit;
     final width = _width(url);
     if (width == null) return null;
     for (final MapEntry(key: w, value: u) in {
@@ -124,9 +126,50 @@ class ImageStore {
       // Much bigger costs more to decode than it saves.
       if (w <= width || w > width * 4) continue;
       final f = _in(cacheDir, u);
-      if (f.existsSync()) return f;
+      if (_whole(f)) return f;
     }
     return null;
+  }
+
+  /// There, and not left empty (an older Honu's, cut off as it saved).
+  static bool _whole(File f) {
+    final s = f.statSync();
+    return s.type == FileSystemEntityType.file && s.size > 0;
+  }
+
+  int _writing = 0;
+
+  /// All of [data] at [f] or nothing, however it's cut off (a full disk,
+  /// Honu closed). The name on the way is no picture's.
+  Future<void> _write(File f, Uint8List data) async {
+    await f.parent.create(recursive: true);
+    final next = File(
+      '${f.parent.path}/new${_writing++}-${f.uri.pathSegments.last}',
+    );
+    try {
+      await next.writeAsBytes(data);
+      await next.rename(f.path);
+    } on FileSystemException {
+      try {
+        await next.delete();
+      } on FileSystemException {
+        // Never made.
+      }
+      rethrow;
+    }
+  }
+
+  /// [url]'s file held [data], which is no picture: it goes, to be asked
+  /// for again.
+  Future<void> _broken(String url, Uint8List data) async {
+    for (final d in [cacheDir, keptDir]) {
+      final f = await _other(d, url, size: data.length);
+      try {
+        await f?.delete();
+      } on FileSystemException {
+        // Gone meanwhile.
+      }
+    }
   }
 
   static int? _width(String url) =>
@@ -217,8 +260,7 @@ class ImageStore {
 
   Future<void> _put(File f, Uint8List data) async {
     try {
-      await f.parent.create(recursive: true);
-      await f.writeAsBytes(data);
+      await _write(f, data);
       // Counted once from disk (this one in it), then kept up.
       // Off the screen's thread: there can be thousands of files.
       if (_tidying) {
@@ -304,11 +346,9 @@ class ImageStore {
   Future<void> keep(String url, Map<String, String> headers) async {
     final f = _in(keptDir, url);
     // An album's songs share a cover: fetched once.
-    if (f.existsSync() || !_keeping.add(f.path)) return;
+    if (_whole(f) || !_keeping.add(f.path)) return;
     try {
-      final data = await _fetch(url, headers);
-      await f.parent.create(recursive: true);
-      await f.writeAsBytes(data);
+      await _write(f, await _fetch(url, headers));
     } on Object catch (e) {
       log('[images] could not keep art: $e');
     } finally {
@@ -369,7 +409,12 @@ class StoredImage extends ImageProvider<StoredImage> {
       final data = await (fresh
           ? imageStore._fetch(url, headers)
           : imageStore.bytes(url, headers));
-      return await decode(await ui.ImmutableBuffer.fromUint8List(data));
+      try {
+        return await decode(await ui.ImmutableBuffer.fromUint8List(data));
+      } on Object {
+        if (!fresh) await imageStore._broken(url, data);
+        rethrow;
+      }
     } on Object {
       // Asked for again next time it's shown, as NetworkImage does.
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));

@@ -444,6 +444,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   /// The server's pause for someone joining, until it proves to be one.
   Timer? _held;
 
+  /// The group's "play", until its moment.
+  Timer? _coming;
+
   /// Buffering that lasts, and easing back into step.
   Timer? _stuck, _easing;
 
@@ -480,7 +483,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   void _carryOut(SyncCommand c) {
     final wait = c.at.difference(partyNow());
-    Timer(wait.isNegative ? Duration.zero : wait, () async {
+    // A pause right after a "play" still to come: that one's off.
+    _coming?.cancel();
+    final timer = Timer(wait.isNegative ? Duration.zero : wait, () async {
       final video = _video;
       if (!mounted || video == null || !video.value.isInitialized) return;
       // Lining up already: it goes by the group's clock, this "play" in it.
@@ -509,16 +514,17 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
             await video.seekTo(c.position);
           }
         case 'Seek':
-          _inStep = false;
-          _seekTarget = c.position;
+          _inStep = _askedNext = false;
+          _headed(c.position);
           await video.pause();
           await video.seekTo(c.position);
           _ready();
         case 'Stop':
           await video.pause();
       }
-      _showControls();
+      if (mounted) _showControls(); // (closed meanwhile)
     });
+    if (c.kind == 'Unpause') _coming = timer;
   }
 
   /// Past this, easing back would take too long to bear.
@@ -573,6 +579,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       await video.setPlaybackSpeed(parties.rate);
       if (jump) {
         jumps++;
+        _headed(to);
         await video.seekTo(to);
         if (over()) break;
       }
@@ -697,13 +704,19 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     if (q.items.isEmpty) return;
     final id = q.items[q.index.clamp(0, q.items.length - 1)].itemId;
     if (!sameId(id, widget.item.id)) {
-      final item = await _jf.item(id);
-      if (!mounted) return;
+      final item = await parties.itemOf(q);
+      if (!mounted || item == null) return;
       _giveWayTo(PlayerPage(jellyfin: _jf, item: item, startAt: q.start));
       return;
     }
+    _askedNext = false;
     final video = _video;
     if (video == null) return; // still opening: it says ready itself
+    // Back after the connection dropped: into step as when joining.
+    if (parties.joining) {
+      _inStep = false;
+      if (parties.groupPlaying) return _lineUp();
+    }
     // Started here: it plays on, and is at the group's start when that plays.
     if (parties.starting && video.value.isPlaying) {
       final pid = _pid;
@@ -743,6 +756,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       index: 0,
       at: () => _v.position,
       invites: invites,
+      paused: !_v.isPlaying,
     );
   }
 
@@ -1079,10 +1093,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       _buffers(v.isBuffering);
     }
     if (v.isCompleted && mounted && _inParty) {
-      // The group moves on together (the next episode, Figma 09c).
-      if (!_askedNext && _pid != null) parties.sync?.next(_pid!);
-      _askedNext = true;
-      return;
+      return _groupNext();
     }
     if (v.isCompleted && mounted) {
       // The end: straight on to the next episode unless it was cancelled.
@@ -1105,6 +1116,17 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     setState(() {});
   }
 
+  /// This is over for the group: on together to the next episode (Figma
+  /// 09c), or, after the last one, closed as when alone.
+  void _groupNext() {
+    if (_askedNext) return;
+    _askedNext = true;
+    final sync = parties.sync, on = sync?.itemId;
+    // Moved on already: the next one's player is on its way.
+    if (sync == null || on == null || !sameId(on, widget.item.id)) return;
+    sync.hasNext ? sync.next(_pid!) : closePlayer(context);
+  }
+
   Future<void> _findNext() async {
     try {
       _next = await _jf.episodeAfter(widget.item);
@@ -1121,6 +1143,8 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
   /// when the server doesn't know where they start), counting down 10 s.
   void _maybeUpNext(VideoPlayerValue v) {
     if (_next == null || _upNextCancelled || _countdown != null) return;
+    // A party stops where its queue does (the season's end).
+    if (_inParty && !(parties.sync?.hasNext ?? false)) return;
     if (v.duration < const Duration(minutes: 2)) return;
     final at = _credits ?? v.duration - const Duration(seconds: 30);
     if (v.position < at) return;
@@ -1162,9 +1186,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     if (_inParty) {
       // For everyone: the group's queue moves on, and this player follows.
       _tick?.cancel();
-      if (!_askedNext && _pid != null) parties.sync?.next(_pid!);
-      _askedNext = true;
-      return;
+      return _groupNext();
     }
     _giveWayTo(PlayerPage(jellyfin: _jf, item: next));
   }
@@ -1238,6 +1260,14 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     _unlight = Timer(const Duration(milliseconds: 250), () {
       if (mounted) setState(() => _lit = 0);
     });
+  }
+
+  /// The group takes it [to] there: its end, reached so, is no lost
+  /// connection. Presses here still adding up go on from their own.
+  void _headed(Duration to) {
+    if (DateTime.now().difference(_lastSeek) > const Duration(seconds: 1)) {
+      _seekTarget = to;
+    }
   }
 
   void _seekBy(Duration by, {bool show = true}) {
@@ -1597,6 +1627,7 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     if (filmCommands == _remote) filmCommands = null;
     _syncCommands?.cancel();
     _held?.cancel();
+    _coming?.cancel();
     _stuck?.cancel();
     _easing?.cancel();
     _syncQueues?.cancel();

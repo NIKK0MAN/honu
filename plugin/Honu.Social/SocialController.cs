@@ -468,7 +468,9 @@ public class SocialController : ControllerBase
     private List<object> People(IEnumerable<Guid> ids, Guid me) =>
         ids.Where(p => !_store.Apart(p, me)).Select(p => (object)new { Id = p, Name = NameOf(p) }).ToList();
 
-    private object View(Jam jam, Guid me) => new
+    // [have]: the marks of queues the asker has already, left out (without
+    // dashes, as Jellyfin writes ids).
+    private object View(Jam jam, Guid me, string? have = null) => new
     {
         jam.Id,
         Host = new { Id = jam.Host, Name = NameOf(jam.Host) },
@@ -476,7 +478,8 @@ public class SocialController : ControllerBase
         jam.GuestsControl,
         Members = People(jam.Members, me),
         Invited = People(jam.Invited, me),
-        Items = jam.State.Items.Select(s => new { s.ItemId, AddedBy = s.AddedBy is { } by && _store.Apart(by, me) ? null : s.AddedBy }),
+        jam.ItemsRev,
+        Items = have?.Contains(jam.ItemsRev.ToString("N"), StringComparison.OrdinalIgnoreCase) == true ? null : jam.State.Items!.Select(s => new { s.ItemId, AddedBy = s.AddedBy is { } by && _store.Apart(by, me) ? null : s.AddedBy }),
         jam.State.Index,
         jam.State.PositionMs,
         jam.State.Playing,
@@ -503,12 +506,13 @@ public class SocialController : ControllerBase
     }
 
     /// <summary>The jams you host, are in, or are invited to.</summary>
+    /// <param name="have">The marks (ItemsRev) of queues the app has, which aren't sent again.</param>
     /// <returns>Those jams.</returns>
     [HttpGet("Jams")]
-    public ActionResult<object> Jams()
+    public ActionResult<object> Jams([FromQuery] string? have = null)
     {
         var me = Me;
-        return _jams.Of(me).Select(j => View(j, me)).ToList();
+        return _jams.Of(me).Select(j => View(j, me, have)).ToList();
     }
 
     /// <summary>A jam by its id (a Honu nearby announced it on the Wi-Fi).</summary>
@@ -524,7 +528,7 @@ public class SocialController : ControllerBase
     /// <returns>Commands still to do.</returns>
     [HttpPost("Jam/{id}/State")]
     public ActionResult<object> HostState(Guid id, [FromBody] HostStateBody body) =>
-        body.State?.Valid != true ? BadRequest()
+        body.State is not { } state || (state.Items is not null && !state.Valid) ? BadRequest()
         : _jams.HostState(id, Me, body.State, body.Ack) is { } commands ? commands : NotFound();
 
     /// <summary>Joins a jam.</summary>

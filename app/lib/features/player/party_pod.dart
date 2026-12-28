@@ -135,6 +135,7 @@ class _PartyPodState extends State<PartyPod> {
                           '${party.people == 1 ? 'person' : 'people'}',
                         ),
                         active: true,
+                        times: 3, // (then the battery rests)
                         pace: 24,
                         hold: 3,
                         align: TextAlign.start,

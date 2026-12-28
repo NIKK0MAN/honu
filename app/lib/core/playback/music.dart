@@ -377,9 +377,9 @@ class MusicPlayer extends ChangeNotifier {
       notifyListeners();
       if (broken) {
         final next = _following;
-        if (wanted && next != null && passed < 3) {
-          unawaited(_moveTo(next, passed: passed + 1));
-        }
+        if (!wanted || _repeat == MusicRepeat.one) return;
+        if (next == null) return _end();
+        if (passed < 3) unawaited(_moveTo(next, passed: passed + 1));
         return;
       }
       if (tries > 0 && wanted) {

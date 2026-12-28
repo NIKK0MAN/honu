@@ -153,6 +153,47 @@ void main() {
     expect(File('${dir.path}/book.part').existsSync(), isFalse);
   });
 
+  test('iPhone: one too big for the phone says so', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    HttpOverrides.global = null;
+    const ios = MethodChannel('honu/download');
+    Object? size;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ios, (call) async {
+          if (call.method != 'start') return null;
+          size = (call.arguments as Map)['size'];
+          return 'noRoom';
+        });
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((r) {
+      r.response
+        ..write('{"Id":"s","ServerName":"S","Version":"12"}')
+        ..close();
+    });
+    final dir = await Directory.systemTemp.createTemp('honu-downloads');
+    addTearDown(() => dir.delete(recursive: true));
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+    );
+    final all = Downloads(dir.path, ios)
+      ..add(jf, [
+        MediaItem({
+          'Id': 'film1',
+          'Type': 'Movie',
+          'Name': 'Red',
+          'MediaSources': [
+            {'Size': 90000000000},
+          ],
+        }),
+      ]);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(size, 90000000000);
+    expect(all.of('film1')?.problem, 'Not enough space');
+  });
+
   test('iPhone: one asked for before Honu closed can be cancelled', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     HttpOverrides.global = null; // which stops the other tests' servers

@@ -574,14 +574,20 @@ class Downloads extends ChangeNotifier {
     try {
       await jf.makeSure();
       if (!_sent.contains(d.item.id)) return; // stopped meanwhile
-      await _iosChannel!.invokeMethod<void>('start', {
+      final said = await _iosChannel!.invokeMethod<Object?>('start', {
         'id': d.item.id,
         'name': d.item.title,
         'url': '${jf.baseUrl}/Items/${d.item.id}/Download',
         'headers': jf.headers,
         'to': fileFor(d.item.id).path,
         'cellular': cellular,
+        'size': _size(d.item),
       });
+      if (said == 'noRoom') {
+        _sent.remove(d.item.id);
+        d.problem = 'Not enough space';
+        notifyListeners();
+      }
     } on Object catch (e) {
       _sent.remove(d.item.id);
       log('[downloads] could not start ${d.item.name}: $e');

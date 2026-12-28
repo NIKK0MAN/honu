@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/layout_mode.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/core/playback/keep_awake.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
 import 'package:honu/features/books/book_files.dart';
@@ -27,7 +28,8 @@ class _NoVault implements TokenVault {
   Future<void> delete(String key) async {}
 }
 
-List<int> _epub() {
+/// [long]: a chapter more, of this many paragraphs.
+List<int> _epub([int long = 0]) {
   final a = Archive();
   void add(String name, String body) =>
       a.add(ArchiveFile.bytes(name, utf8.encode(body)));
@@ -60,7 +62,9 @@ List<int> _epub() {
   );
   add(
     'OEBPS/text/two.xhtml',
-    '<html><body><h1>Salt</h1><p>Second.</p></body></html>',
+    '<html><body><h1>Salt</h1><p>Second.</p>'
+        '${'<p>${'The tide went out over the flats. ' * 12}</p>' * long}'
+        '</body></html>',
   );
   return ZipEncoder().encode(a);
 }
@@ -245,6 +249,95 @@ void main() {
     await settle();
     expect(t.takeException(), isNull);
     expect(settings.bookPlace('b1')?.chapter, 1, reason: 'place remembered');
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('a long book: laid out between frames, your place kept, the '
+      'screen on for ten minutes', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final dir = Directory.systemTemp.createTempSync('honu');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    bookHome = dir.path;
+    final server = (await t.runAsync(() async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        if (req.uri.path == '/Items/b1/Download') {
+          req.response.add(_epub(1500));
+        } else {
+          req.response.write('{}');
+        }
+        await req.response.close();
+      });
+      return server;
+    }))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final settings = HonuSettings(dir)..setBookPlace('b1', 1, 0.5, 0.5);
+    await t.pumpWidget(
+      HonuServices(
+        store: ProfileStore(dir, _NoVault()),
+        settings: settings,
+        homeBuilder: (_) => const SizedBox(),
+        child: ListenableBuilder(
+          listenable: settings,
+          builder: (_, _) => MaterialApp(
+            theme: honuTheme(),
+            home: ReaderPage(
+              jellyfin: jf,
+              book: MediaItem({
+                'Id': 'b1',
+                'Type': 'Book',
+                'Name': 'Paper Rivers',
+                'Path': '/b/paper.epub',
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    // The left page's number.
+    final pages = find.textContaining(RegExp(r'^\d+$'));
+    for (var i = 0; i < 100 && pages.evaluate().isEmpty; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    expect(pages, findsWidgets);
+    expect(awake, isTrue);
+    double at() => settings.bookPlace('b1')!.at;
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump(const Duration(seconds: 1));
+    final before = at();
+    expect(before, closeTo(0.5, 0.05));
+
+    // Bigger text: the old pages show until the new ones are ready.
+    final was = (t.widget(pages.first) as Text).data;
+    settings.readerScale = 1.4;
+    await t.pump();
+    expect((t.widget(pages.first) as Text).data, was);
+    for (var i = 0; i < 200; i++) {
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    expect((t.widget(pages.first) as Text).data, isNot(was));
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump(const Duration(seconds: 1));
+    expect(at(), closeTo(before, 0.05));
+
+    await t.pump(const Duration(minutes: 11));
+    expect(awake, isFalse, reason: 'fallen asleep');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(awake, isTrue);
+    await t.pumpWidget(const SizedBox());
+    await t.pump();
+    expect(awake, isFalse);
     jf.close();
     await t.runAsync(server.close);
   });

@@ -318,6 +318,17 @@ void main() {
       }
       expect(music.current?.name, there ? 'Reeds' : 'Lily Pads');
       expect(music.playing, isTrue);
+      // The last one won't play: the queue ends, as after any last song.
+      if (there) {
+        unawaited(music.play(jf, _songs, here: true));
+        await settle();
+        audio.end();
+        for (var i = 0; i < 3; i++) {
+          await settle();
+          await t.pump(const Duration(seconds: 5));
+        }
+        expect(music.active, isFalse);
+      }
       await music.stop();
       await settle();
       jf.close();

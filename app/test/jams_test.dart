@@ -113,8 +113,9 @@ void main() {
   var listed = <Map<String, Object?>>[];
   var todo = <Map<String, Object?>>[];
   final posted = <String>[];
-  final acks = <int>[], stopped = <String>[];
+  final acks = <int>[], stopped = <String>[], states = <List?>[];
   var over = false; // the jam, when joined
+  String? have; // the queues said to be here already
   final asked = <String>[], missing = <String>{};
 
   setUp(() async {
@@ -123,6 +124,7 @@ void main() {
     todo = [];
     posted.clear();
     acks.clear();
+    states.clear();
     asked.clear();
     stopped.clear();
     over = false;
@@ -130,13 +132,16 @@ void main() {
     server.listen((req) async {
       final body = await utf8.decoder.bind(req).join();
       final path = req.uri.path;
+      if (path == '/HonuSocial/Jams') have = req.uri.queryParameters['have'];
       if (req.method != 'GET') posted.add('${req.method} $path');
       if (path == '/Items') asked.add('${req.uri}');
       final Object? reply = switch (path) {
         '/HonuSocial/Jams' => listed,
         '/Sessions' || '/HonuSocial/Queues' => const [], // no other devices
         '/HonuSocial/Jam/j1/State' => () {
-          acks.add((jsonDecode(body) as Map)['Ack'] as int);
+          final said = jsonDecode(body) as Map;
+          acks.add(said['Ack'] as int);
+          states.add((said['State'] as Map)['Items'] as List?);
           final t = todo;
           todo = [];
           return t;
@@ -288,6 +293,44 @@ void main() {
       await music.stop();
     },
   );
+
+  test('the host sends its queue again only once it changes', () async {
+    final music = MusicPlayer();
+    await music.play(jf, [
+      MediaItem({'Id': 's1', 'Type': 'Audio'}),
+    ], here: true);
+    const rev = '61616161616161616161616161616161';
+    listed = [
+      {
+        ..._jam('host', items: ['s1']),
+        'ItemsRev': rev,
+      },
+    ];
+    jams.attach(jf, music);
+    await settle();
+    await jams.lookNow();
+    expect(states.first, isNotNull);
+    expect(states.last, isNull, reason: 'the same songs');
+    // The server leaves out what this one has: it's still known.
+    listed = [
+      {...listed.single, 'Items': null},
+    ];
+    await jams.lookNow();
+    expect(jams.hosting!.items.single.id, 's1');
+    expect(have, rev);
+    music.addToQueue(jf, [
+      MediaItem({'Id': 's2', 'Type': 'Audio'}),
+    ]);
+    await jams.lookNow();
+    expect(states.last, hasLength(2));
+    // An older Honu Social needs it every time.
+    listed = [
+      _jam('host', items: ['s1', 's2']),
+    ];
+    await jams.lookNow();
+    expect(states.last, hasLength(2));
+    await music.stop();
+  });
 
   test('joining a jam that is over leaves your music playing', () async {
     final music = MusicPlayer();

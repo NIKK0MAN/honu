@@ -1,7 +1,7 @@
 // Commands from your other devices, applied to the music here:
 // play these songs (now, next or last), pause, carry on, skip, seek, stop.
 // A film playing here takes the pause, seek, stop and subtitle commands
-// instead (a phone as its remote, Figma M09).
+// instead (a phone as its remote, Figma M09); songs to play now close it.
 import '../jellyfin/jellyfin_client.dart';
 import '../jellyfin/live.dart';
 import '../log.dart';
@@ -92,8 +92,11 @@ Future<void> _play(MusicPlayer music, Jellyfin jf, Map d) async {
     case 'PlayLast' when music.active:
       music.addToQueue(jf, songs);
     case 'PlayNext' || 'PlayLast':
-      await music.play(jf, songs, here: true, wait: false);
+      // Under a film: ready for after it, not over it.
+      final film = filmCommands != null;
+      await music.play(jf, songs, here: true, wait: false, paused: film);
     default: // PlayNow: from the song and moment the other device was at
+      filmCommands?.call((type: 'Playstate', data: {'Command': 'Stop'}));
       await music.play(
         jf,
         songs,

@@ -1318,6 +1318,94 @@ void main() {
     await t.runAsync(server.close);
   });
 
+  for (final last in [true, false]) {
+    testWidgets('a party\'s episode ends, ${last ? 'the last' : 'one more'} '
+        'in its queue', (t) async {
+      _group.clear();
+      t.view.physicalSize = const Size(1920, 1080);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final video = _FakeVideo();
+      VideoPlayerPlatform.instance = video;
+      final server = (await t.runAsync(_fakeServer))!;
+      final jf = Jellyfin(
+        'http://127.0.0.1:${server.port}',
+        deviceId: 'd',
+        token: 't',
+        userId: 'u',
+      );
+      final live = StreamController<RemoteCommand>.broadcast(sync: true);
+      parties.attach(jf, live.stream);
+      live.add((
+        type: 'SyncPlayGroupUpdate',
+        data: {
+          'GroupId': 'g1',
+          'Type': 'GroupJoined',
+          'Data': {'GroupId': 'g1'},
+        },
+      ));
+      live.add((
+        type: 'SyncPlayGroupUpdate',
+        data: {
+          'GroupId': 'g1',
+          'Type': 'PlayQueue',
+          'Data': {
+            'Playlist': [
+              {'ItemId': 'e24', 'PlaylistItemId': 'pl1'},
+              if (!last) {'ItemId': 'e25', 'PlaylistItemId': 'pl2'},
+            ],
+            'PlayingItemIndex': 0,
+          },
+        },
+      ));
+      await t.pumpWidget(
+        MaterialApp(
+          theme: honuTheme(),
+          home: PlayerPage(
+            jellyfin: jf,
+            // (e25 follows it in the library either way.)
+            item: MediaItem({'Id': 'e24', 'Type': 'Episode', 'SeriesId': 's1'}),
+          ),
+        ),
+      );
+      await settle(t);
+      live.add((
+        type: 'SyncPlayCommand',
+        data: {
+          'GroupId': 'g1',
+          'Command': 'Unpause',
+          'When': DateTime.now().toUtc().toIso8601String(),
+          'PositionTicks': 35750000000, // 59:35
+          'PlaylistItemId': 'pl1',
+        },
+      ));
+      await settle(t);
+      video.position = const Duration(minutes: 59, seconds: 35);
+      await t.pump(const Duration(milliseconds: 600));
+      await settle(t);
+      expect(find.text('NEXT UP'), last ? findsNothing : findsOneWidget);
+      video.position = const Duration(minutes: 59, seconds: 59);
+      await t.pump(const Duration(milliseconds: 600));
+      video._events.add(VideoEvent(eventType: VideoEventType.completed));
+      await settle(t);
+      await t.pump(const Duration(seconds: 1));
+      final next = _group.where((g) => g.$1 == '/SyncPlay/NextItem').length;
+      expect(next, last ? 0 : 1);
+      expect(
+        find.byType(PlayerPage),
+        last ? findsNothing : findsOneWidget,
+        reason: last ? 'closed, as when alone' : 'the next one comes',
+      );
+      await t.pumpWidget(const SizedBox());
+      parties.detach();
+      await settle(t);
+      await t.pump(const Duration(seconds: 15));
+      await t.runAsync(live.close);
+      jf.close();
+      await t.runAsync(server.close);
+    });
+  }
+
   testWidgets('changing tracks twice quickly: one player, same place', (
     t,
   ) async {

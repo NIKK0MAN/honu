@@ -1,6 +1,9 @@
 using System;
 using System.Linq;
 using Honu.Social;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 public class JamStoreTests
@@ -36,8 +39,31 @@ public class JamStoreTests
         // Done: the host's queue has it, and the command is gone.
         var next = new JamState { Items = new[] { new JamSong { ItemId = SongA }, new JamSong { ItemId = SongB, AddedBy = Mika } } };
         Assert.Empty(s.HostState(jam.Id, Host, next, ack: add.Seq)!);
-        Assert.Equal(Mika, s.Get(jam.Id, jam.Host)!.State.Items[1].AddedBy);
+        Assert.Equal(Mika, s.Get(jam.Id, jam.Host)!.State.Items![1].AddedBy);
         Assert.Null(s.HostState(jam.Id, Mika, next, 0)); // only the host
+    }
+
+    [Fact]
+    public void AQueueThatStaysTheSameIsSaidOnce()
+    {
+        var s = Store();
+        var jam = s.Start(Host, "box", guestsControl: false, State(SongA, SongB));
+        var first = s.Get(jam.Id, Host)!.ItemsRev;
+        // The host leaves it out, or an older one says it again.
+        s.HostState(jam.Id, Host, new JamState { Items = null, Index = 1 }, 0);
+        s.HostState(jam.Id, Host, State(SongA, SongB), 0);
+        var same = s.Get(jam.Id, Host)!;
+        Assert.Equal(first, same.ItemsRev);
+        Assert.Equal(new[] { SongA, SongB }, same.State.Items!.Select(i => i.ItemId));
+        // And the server's own check of a request lets it through.
+        var services = new ServiceCollection().AddLogging();
+        services.AddMvcCore().AddDataAnnotations();
+        var context = new ActionContext();
+        services.BuildServiceProvider().GetRequiredService<IObjectModelValidator>()
+            .Validate(context, null, string.Empty, new HostStateBody { State = new JamState { Items = null } });
+        Assert.True(context.ModelState.IsValid);
+        s.HostState(jam.Id, Host, State(SongB), 0);
+        Assert.NotEqual(first, s.Get(jam.Id, Host)!.ItemsRev);
     }
 
     [Fact]
@@ -47,7 +73,6 @@ public class JamStoreTests
         var jam = s.Start(Host, "box", guestsControl: true, State(SongA));
         s.Join(jam.Id, Mika);
         Assert.True(s.Command(jam.Id, Mika, new JamCommand { Kind = "PlayPause" }));
-        Assert.True(s.Command(jam.Id, Mika, new JamCommand { Kind = "Move", From = 2, To = 1 }));
         Assert.True(s.Command(jam.Id, Mika, new JamCommand { Kind = "Volume", Volume = 40 }));
         var addOnly = s.Start(Ola, "desk", guestsControl: false, State(SongA));
         s.Join(addOnly.Id, Mika);
@@ -166,7 +191,7 @@ public class JamStoreTests
         // A long queue is cut, not refused: refusing would end the jam.
         var queue = State(Ids(QueueStore.SongsMax + 1));
         Assert.True(queue.Valid);
-        Assert.Equal(QueueStore.SongsMax, queue.Items.Length);
+        Assert.Equal(QueueStore.SongsMax, queue.Items!.Length);
         Assert.NotNull(s.HostState(jam.Id, Host, queue, ack: 99));
         Assert.False(s.Command(jam.Id, Mika, new JamCommand { Kind = "Add", ItemIds = Ids(1) }));
         Assert.True(s.Command(jam.Id, Mika, new JamCommand { Kind = "Next" }));

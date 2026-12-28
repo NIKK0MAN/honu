@@ -97,6 +97,22 @@ void main() {
     expect(ImageStore().cacheDir.path, endsWith('/.cache/honu/images'));
   });
 
+  test('a picture left empty by a cut-off save is fetched again', () async {
+    for (final keep in [false, true]) {
+      final folder = Directory('${tmp.path}/${keep ? 'kept' : 'cache'}');
+      Future<Object?> show() =>
+          keep ? store.keep(url(300), {}) : store.bytes(url(300), {});
+      await show();
+      await Future<void>.delayed(const Duration(milliseconds: 50)); // written
+      final file = folder.listSync().whereType<File>().single;
+      file.writeAsBytesSync([]);
+      await show();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(file.lengthSync(), 4);
+      expect(folder.listSync(), hasLength(1), reason: 'nothing left over');
+    }
+  });
+
   test('a cover kept for many songs at once is fetched once', () async {
     await Future.wait([for (var i = 0; i < 5; i++) store.keep(url(300), {})]);
     expect(served, 1);

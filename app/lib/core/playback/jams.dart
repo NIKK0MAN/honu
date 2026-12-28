@@ -136,7 +136,7 @@ class Jams extends ChangeNotifier {
     final Jam? wasIn;
     _waiting++;
     try {
-      final all = await jf.jams();
+      final all = await jf.jams(_all);
       if (_jf != jf || ask < _answered) return;
       _answered = ask;
       wasIn = joined;
@@ -167,10 +167,19 @@ class Jams extends ChangeNotifier {
 
   // --- Hosting ---------------------------------------------------------
 
-  Map<String, Object?> _state() {
+  /// The queue the server has, and whose jam it's for: a long one goes
+  /// again only once it changes.
+  List<({String id, String? addedBy})>? _sent;
+  String? _sentFor;
+
+  List<({String id, String? addedBy})> _items() => [
+    for (final s in _music!.queue) (id: s.id, addedBy: _addedBy[s]),
+  ];
+
+  Map<String, Object?> _state(List<({String id, String? addedBy})>? items) {
     final m = _music!;
     return Jellyfin.jamState(
-      [for (final s in m.queue) (id: s.id, addedBy: _addedBy[s])],
+      items,
       m.index,
       position: m.value.position,
       playing: m.playing,
@@ -181,9 +190,16 @@ class Jams extends ChangeNotifier {
   /// Sends where the music is and does what guests asked.
   Future<void> _host(Jellyfin jf, Jam jam) async {
     final List<JamCommand>? todo;
+    final items = _items();
+    // (An older Honu Social needs it every time.)
+    final same =
+        jam.itemsRev != null && _sentFor == jam.id && listEquals(_sent, items);
     try {
-      todo = await jf.hostJam(jam.id, _state(), _ack);
+      todo = await jf.hostJam(jam.id, _state(same ? null : items), _ack);
+      _sent = items;
+      _sentFor = jam.id;
     } on Object {
+      _sent = null; // (it may have got there, or not)
       return;
     }
     if (todo == null) return; // over
@@ -228,7 +244,7 @@ class Jams extends ChangeNotifier {
     if (jf == null) return;
     _ack = 0;
     try {
-      await jf.startJam(guestsControl: guestsControl, state: _state());
+      await jf.startJam(guestsControl: guestsControl, state: _state(_items()));
     } on JellyfinException catch (e) {
       log('[jams] start: $e');
       return;
@@ -279,14 +295,18 @@ class Jams extends ChangeNotifier {
 
   // --- Joining ---------------------------------------------------------
 
-  Future<void> join(Jam jam) async {
+  /// Returns why it couldn't, or null.
+  Future<String?> join(Jam jam) async {
     final jf = _jf, music = _music;
-    if (jf == null || music == null) return;
+    if (jf == null || music == null) return 'Not signed in.';
     Jam? into;
+    String? problem;
     try {
       into = await jf.joinJam(jam.id);
+      if (into == null) problem = 'That jam is over.';
     } on JellyfinException catch (e) {
       log('[jams] join: $e');
+      problem = 'Couldn’t join it. Try again in a moment.';
     }
     _nearby.remove(jam.id);
     // In: your own music pauses (back, paused, when you leave). Over
@@ -296,6 +316,7 @@ class Jams extends ChangeNotifier {
       await music.stop();
     }
     await _refresh();
+    return problem;
   }
 
   /// Leaves the jam you're in (or turns down an invite: [dismiss]).

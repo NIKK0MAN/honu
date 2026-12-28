@@ -98,6 +98,7 @@ class SyncPlay {
   /// Starts a group and waits for the server to put us in it.
   Future<String> create(String name) async {
     await syncClock();
+    _ignored = false;
     return _await(() => jf.syncPlay('New', {'GroupName': name}));
   }
 
@@ -106,8 +107,19 @@ class SyncPlay {
   Future<String> join(String id) async {
     await syncClock();
     final group = await _await(() => jf.syncPlay('Join', {'GroupId': id}));
+    _ignored = true;
     await _ask('SetIgnoreWait', {'IgnoreWait': true});
     return group;
+  }
+
+  /// The group doesn't wait for this device (it joined).
+  bool _ignored = false;
+
+  /// A host who had to join again: waited for from here on, as before.
+  Future<void> waitForMe() async {
+    if (!_ignored) return;
+    _ignored = false;
+    await _ask('SetIgnoreWait', {'IgnoreWait': false});
   }
 
   Future<String> _await(Future<void> Function() ask) async {
@@ -259,6 +271,20 @@ class SyncPlay {
         _queues.add(q);
     }
   }
+
+  /// The playing item's id, if any.
+  String? get itemId {
+    final q = queue;
+    if (q == null || q.items.isEmpty) return null;
+    return q.items[q.index.clamp(0, q.items.length - 1)].itemId;
+  }
+
+  /// Something follows the playing item (past the last, the server does
+  /// nothing when asked for the next).
+  bool get hasNext => switch (queue) {
+    final q? => q.index + 1 < q.items.length,
+    _ => false,
+  };
 
   /// The playing item's playlist id, if any.
   String? get playlistItemId {

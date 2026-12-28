@@ -20,6 +20,9 @@ void main() {
   final posted = <String, Object?>{};
   var listed = <Map<String, Object?>>[];
   var forbidden = false; // this user may not use SyncPlay
+  var gone = false; // the group, when joined
+  var noInvites = false, ended = false;
+  var noItems = 0; // times the server fails to say what an item is
 
   void groupUpdate(String type, Object data) => live.add((
     type: 'SyncPlayGroupUpdate',
@@ -29,7 +32,8 @@ void main() {
   setUp(() async {
     posted.clear();
     listed = [];
-    forbidden = false;
+    forbidden = gone = false;
+    noItems = 0;
     live = StreamController<RemoteCommand>.broadcast();
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) async {
@@ -46,8 +50,17 @@ void main() {
       // The server puts you in the group over the live line.
       if (path == '/SyncPlay/New' || path == '/SyncPlay/Join') {
         Timer(const Duration(milliseconds: 20), () {
-          groupUpdate('GroupJoined', {'GroupId': 'g1'});
+          gone
+              ? groupUpdate('GroupDoesNotExist', '')
+              : groupUpdate('GroupJoined', {'GroupId': 'g1'});
         });
+      }
+      if (req.method == 'DELETE') ended = true;
+      if ((path == '/Items/e4' && noItems-- > 0) ||
+          (noInvites && path.contains('/Invite/'))) {
+        req.response.statusCode = 500;
+        await req.response.close();
+        return;
       }
       final now = DateTime.now().toUtc().toIso8601String();
       final Object reply = switch (path) {
@@ -235,6 +248,179 @@ void main() {
     expect(left, isEmpty);
   });
 
+  /// In a party as a guest, by joining it.
+  Future<void> joined() async {
+    listed = [
+      {
+        'Id': 'p1',
+        'Host': {'Id': 'h', 'Name': 'Alex'},
+        'GroupId': 'g1',
+        'Role': 'invited',
+      },
+    ];
+    await parties.lookNow();
+    final joining = parties.join(parties.offer!);
+    listed = [
+      {...listed.single, 'Role': 'member'},
+    ];
+    expect(await joining, isNull);
+    expect(parties.inParty, isTrue);
+  }
+
+  Future<void> settle([int ms = 300]) =>
+      Future<void>.delayed(Duration(milliseconds: ms));
+
+  void queue({bool playing = true}) => groupUpdate('PlayQueue', {
+    'Playlist': [
+      {'ItemId': 'e4', 'PlaylistItemId': 'pl4'},
+    ],
+    'PlayingItemIndex': 0,
+    'StartPositionTicks': 600000000,
+    'IsPlaying': playing,
+  });
+
+  test('a dropped connection: back into the group by itself', () async {
+    parties.attach(jf, live.stream);
+    await joined();
+    queue();
+    await settle();
+    posted.clear();
+    groupUpdate('NotInGroup', '');
+    await settle();
+    expect(posted['/SyncPlay/Join'], {'GroupId': 'g1'});
+    expect(parties.inParty, isTrue);
+    expect(posted.containsKey('/HonuSocial/Party/p1/Leave'), isFalse);
+
+    // Left by choice: it stays out.
+    await parties.leave();
+    posted.clear();
+    groupUpdate('NotInGroup', '');
+    await settle();
+    expect(posted.containsKey('/SyncPlay/Join'), isFalse);
+  });
+
+  test('the group gone after a drop: the party is over', () async {
+    parties.attach(jf, live.stream);
+    await joined();
+    final news = <PartyNews>[];
+    final heard = parties.news.listen(news.add);
+    addTearDown(heard.cancel);
+    gone = true;
+    groupUpdate('NotInGroup', '');
+    await settle(100);
+    listed = [];
+    await settle();
+    expect(posted.containsKey('/HonuSocial/Party/p1/Leave'), isTrue);
+    expect(parties.current, isNull);
+    expect(news.single.change, PartyChange.ended);
+  });
+
+  test('your other device in a party: this one stays out of it', () async {
+    parties.attach(jf, live.stream);
+    listed = [
+      {
+        'Id': 'p1',
+        'Host': {'Id': 'h', 'Name': 'Alex'},
+        'GroupId': 'g1',
+        'Role': 'member',
+      },
+    ];
+    await parties.lookNow();
+    await settle();
+    expect(posted.containsKey('/SyncPlay/Join'), isFalse);
+  });
+
+  test('looking again with no news tells nobody', () async {
+    parties.attach(jf, live.stream);
+    await joined();
+    var told = 0;
+    void count() => told++;
+    parties.addListener(count);
+    addTearDown(() => parties.removeListener(count));
+    await parties.lookNow();
+    await parties.lookNow();
+    expect(told, 0);
+    listed = [
+      {
+        ...listed.single,
+        'Members': [
+          {'Id': 'mika', 'Name': 'Mika'},
+        ],
+      },
+    ];
+    await parties.lookNow();
+    expect(told, 1);
+  });
+
+  test('the server busy just after joining: the player opens yet', () async {
+    final opened = <String>[];
+    parties
+      ..attach(jf, live.stream)
+      ..openPlayer = (item, at) => opened.add(item.id);
+    noItems = 1;
+    await joined();
+    queue();
+    await settle();
+    expect(opened, isEmpty);
+    await settle(1200);
+    expect(opened, ['e4']);
+  });
+
+  test('a host back after a drop is waited for at the next episode', () async {
+    parties.attach(jf, live.stream);
+    listed = [
+      {
+        'Id': 'p1',
+        'Host': {'Id': 'u', 'Name': 'Alex'},
+        'GroupId': 'g1',
+        'Role': 'host',
+      },
+    ];
+    await parties.start(
+      MediaItem({'Id': 'e3', 'Type': 'Episode'}),
+      queue: ['e3', 'e4'],
+      index: 0,
+      at: () => Duration.zero,
+    );
+    parties.watching = 'e3';
+    addTearDown(() => parties.watching = null);
+    groupUpdate('NotInGroup', '');
+    await settle();
+    expect(parties.inParty, isTrue);
+    expect(posted['/SyncPlay/SetIgnoreWait'], {'IgnoreWait': true});
+    queue();
+    await settle();
+    expect(posted['/SyncPlay/SetIgnoreWait'], {'IgnoreWait': false});
+  });
+
+  test('an invite that fails leaves no party without its group', () async {
+    parties.attach(jf, live.stream);
+    noInvites = true;
+    addTearDown(() => noInvites = false);
+    final problem = await parties.start(
+      MediaItem({'Id': 'e4', 'Type': 'Episode'}),
+      queue: ['e4'],
+      index: 0,
+      at: () => Duration.zero,
+      invites: ['mika'],
+    );
+    expect(problem, isNotNull);
+    expect(ended, isTrue);
+    expect(parties.inParty, isFalse);
+  });
+
+  test('starting one on a paused film keeps it paused', () async {
+    parties.attach(jf, live.stream);
+    await parties.start(
+      MediaItem({'Id': 'e4', 'Type': 'Episode'}),
+      queue: ['e4'],
+      index: 0,
+      at: () => Duration.zero,
+      paused: true,
+    );
+    expect(posted.containsKey('/SyncPlay/Pause'), isTrue);
+  });
+
   test('SyncPlay not allowed: says so, and not left half in', () async {
     forbidden = true;
     parties.attach(jf, live.stream);
@@ -247,8 +433,19 @@ void main() {
       },
     ];
     await parties.lookNow();
-    final problem = await parties.join(parties.offer!);
+    final news = <PartyNews>[];
+    final heard = parties.news.listen(news.add);
+    addTearDown(heard.cancel);
+    final asked = parties.join(parties.offer!);
+    final invite = listed.single;
+    listed = [
+      {...invite, 'Role': 'member'},
+    ];
+    await parties.lookNow(); // (a look while joining)
+    listed = [];
+    final problem = await asked;
     expect(problem, contains('allowed'));
+    expect(news, isEmpty, reason: 'no "The party ended" beside it');
     expect(posted.containsKey('/HonuSocial/Party/p1/Leave'), isTrue);
     expect(
       await parties.start(

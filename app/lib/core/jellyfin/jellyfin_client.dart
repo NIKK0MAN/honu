@@ -426,16 +426,19 @@ class Jellyfin {
   final checkIns = <String, String>{};
 
   /// A jam's queue as the host shares it: songs, who added each, the place.
+  /// No [items]: as last time.
   static Map<String, Object?> jamState(
-    List<({String id, String? addedBy})> items,
+    List<({String id, String? addedBy})>? items,
     int index, {
     required Duration position,
     required bool playing,
     double? volume,
   }) => {
-    'Items': [
-      for (final i in items) {'ItemId': i.id, 'AddedBy': i.addedBy},
-    ],
+    'Items': items == null
+        ? null
+        : [
+            for (final i in items) {'ItemId': i.id, 'AddedBy': i.addedBy},
+          ],
     'Index': index,
     'PositionMs': position.inMilliseconds,
     'Playing': playing,

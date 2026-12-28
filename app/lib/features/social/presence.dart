@@ -152,6 +152,40 @@ class PresenceState extends State<Presence> {
   /// A jam to join, shown as its host's pod (while no other pod is open).
   _Invite? get _offer => _open == null ? _invite() : null;
 
+  /// Joins, and says why if it couldn't.
+  Future<void> _tryJoin(String what, Future<String?> joining) async {
+    final problem = await joining;
+    if (problem == null || !mounted) return;
+    // A phone: up from the bottom in its plastic, as its sheets.
+    if (phoneLayout) {
+      showPhoneSheet<void>(
+        context,
+        (_) => PhoneSheet(
+          eyebrow: what,
+          title: 'Couldn’t join',
+          children: [
+            Text(
+              problem,
+              style: HonuPhoneText.body.copyWith(
+                color: context.colors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    showHonuSheet<void>(
+      context,
+      HonuMessage(
+        icon: HonuIcons.users,
+        compact: true,
+        title: 'Couldn’t join',
+        body: problem,
+      ),
+    );
+  }
+
   /// A watch party invite first (Figma 16b), else a jam (11l). None in
   /// Do not disturb; a live one shows again when you're back.
   _Invite? _invite() {
@@ -161,38 +195,7 @@ class PresenceState extends State<Presence> {
         hostId: p.hostId,
         hostName: p.hostName,
         line: p.title.isEmpty ? 'Watch party' : 'Watch party · ${p.title}',
-        join: () async {
-          final problem = await parties.join(p);
-          if (problem == null || !mounted) return;
-          // A phone: up from the bottom in its plastic, as its sheets.
-          if (phoneLayout) {
-            showPhoneSheet<void>(
-              context,
-              (_) => PhoneSheet(
-                eyebrow: 'Watch party',
-                title: 'Couldn’t join',
-                children: [
-                  Text(
-                    problem,
-                    style: HonuPhoneText.body.copyWith(
-                      color: context.colors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            );
-            return;
-          }
-          showHonuSheet<void>(
-            context,
-            HonuMessage(
-              icon: HonuIcons.users,
-              compact: true,
-              title: 'Couldn’t join',
-              body: problem,
-            ),
-          );
-        },
+        join: () => _tryJoin('Watch party', parties.join(p)),
         decline: () => parties.decline(p),
       );
     }
@@ -201,7 +204,7 @@ class PresenceState extends State<Presence> {
         hostId: o.jam.hostId,
         hostName: o.jam.hostName,
         line: o.invited ? 'Started a jam' : 'Jam nearby',
-        join: () => jams.join(o.jam),
+        join: () => _tryJoin('Jam', jams.join(o.jam)),
         decline: () => jams.dismiss(o.jam),
       );
     }

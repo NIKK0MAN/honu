@@ -77,8 +77,12 @@ class Parties extends ChangeNotifier {
   /// Joined, and not yet told whether the group plays.
   bool get joining => _mine != null;
 
-  /// Where the group is in [playing], as near as this device knows.
-  Duration get at => _at(partyNow());
+  /// Where the group is in [playing], as near as this device knows: its end
+  /// at most.
+  Duration get at {
+    final now = _at(partyNow()), all = playing?.runtime ?? Duration.zero;
+    return all > Duration.zero && now > all ? all : now;
+  }
 
   Duration _at(DateTime now) {
     final last = _last, q = sync?.queue;
@@ -170,6 +174,11 @@ class Parties extends ChangeNotifier {
   /// The party you're leaving or ending yourself: no news.
   String? _quitting;
 
+  /// The party this device is in (your others may be in it instead), and
+  /// whether it's busy getting into or out of one.
+  String? _here;
+  bool _busy = false;
+
   /// Invites turned down: hidden until the server drops them.
   final _declined = <String>{};
 
@@ -190,7 +199,8 @@ class Parties extends ChangeNotifier {
     _others = messages.listen((m) {
       if (m case (
         type: 'SyncPlayGroupUpdate',
-        data: {'Type': 'UserLeft' || 'UserJoined'},
+        // (Not in the group: the line dropped, see [_back].)
+        data: {'Type': 'UserLeft' || 'UserJoined' || 'NotInGroup'},
       )) {
         _refresh();
       }
@@ -216,8 +226,9 @@ class Parties extends ChangeNotifier {
     _hold?.cancel();
     _hold = _mine = _last = null;
     _ahead = Duration.zero;
-    starting = false;
+    starting = _openOnQueue = _busy = false;
     playing = null;
+    _here = _told = null;
     sync?.close();
     sync = null;
     _jf = null;
@@ -238,6 +249,7 @@ class Parties extends ChangeNotifier {
     if (jf == null) return;
     final ask = ++_asked;
     final Party? wasIn;
+    final bool news;
     _waiting++;
     try {
       // A host says what's on (the next episode), which keeps it alive.
@@ -248,7 +260,11 @@ class Parties extends ChangeNotifier {
       if (_jf != jf || ask < _answered) return;
       _answered = ask;
       wasIn = current;
-      _all = all;
+      // The same as before: the same objects, so nothing shows it as new.
+      final says = [for (final p in all) p.said].join('\n');
+      news = says != _told;
+      if (news) _all = all;
+      _told = says;
       available = true;
     } on Object {
       return; // no Honu Social, offline for a moment, or an odd answer
@@ -280,14 +296,60 @@ class Parties extends ChangeNotifier {
     }
     // Removed, or the host ended it: on your own again.
     if (wasIn != null && now == null) {
+      _here = null;
       await sync?.leave();
       playing = null;
-      _hold?.cancel();
-      _hold = _mine = _last = null;
-      _ahead = Duration.zero;
+      _forget();
     }
-    notifyListeners();
+    if (now != null && now.id == _here && !inParty && !_busy) {
+      unawaited(_back(now));
+    }
+    // Only news is told: this looks every 3 seconds.
+    if (news) notifyListeners();
   }
+
+  /// What the server last said of the parties (null: nothing yet).
+  String? _told;
+
+  /// Forgets where the group was.
+  void _forget() {
+    _hold?.cancel();
+    _hold = _mine = _last = null;
+    _ahead = Duration.zero;
+  }
+
+  /// The connection dropped, and the server took this device out of the
+  /// group for it: back in, as someone joining. (Tried again at each look
+  /// while it can't.)
+  Future<void> _back(Party party) async {
+    final s = sync;
+    if (s == null) return;
+    log('[party] out of the group: joining again');
+    _busy = _rejoining = true;
+    _forget();
+    var gone = false;
+    try {
+      await s.join(party.groupId);
+      // Left meanwhile.
+      if (_here != party.id) await s.leave();
+    } on Object catch (e) {
+      log('[party] rejoin: $e');
+      // Everyone dropped at once: the server closed the group.
+      gone = e is StateError && e.message == 'GroupDoesNotExist';
+    } finally {
+      _busy = _rejoining = false;
+    }
+    if (sync != s) return;
+    notifyListeners();
+    if (!gone || _here != party.id) return;
+    await (party.role == 'host'
+            ? _jf?.endParty(party.id)
+            : _jf?.leaveParty(party.id))
+        ?.catchError((Object _) {});
+    await _refresh();
+  }
+
+  bool _rejoining = false;
 
   /// Why SyncPlay said no, in words.
   static String _problem(Object e, String doing) =>
@@ -305,24 +367,37 @@ class Parties extends ChangeNotifier {
     required int index,
     required Duration Function() at,
     List<String> invites = const [],
+    bool paused = false,
   }) async {
     final jf = _jf, s = sync;
     if (jf == null || s == null) return 'Not signed in.';
+    _busy = true;
+    Party? made;
     try {
       final group = await s.create('${jf.userName ?? 'Honu'}’s watch party');
       starting = true;
       // Where the film here will be when the group starts.
       await s.setQueue(queue, index, at() + s.startsIn);
-      final party = await jf.startParty(group, item.id);
+      // A new group plays by itself: a paused film stays paused.
+      if (paused) await s.pause();
+      final party = made = await jf.startParty(group, item.id);
+      _here = party.id;
       for (final id in invites) {
         await jf.inviteToParty(party.id, id);
       }
     } on Object catch (e) {
       log('[party] start: $e');
       starting = false;
+      _here = null;
+      // An invite failed: no party left behind without its group.
+      if (made != null) {
+        await jf.endParty(made.id).catchError((Object _) {});
+      }
       await s.leave();
       await s.cleanUp();
       return _problem(e, 'start');
+    } finally {
+      _busy = false;
     }
     await _refresh();
     return null;
@@ -334,6 +409,7 @@ class Parties extends ChangeNotifier {
     final jf = _jf, s = sync;
     if (jf == null || s == null) return 'Not signed in.';
     String? problem;
+    _busy = true;
     try {
       _quitting = null;
       final p = await jf.joinParty(party.id);
@@ -342,9 +418,13 @@ class Parties extends ChangeNotifier {
       } else {
         try {
           _openOnQueue = true;
+          _here = party.id;
           await s.join(p.groupId);
         } on Object {
-          // Not in the group after all: not in the party either.
+          // Not in the group after all: not in the party either (which
+          // isn't the party ending).
+          _quitting = party.id;
+          _here = null;
           await jf.leaveParty(party.id).catchError((Object _) {});
           rethrow;
         }
@@ -353,6 +433,8 @@ class Parties extends ChangeNotifier {
       log('[party] join: $e');
       _openOnQueue = false;
       problem = _problem(e, 'join');
+    } finally {
+      _busy = false;
     }
     await _refresh();
     return problem;
@@ -361,6 +443,7 @@ class Parties extends ChangeNotifier {
   Future<void> leave() async {
     final jf = _jf, party = joined;
     _quitting = party?.id;
+    _here = null;
     if (party != null) {
       _declined.add(party.id);
       await jf?.leaveParty(party.id).catchError((Object _) {});
@@ -372,6 +455,7 @@ class Parties extends ChangeNotifier {
   Future<void> end() async {
     final jf = _jf, party = hosting;
     _quitting = party?.id;
+    _here = null;
     if (party != null) await jf?.endParty(party.id).catchError((Object _) {});
     await sync?.leave();
     await _refresh();
@@ -404,7 +488,7 @@ class Parties extends ChangeNotifier {
   Future<void> _queue(SyncQueue q) async {
     final jf = _jf;
     if (jf == null || q.items.isEmpty) return;
-    if (_openOnQueue) {
+    if (_openOnQueue || _rejoining) {
       _mine = (when: partyNow().subtract(sync!.roundTrip ~/ 2), at: q.start);
     }
     final id = q.items[q.index.clamp(0, q.items.length - 1)].itemId;
@@ -414,16 +498,59 @@ class Parties extends ChangeNotifier {
         // play on meanwhile).
         _last = null;
         _ahead = Duration.zero;
-        playing = await jf.item(id);
+        // (Now, as everyone loads it: this one says when it has.)
+        if (hosting != null && watching != null) {
+          unawaited(sync?.waitForMe());
+        }
+        final item = await itemOf(q);
+        if (item == null) {
+          // Joined for a film this account can't get: not left half in.
+          if (_openOnQueue && sync?.queue == q) {
+            _openOnQueue = false;
+            final id = _quitting = _here;
+            _here = null;
+            if (id != null) {
+              _declined.add(id);
+              await jf.leaveParty(id).catchError((Object _) {});
+            }
+            await sync?.leave();
+            await _refresh();
+          }
+          return;
+        }
+        playing = item;
       }
       notifyListeners();
       if (_openOnQueue && watching == null) {
         _openOnQueue = false;
-        openPlayer?.call(playing!, q.start);
+        openPlayer?.call(playing!, at);
       }
     } on Object catch (e) {
       log('[party] open: $e');
     }
+  }
+
+  /// What [q] plays, asked for again for a minute if the server doesn't
+  /// answer. Null when it never does, or the group has moved on.
+  Future<MediaItem?> itemOf(SyncQueue q) async {
+    final jf = _jf, s = sync;
+    if (jf == null || s == null || q.items.isEmpty) return null;
+    final id = q.items[q.index.clamp(0, q.items.length - 1)].itemId;
+    bool on() => _jf == jf && s.queue == q;
+    for (var tries = 0; tries < 12 && on(); tries++) {
+      if (tries > 0) {
+        await Future<void>.delayed(Duration(seconds: tries < 3 ? tries : 5));
+        if (!on()) return null;
+      }
+      try {
+        final item = await jf.item(id);
+        return on() ? item : null;
+      } on JellyfinException catch (e) {
+        log('[party] $id: $e');
+        if (e.missing || e.error == JellyfinError.unauthorized) return null;
+      }
+    }
+    return null;
   }
 
   /// Back into the party's video, where the group is.

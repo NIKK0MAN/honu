@@ -231,12 +231,16 @@ extension JellyfinSocial on Jellyfin {
 
   // --- Jams (Honu Social) ---------------------------------------
 
-  /// The jams you host, are in, or are invited to.
-  Future<List<Jam>> jams() async => [
-    for (final j
-        in (await _send('GET', '/HonuSocial/Jams') as List).cast<Map>())
-      Jam.fromJson(j),
-  ];
+  /// The jams you host, are in, or are invited to. A queue already in
+  /// [known] isn't sent again.
+  Future<List<Jam>> jams([List<Jam> known = const []]) async {
+    final have = [for (final j in known) ?j.itemsRev].join(',');
+    final all = await _send(
+      'GET',
+      '/HonuSocial/Jams${have.isEmpty ? '' : '?have=$have'}',
+    );
+    return [for (final j in (all as List).cast<Map>()) Jam.fromJson(j, known)];
+  }
 
   /// A jam heard about on the Wi-Fi; null when it isn't on this server (or
   /// is over).
