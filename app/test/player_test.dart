@@ -12,6 +12,7 @@ import 'package:honu/core/playback/remote.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
 import 'package:honu/features/onboarding/services.dart';
+import 'package:honu/features/player/party_corner.dart';
 import 'package:honu/features/player/player_page.dart';
 import 'package:honu/ui/focusable.dart';
 import 'package:honu/ui/layout.dart';
@@ -98,6 +99,7 @@ class _FakeVideo extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
 final _reports = <String, Map>{};
 Map? _askedHow;
 final _played = <String>[];
+var _parties = const <Map>[];
 Map<String, String>? _askedQuery;
 
 /// Where the server says credits start (null: it doesn't know).
@@ -124,6 +126,9 @@ Future<HttpServer> _fakeServer() async {
       req.response.write(
         'WEBVTT\n\n00:20:59.000 --> 00:21:30.000\n<i>Hello from the reef</i>\n',
       );
+    }
+    if (req.uri.path == '/HonuSocial/Parties') {
+      req.response.write(jsonEncode(_parties));
     }
     if (req.uri.path == '/Items/c9') {
       req.response.write(
@@ -205,6 +210,17 @@ Future<HttpServer> _fakeServer() async {
 }
 
 void main() {
+  setUpAll(() async {
+    for (final (family, file) in const [
+      ('DM Sans', 'DMSans-Variable'),
+      ('DM Mono', 'DMMono-Regular'),
+    ]) {
+      final font = await File('assets/fonts/$file.ttf').readAsBytes();
+      await (FontLoader(
+        family,
+      )..addFont(Future.value(ByteData.sublistView(font)))).load();
+    }
+  });
   setUpAll(() => HttpOverrides.global = null);
 
   testWidgets('Next episode keeps the phone sideways', (t) async {
@@ -428,6 +444,116 @@ void main() {
     expect(find.byType(PlayerPage), findsNothing);
     expect(find.text('details'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('someone leaves the party: said at the top right, any window', (
+    t,
+  ) async {
+    desktopLayout = true;
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1440, 900);
+    addTearDown(() {
+      desktopLayout = phoneLayout = false;
+      _parties = const [];
+      t.view.reset();
+    });
+    VideoPlayerPlatform.instance = _FakeVideo();
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final live = StreamController<RemoteCommand>.broadcast(sync: true);
+    void members(List<String> names) => _parties = [
+      {
+        'Id': 'p1',
+        'Host': {'Id': 'h', 'Name': 'Alex'},
+        'GroupId': 'g1',
+        'Role': 'host',
+        'Members': [
+          for (final n in names) {'Id': n, 'Name': n},
+        ],
+      },
+    ];
+    members(['Mika', 'Theodora', 'Kai', 'Noor', 'Sam']);
+    parties.attach(jf, live.stream);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: PlayerPage(
+          jellyfin: jf,
+          item: MediaItem({
+            'Id': 'm1',
+            'Type': 'Movie',
+            'Name': 'The Long Way Round the Lighthouse',
+            'ProductionYear': 2024,
+          }),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    await settle();
+    await t.runAsync(parties.lookNow);
+    for (final (size, phone) in const [
+      (Size(1440, 900), false),
+      (Size(844, 390), true),
+      (Size(420, 860), true),
+    ]) {
+      phoneLayout = phone;
+      t.view.physicalSize = size;
+      members(['Mika', 'Theodora', 'Kai', 'Noor', 'Sam']);
+      await t.runAsync(parties.lookNow);
+      await t.pump(const Duration(seconds: 5)); // the controls are gone
+      await t.pump(const Duration(seconds: 1));
+      members(['Mika', 'Kai', 'Noor', 'Sam']);
+      await t.runAsync(parties.lookNow);
+      await settle();
+      await t.pump(const Duration(milliseconds: 300));
+      final line = find.text('THEODORA LEFT THE PARTY');
+      expect(line, findsOneWidget);
+      expect(
+        t
+            .widget<AnimatedOpacity>(
+              find
+                  .ancestor(of: line, matching: find.byType(AnimatedOpacity))
+                  .first,
+            )
+            .opacity,
+        1,
+      );
+      final corner = t.getRect(find.byType(PartyCorner));
+      expect(corner.right, lessThanOrEqualTo(size.width));
+      expect(corner.left, greaterThan(size.width * 0.3));
+      await t.pump(const Duration(seconds: 4));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(line, findsNothing);
+      expect(find.text('5 WATCHING'), findsOneWidget);
+    }
+    members([]);
+    await t.runAsync(parties.lookNow);
+    await settle();
+    await t.pump(const Duration(seconds: 5));
+    _parties = const [];
+    await t.runAsync(parties.lookNow);
+    await settle();
+    expect(find.text('THE PARTY ENDED'), findsOneWidget);
+
+    await t.pumpWidget(const SizedBox());
+    parties.detach();
+    await t.pump(const Duration(seconds: 15));
+    await t.runAsync(live.close);
     jf.close();
     await t.runAsync(server.close);
   });

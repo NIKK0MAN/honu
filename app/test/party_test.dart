@@ -195,12 +195,42 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(opened, [('e4', const Duration(minutes: 21, seconds: 12))]);
 
+    // Someone else leaves: heard at once.
+    final left = <PartyLeft>[];
+    final heard = parties.left.listen(left.add);
+    addTearDown(heard.cancel);
+    final alone = listed.single;
+    listed = [
+      {
+        ...alone,
+        'Members': [
+          {'Id': 'mika', 'Name': 'Mika'},
+        ],
+      },
+    ];
+    await parties.lookNow();
+    expect(left, isEmpty);
+    listed = [alone];
+    groupUpdate('UserLeft', 'Mika');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(left.single.people.single.name, 'Mika');
+    expect(left.single.ended, isFalse);
+
     // The host ended it: out of the group, on your own again.
     posted.remove('/SyncPlay/Leave'); // (the clean-up at the start)
     listed = [];
     await parties.lookNow();
     expect(parties.inParty, isFalse);
     expect(posted.containsKey('/SyncPlay/Leave'), isTrue);
+    expect(left.last.ended, isTrue);
+
+    // Leaving yourself is no news.
+    left.clear();
+    listed = [alone];
+    await parties.lookNow();
+    listed = [];
+    await parties.leave();
+    expect(left, isEmpty);
   });
 
   test('SyncPlay not allowed: says so, and not left half in', () async {

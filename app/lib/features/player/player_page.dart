@@ -31,7 +31,6 @@ import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
 import '../../ui/icons.dart';
 import '../../ui/message.dart';
-import '../../ui/nav.dart';
 import '../../ui/pod.dart';
 import '../../ui/reload_on_save.dart' show userDataChanged;
 import '../../ui/layout.dart';
@@ -40,10 +39,9 @@ import '../../ui/pod_lane.dart';
 import '../../ui/theme.dart';
 import '../../ui/tokens.dart';
 import '../../ui/tv_canvas.dart';
-import '../../ui/user_face.dart';
 import '../onboarding/services.dart';
-import '../social/friend_page.dart';
 import 'find_subtitles.dart';
+import 'party_corner.dart';
 import 'party_sheet.dart';
 import 'video_parts.dart';
 
@@ -1598,88 +1596,56 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                             ),
                           Positioned(
                             left: desktopLayout ? _side + 64 + 24 : 96,
-                            // Clear of who's watching along.
-                            right: _side + (parties.current == null ? 0 : 420),
+                            right: _side,
                             top: _top,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 6,
-                              children: [
-                                Text(
-                                  item.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: HonuText.button.copyWith(
-                                    color: c.textPrimary,
-                                    shadows: legibleShadows,
-                                  ),
-                                ),
-                                if (item.episodeLine ?? item.years
-                                    case final sub?)
-                                  Text(
-                                    HonuText.label(sub),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: HonuText.labelStyle.copyWith(
-                                      color: c.textPrimary,
-                                      shadows: legibleShadows,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          // Who's watching along (Figma 09b).
-                          if (parties.current case final party?)
-                            Positioned(
-                              right: _side,
-                              top: _top + 8,
-                              child: Row(
-                                spacing: 14,
+                            child: LayoutBuilder(
+                              builder: (context, box) => Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    HonuText.label('${party.people} watching'),
-                                    style: HonuText.labelStyle.copyWith(
-                                      color: c.textPrimary,
-                                      shadows: legibleShadows,
-                                    ),
-                                  ),
-                                  HonuAvatarStack(
-                                    diameter: 48,
-                                    overlap: -18,
-                                    beads: true,
-                                    onOpen: (k) => openProfile(
-                                      context,
-                                      _jf,
-                                      [
-                                        party.hostId,
-                                        for (final m in party.members) m.id,
-                                      ][k],
-                                    ),
-                                    avatars: [
-                                      for (final p in [
-                                        (
-                                          id: party.hostId,
-                                          name: party.hostName,
-                                        ),
-                                        ...party.members,
-                                      ].take(5))
-                                        HonuAvatar(
-                                          name: p.name,
-                                          diameter: 48,
-                                          image: UserFace(
-                                            url: _jf.userImageUrl(
-                                              p.id,
-                                              maxWidth: 120,
-                                            ),
-                                            headers: _jf.headers,
-                                            name: p.name,
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      spacing: 6,
+                                      children: [
+                                        Text(
+                                          item.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: HonuText.button.copyWith(
+                                            color: c.textPrimary,
+                                            shadows: legibleShadows,
                                           ),
                                         ),
-                                    ],
+                                        if (item.episodeLine ?? item.years
+                                            case final sub?)
+                                          Text(
+                                            HonuText.label(sub),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: HonuText.labelStyle.copyWith(
+                                              color: c.textPrimary,
+                                              shadows: legibleShadows,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 24,
+                                      top: 8,
+                                    ),
+                                    child: PartyCorner(
+                                      jellyfin: _jf,
+                                      width: box.maxWidth * 0.62,
+                                      onLeft: _showControls,
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
+                          ),
                           if (_countdown == null)
                             Positioned(
                               left: _side,

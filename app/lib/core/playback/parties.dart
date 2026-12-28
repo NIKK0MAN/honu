@@ -13,12 +13,16 @@ import '../log.dart';
 import '../layout_mode.dart';
 import 'sync_play.dart';
 
+/// Who left a party, or its host as it [ended].
+typedef PartyLeft = ({List<({String id, String name})> people, bool ended});
+
 class Parties extends ChangeNotifier {
   Jellyfin? _jf;
   SyncPlay? sync;
   Timer? _poll;
   StreamSubscription<SyncQueue>? _queues;
   StreamSubscription<SyncCommand>? _commands;
+  StreamSubscription<RemoteCommand>? _leavers;
   List<Party> _all = const [];
 
   /// The server's Honu Social has watch parties.
@@ -74,6 +78,14 @@ class Parties extends ChangeNotifier {
   /// Opens the player for a party's [item] at [at] (set by Home).
   void Function(MediaItem item, Duration at)? openPlayer;
 
+  final _left = StreamController<PartyLeft>.broadcast();
+
+  /// Someone else left the party here, or it ended (not by you).
+  Stream<PartyLeft> get left => _left.stream;
+
+  /// The party you're leaving or ending yourself: no news.
+  String? _quitting;
+
   /// Invites turned down: hidden until the server drops them.
   final _declined = <String>{};
 
@@ -96,6 +108,12 @@ class Parties extends ChangeNotifier {
         notifyListeners();
       }
     });
+    // Someone's gone from the group: seen at once, not at the next look.
+    _leavers = messages.listen((m) {
+      if (m case (type: 'SyncPlayGroupUpdate', data: {'Type': 'UserLeft'})) {
+        _refresh();
+      }
+    });
     // A fresh start: out of any group left behind by an earlier run.
     s.cleanUp();
     _refresh();
@@ -113,6 +131,7 @@ class Parties extends ChangeNotifier {
     _poll?.cancel();
     _queues?.cancel();
     _commands?.cancel();
+    _leavers?.cancel();
     _last = null;
     starting = false;
     playing = null;
@@ -156,8 +175,23 @@ class Parties extends ChangeNotifier {
     _declined.removeWhere(
       (id) => !_all.any((p) => p.id == id && p.role == 'invited'),
     );
+    final now = current;
+    if (wasIn != null && wasIn.id != _quitting) {
+      if (now == null) {
+        _left.add((
+          people: [(id: wasIn.hostId, name: wasIn.hostName)],
+          ended: true,
+        ));
+      } else if (now.id == wasIn.id) {
+        final gone = [
+          for (final m in wasIn.members)
+            if (!now.members.any((n) => n.id == m.id)) m,
+        ];
+        if (gone.isNotEmpty) _left.add((people: gone, ended: false));
+      }
+    }
     // Removed, or the host ended it: on your own again.
-    if (wasIn != null && current == null) {
+    if (wasIn != null && now == null) {
       await sync?.leave();
       playing = null;
       _last = null;
@@ -211,6 +245,7 @@ class Parties extends ChangeNotifier {
     if (jf == null || s == null) return 'Not signed in.';
     String? problem;
     try {
+      _quitting = null;
       final p = await jf.joinParty(party.id);
       if (p == null) {
         problem = 'That watch party is over.';
@@ -235,6 +270,7 @@ class Parties extends ChangeNotifier {
 
   Future<void> leave() async {
     final jf = _jf, party = joined;
+    _quitting = party?.id;
     if (party != null) {
       _declined.add(party.id);
       await jf?.leaveParty(party.id).catchError((Object _) {});
@@ -245,6 +281,7 @@ class Parties extends ChangeNotifier {
 
   Future<void> end() async {
     final jf = _jf, party = hosting;
+    _quitting = party?.id;
     if (party != null) await jf?.endParty(party.id).catchError((Object _) {});
     await sync?.leave();
     await _refresh();
