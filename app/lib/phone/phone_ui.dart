@@ -1355,14 +1355,9 @@ class PhonePod extends StatelessWidget {
     required this.width,
     required this.pod,
     this.nest = false,
-    this.fullWidth,
   });
   final double width;
   final HonuPod pod;
-
-  /// The width its height is figured from, when narrower than that (the
-  /// mini player beside the folded tab bar): as tall, its pill shorter.
-  final double? fullWidth;
 
   /// A page's own pod: with music playing, the mini player's disc sits on
   /// it (as on the desktop, Figma "A3 · Perch between"), flying here from
@@ -1378,7 +1373,7 @@ class PhonePod extends StatelessWidget {
     // through it), so the perched disc's tap zone fits inside its box:
     // taps outside a widget's box never reach it.
     final room = nest ? _discRoom : 0.0;
-    final scale = phonePodBase(fullWidth ?? width) / 660;
+    final scale = phonePodBase(width) / 660;
     return SizedBox(
       width: width,
       height: scale * (150 + room),

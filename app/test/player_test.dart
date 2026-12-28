@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/core/jellyfin/live.dart';
+import 'package:honu/core/playback/parties.dart';
 import 'package:honu/core/playback/remote.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
@@ -82,7 +84,9 @@ class _FakeVideo extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   @override
   Future<void> setVolume(int playerId, double volume) async {}
   @override
-  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  Future<void> setPlaybackSpeed(int playerId, double speed) async =>
+      this.speed = speed;
+  double speed = 1;
   @override
   Future<void> dispose(int playerId) async => open.remove(playerId);
   @override
@@ -254,6 +258,115 @@ void main() {
     // Leaving the last player: upright again.
     await t.pumpWidget(const SizedBox());
     expect(turns.last, ['DeviceOrientation.portraitUp']);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('a party plays on while someone joins; a real pause pauses', (
+    t,
+  ) async {
+    final video = _FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final live = StreamController<RemoteCommand>.broadcast(sync: true);
+    parties.attach(jf, live.stream);
+    void tell(String type, Object data) => live.add((
+      type: 'SyncPlayGroupUpdate',
+      data: {'GroupId': 'g1', 'Type': type, 'Data': data},
+    ));
+    void say(String command, Duration at) => live.add((
+      type: 'SyncPlayCommand',
+      data: {
+        'GroupId': 'g1',
+        'Command': command,
+        'When': DateTime.now().toUtc().toIso8601String(),
+        'PositionTicks': at.inMicroseconds * 10,
+        'PlaylistItemId': 'pl1',
+      },
+    ));
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    tell('GroupJoined', {'GroupId': 'g1'});
+    tell('PlayQueue', {
+      'Playlist': [
+        {'ItemId': 'm1', 'PlaylistItemId': 'pl1'},
+      ],
+      'PlayingItemIndex': 0,
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: PlayerPage(
+          jellyfin: jf,
+          item: MediaItem({'Id': 'm1', 'Type': 'Movie'}),
+        ),
+      ),
+    );
+    await settle();
+    expect(video.playing, isFalse, reason: 'the group says when');
+    const at = Duration(minutes: 5);
+    say('Unpause', at);
+    await settle();
+    expect(video.playing, isTrue);
+
+    // Someone joins: the server pauses, then plays on a little behind.
+    video.position = at + const Duration(seconds: 1);
+    tell('UserJoined', 'Mika');
+    say('Pause', at);
+    await settle();
+    expect(video.playing, isTrue, reason: 'no pause seen');
+    say('Unpause', at);
+    await settle();
+    expect(video.playing, isTrue);
+    expect(video.position, at + const Duration(seconds: 1), reason: 'no jump');
+    // Back in step by going a touch slower.
+    await t.pump(const Duration(seconds: 3));
+    await t.pump();
+    expect(video.speed, isNot(1));
+
+    // A moment's buffering is nobody else's business.
+    _played.clear();
+    for (final type in [
+      VideoEventType.bufferingStart,
+      VideoEventType.bufferingEnd,
+    ]) {
+      video._events.add(VideoEvent(eventType: type));
+      await settle();
+    }
+    expect(_played, isNot(contains('/SyncPlay/Buffering')));
+
+    say('Pause', at);
+    await settle();
+    expect(video.playing, isFalse, reason: 'someone paused');
+
+    // An app that has everyone wait: the pause comes after all.
+    say('Unpause', at);
+    await settle();
+    tell('UserJoined', 'Mika');
+    say('Pause', at);
+    await settle();
+    expect(video.playing, isTrue);
+    await t.pump(const Duration(seconds: 2));
+    await settle();
+    expect(video.playing, isFalse);
+
+    await t.pumpWidget(const SizedBox());
+    parties.detach();
+    await t.pump(const Duration(seconds: 15));
+    await t.runAsync(live.close);
     jf.close();
     await t.runAsync(server.close);
   });

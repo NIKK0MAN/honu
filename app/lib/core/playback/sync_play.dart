@@ -19,8 +19,10 @@ typedef SyncQueue = ({
 });
 
 /// A command to carry out at [at] (this device's clock): Unpause, Pause,
-/// Seek or Stop, at [position] of [playlistItemId].
+/// Seek or Stop, at [position] of [playlistItemId]. [forJoin]: the server's
+/// own pause as someone joins, which nobody asked for.
 typedef SyncCommand = ({
+  bool forJoin,
   String kind,
   DateTime at,
   Duration position,
@@ -47,6 +49,9 @@ class SyncPlay {
   Stream<SyncCommand> get commands => _commands.stream;
 
   Completer<String>? _joining;
+
+  /// When someone else last joined, until the server's pause for it.
+  DateTime? _joined;
   Timer? _ping;
 
   /// The server's clock minus this one's, and the round trip (for Ping).
@@ -88,10 +93,13 @@ class SyncPlay {
     return _await(() => jf.syncPlay('New', {'GroupName': name}));
   }
 
-  /// Joins [id] and waits until we're in.
+  /// Joins [id] and waits until we're in. The server has paused everyone to
+  /// wait for us: they play on at once, and we catch up by ourselves.
   Future<String> join(String id) async {
     await syncClock();
-    return _await(() => jf.syncPlay('Join', {'GroupId': id}));
+    final group = await _await(() => jf.syncPlay('Join', {'GroupId': id}));
+    await _ask('SetIgnoreWait', {'IgnoreWait': true});
+    return group;
   }
 
   Future<String> _await(Future<void> Function() ask) async {
@@ -193,8 +201,14 @@ class SyncPlay {
     final d = m.data;
     if (m.type == 'SyncPlayCommand') {
       if (d['GroupId'] != groupId) return;
+      final kind = d['Command'] as String? ?? '', joined = _joined;
+      _joined = null;
       _commands.add((
-        kind: d['Command'] as String? ?? '',
+        forJoin:
+            kind == 'Pause' &&
+            joined != null &&
+            DateTime.now().difference(joined) < const Duration(seconds: 3),
+        kind: kind,
         at: localOf(DateTime.parse(d['When'] as String)),
         position: fromTicks(d['PositionTicks']),
         playlistItemId: d['PlaylistItemId'] as String? ?? '',
@@ -208,6 +222,8 @@ class SyncPlay {
         groupId = data['GroupId'] as String? ?? d['GroupId'] as String?;
         if (groupId != null) _joining?.complete(groupId!);
         _joining = null;
+      case 'UserJoined':
+        _joined = DateTime.now();
       case 'GroupLeft' || 'NotInGroup' || 'GroupDoesNotExist':
         _joining?.completeError(StateError('${d['Type']}'));
         _joining = null;

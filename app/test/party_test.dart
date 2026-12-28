@@ -227,4 +227,29 @@ void main() {
       contains('allowed'),
     );
   });
+
+  test('joining: nobody waits for you; the pause for it is marked', () async {
+    final sync = SyncPlay(jf, live.stream);
+    await sync.join('g1');
+    expect(posted['/SyncPlay/SetIgnoreWait'], {'IgnoreWait': true});
+
+    final heard = <(String, bool)>[];
+    sync.commands.listen((c) => heard.add((c.kind, c.forJoin)));
+    void say(String command) => live.add((
+      type: 'SyncPlayCommand',
+      data: {
+        'GroupId': 'g1',
+        'Command': command,
+        'When': DateTime.now().toUtc().toIso8601String(),
+        'PositionTicks': 0,
+      },
+    ));
+    groupUpdate('UserJoined', 'Mika');
+    say('Pause'); // the server's own
+    say('Unpause');
+    say('Pause'); // someone's
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(heard, [('Pause', true), ('Unpause', false), ('Pause', false)]);
+    await sync.close();
+  });
 }

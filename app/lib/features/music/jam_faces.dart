@@ -13,6 +13,16 @@ import '../../ui/pod.dart' show podPerchSize, podPerchStep;
 import '../../ui/user_face.dart';
 import '../social/friend_page.dart';
 
+/// [faces] on a pod the phone's tab bar folds into ([fold], 0 to 1): there's
+/// no room for them there, so they go first.
+Widget foldedFaces(double fold, Widget faces) => IgnorePointer(
+  ignoring: fold > 0,
+  child: ExcludeSemantics(
+    excluding: fold > 0,
+    child: Opacity(opacity: (1 - fold * 5).clamp(0.0, 1.0), child: faces),
+  ),
+);
+
 class JamFaces extends StatelessWidget {
   const JamFaces({super.key, this.navigator});
 

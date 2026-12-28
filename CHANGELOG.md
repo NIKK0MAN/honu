@@ -30,12 +30,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Episodes to download are picked on the show's own page at every size, as on the phone.
 - Desktop: the download button is at the right end of the pod, before Settings, and an album's songs each show their own download.
 - Edit profile is at the top right, opposite Back.
+- Watch parties: someone joining no longer pauses everyone. They catch up by themselves, small differences are made up without a jump, and only buffering of the host's that lasts holds the party up. A pause by anyone still pauses everyone.
+- Phone: a watch party's pod takes in the folded tab bar as the music's does, with just Rejoin and Leave (or End) on it.
+- Desktop: the search field grows first, then lights up.
+- Desktop and TV: while Home loads, the top bar is an empty shape, not a few tabs that others then push along.
 - Phone: a jam's people rest on the pod in Now Playing and on the mini player, as on desktop.
 - Downloads are each profile's own: someone else on the same device doesn't see or play yours. Two people saving the same thing share one file. Those from before stay visible to everyone, unless the device has only one profile. Removing a profile deletes its downloads, and asks first.
 - iPhone: films and shows play with mpv, so the app holds only open-source video parts there. Styled (ASS) subtitles now show with their own fonts, colours and places. Every other system plays as before.
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
+- Phone and narrow windows: the pencil on your review is in the middle of its end of the pill.
 - Desktop: highlights under the mouse no longer stop after a menu opens mid-press.
 - Desktop: opened with no network, "Try again" and the countdown kept asking the server's first address only, so Honu stayed offline after the network came back. Every page now finds the address that answers.
 - A saved song's mark was a plain dot while its row was highlighted; its arrow shows now.

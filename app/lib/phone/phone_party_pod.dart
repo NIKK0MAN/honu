@@ -6,20 +6,28 @@ import '../features/player/party_pod.dart';
 import 'phone_ui.dart';
 
 class PhonePartyPod extends StatelessWidget {
-  const PhonePartyPod({super.key, required this.party, required this.item});
+  const PhonePartyPod({
+    super.key,
+    required this.party,
+    required this.item,
+    this.fold = 0,
+    this.spread = 0,
+  });
   final Party party;
   final MediaItem item;
+
+  /// As the mini player's: the tab bar folded into it, then its buttons
+  /// spacing out.
+  final double fold, spread;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) => PartyPod(
       party: party,
       item: item,
-      wrap: (pod) => PhonePod(
-        width: box.maxWidth,
-        fullWidth: phonePodWidth(context),
-        pod: pod,
-      ),
+      fold: fold,
+      spread: spread,
+      wrap: (pod) => PhonePod(width: box.maxWidth, pod: pod),
     ),
   );
 }

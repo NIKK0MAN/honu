@@ -191,88 +191,97 @@ class HonuSearchField extends StatelessWidget {
       shortcuts: typingShortcuts,
       child: ListenableBuilder(
         listenable: Listenable.merge([focusNode, controller]),
-        builder: (context, _) {
-          final focused = focusNode.hasFocus;
-          final ink = focused ? c.focusOn : c.textPrimary;
-          final hint = focused ? c.focusOn : c.textOnPlastic;
-          final field = Padding(
-            // As the tabs' own.
-            padding: EdgeInsets.symmetric(horizontal: _side(context)),
-            child: Row(
-              spacing: 12,
-              children: [
-                HonuIcon(HonuIcons.search, size: 22, color: hint),
-                Expanded(
-                  child: Stack(
-                    alignment: Alignment.centerLeft,
-                    children: [
-                      if (controller.text.isEmpty)
-                        Text(
-                          'Search',
-                          style: HonuText.button.copyWith(color: hint),
-                        ),
-                      Semantics(
-                        label: 'Search',
-                        textField: true,
-                        child: MouseSelection(
-                          builder: (key) => EditableText(
-                            key: key,
-                            rendererIgnoresPointer: true,
-                            controller: controller,
-                            focusNode: focusNode,
-                            style: HonuText.button.copyWith(color: ink),
-                            cursorColor: ink,
-                            backgroundCursorColor: c.textTertiary,
-                            selectionColor: c.accentSage.withValues(alpha: 0.4),
-                            maxLines: 1,
-                            onSubmitted: onSubmitted,
+        // It grows first, then lights up; and back the other way.
+        builder: (context, _) => TweenAnimationBuilder<double>(
+          tween: Tween(end: focusNode.hasFocus ? 1 : 0),
+          duration: const Duration(milliseconds: 340),
+          builder: (context, t, _) {
+            final empty = controller.text.isEmpty;
+            final grown = !empty || (focusNode.hasFocus ? t > 0 : t > 0.6);
+            // (With words in it, it's as wide already.)
+            final lit = Interval(empty ? 0.6 : 0, 1).transform(t);
+            final ink = Color.lerp(c.textPrimary, c.focusOn, lit)!;
+            final hint = Color.lerp(c.textOnPlastic, c.focusOn, lit)!;
+            final field = Padding(
+              // As the tabs' own.
+              padding: EdgeInsets.symmetric(horizontal: _side(context)),
+              child: Row(
+                spacing: 12,
+                children: [
+                  HonuIcon(HonuIcons.search, size: 22, color: hint),
+                  Expanded(
+                    child: Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        if (controller.text.isEmpty)
+                          Text(
+                            'Search',
+                            style: HonuText.button.copyWith(color: hint),
+                          ),
+                        Semantics(
+                          label: 'Search',
+                          textField: true,
+                          child: MouseSelection(
+                            builder: (key) => EditableText(
+                              key: key,
+                              rendererIgnoresPointer: true,
+                              controller: controller,
+                              focusNode: focusNode,
+                              style: HonuText.button.copyWith(color: ink),
+                              cursorColor: ink,
+                              backgroundCursorColor: c.textTertiary,
+                              selectionColor: c.accentSage.withValues(
+                                alpha: 0.4,
+                              ),
+                              maxLines: 1,
+                              onSubmitted: onSubmitted,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-          return GestureDetector(
-            onTap: focusNode.requestFocus,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.text,
-              child: AnimatedSize(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.centerLeft,
-                child: SizedBox(
-                  width: focused || controller.text.isNotEmpty
-                      ? (narrowDesktop(context) ? 150 : 236)
-                      : null,
-                  // As tall as the tabs beside it.
-                  height: 58,
-                  // Plain on the bar; focused, a cream face like the tabs.
-                  // The field stays put (a new parent would drop its focus);
-                  // only what's behind it changes.
-                  child: IntrinsicWidth(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: focused
-                              ? const PlasticFace(
-                                  focused: true,
-                                  radius: HonuRadius.pill,
-                                  child: SizedBox.expand(),
-                                )
-                              : const SizedBox.expand(),
-                        ),
-                        SizedBox(height: 58, child: field),
                       ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+            return GestureDetector(
+              onTap: focusNode.requestFocus,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.text,
+                child: AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    width: grown ? (narrowDesktop(context) ? 150 : 236) : null,
+                    // As tall as the tabs beside it.
+                    height: 58,
+                    // Plain on the bar; focused, a cream face like the tabs.
+                    // The field stays put (a new parent would drop its focus);
+                    // only what's behind it changes.
+                    child: IntrinsicWidth(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: Opacity(
+                              opacity: lit,
+                              child: const PlasticFace(
+                                focused: true,
+                                radius: HonuRadius.pill,
+                                child: SizedBox.expand(),
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: 58, child: field),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

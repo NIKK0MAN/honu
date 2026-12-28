@@ -971,33 +971,28 @@ class _HomePageState extends State<HomePage> {
                                       ?.focusInDirection(i.direction),
                           ),
                     },
-                    // A narrow window: a friend's pod opens over the nav.
-                    child: IgnorePointer(
-                      ignoring: _navAway,
-                      child: AnimatedOpacity(
-                        opacity: _navAway ? 0 : 1,
-                        duration: const Duration(milliseconds: 150),
-                        child: HonuNavBar(
-                          tabs: tabs,
-                          selected: _tab,
-                          onSelect: _selectTab,
-                          tabNodes: _tabNodes,
-                          onSearch: () => _selectTab(_searchTab),
-                          extra: canDownload
-                              ? _DownloadsTab(
-                                  jellyfin: _jf,
-                                  node: _downloadsNode,
-                                )
-                              : null,
-                          // Its focus node is the search tab's: "/" and the
-                          // bumpers reach it like the TV's search button.
-                          searchField: desktopLayout
-                              ? HonuSearchField(
-                                  controller: _searchText,
-                                  focusNode: _tabNodes[tabs.length],
-                                )
-                              : null,
-                        ),
+                    // A narrow window: a friend's pod opens over the nav. Until
+                    // the server's libraries are known, its shape alone
+                    // ([_HomeSkeleton]): tabs would jump in one by one.
+                    child: _Away(
+                      away: _navAway || (!_loaded && _tab == 0),
+                      child: HonuNavBar(
+                        tabs: tabs,
+                        selected: _tab,
+                        onSelect: _selectTab,
+                        tabNodes: _tabNodes,
+                        onSearch: () => _selectTab(_searchTab),
+                        extra: canDownload
+                            ? _DownloadsTab(jellyfin: _jf, node: _downloadsNode)
+                            : null,
+                        // Its focus node is the search tab's: "/" and the
+                        // bumpers reach it like the TV's search button.
+                        searchField: desktopLayout
+                            ? HonuSearchField(
+                                controller: _searchText,
+                                focusNode: _tabNodes[tabs.length],
+                              )
+                            : null,
                       ),
                     ),
                   ),
@@ -1057,6 +1052,26 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
+
+/// [child] faded out, and out of reach, while [away].
+class _Away extends StatelessWidget {
+  const _Away({required this.away, required this.child});
+  final bool away;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: away,
+    child: ExcludeFocus(
+      excluding: away,
+      child: AnimatedOpacity(
+        opacity: away ? 0 : 1,
+        duration: const Duration(milliseconds: 150),
+        child: child,
+      ),
+    ),
+  );
 }
 
 /// The nav's way to Downloads, once something's saved here: a tab like the
@@ -1119,6 +1134,7 @@ class _HomeSkeleton extends StatelessWidget {
         );
     return Stack(
       children: [
+        at(96, 54, 560, 82), // the nav bar
         at(96, 530, 260, 16),
         at(96, 568, 620, 90, radius: 20),
         at(96, 680, 420, 16),

@@ -72,18 +72,8 @@ class _PhoneMiniPlayerState extends State<PhoneMiniPlayer> {
             pod: HonuPod(
               tint: tint,
               tail: fold,
-              // A jam's people sit on it, as on the desktop's; folded into the
-              // tab bar there's no room, so they go first.
-              nest: IgnorePointer(
-                ignoring: fold > 0,
-                child: ExcludeSemantics(
-                  excluding: fold > 0,
-                  child: Opacity(
-                    opacity: (1 - fold * 5).clamp(0.0, 1.0),
-                    child: const JamFaces(),
-                  ),
-                ),
-              ),
+              // A jam's people sit on it, as on the desktop's.
+              nest: foldedFaces(fold, const JamFaces()),
               nestCount: () => fold > 0 ? 0 : JamFaces.count,
               nestChanges: jams,
               circle: SizedBox.square(

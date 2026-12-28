@@ -216,7 +216,8 @@ final class MpvPlayer {
     work.async {
       let names = [
         "aid", "sid", "track-list/count", "video-format", "hwdec-current", "audio-codec-name",
-        "video-params/pixelformat", "video-params/gamma", "video-out-params/w",
+        "video-params/pixelformat", "video-params/hw-pixelformat", "video-params/colormatrix",
+        "video-params/colorlevels", "video-params/gamma", "video-out-params/w",
         "video-out-params/h", "container-fps", "frame-drop-count", "decoder-frame-drop-count",
         "current-ao",
       ]

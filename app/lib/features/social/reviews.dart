@@ -263,7 +263,16 @@ List<Widget> _head(
     ),
   ),
   Positioned(left: 104, top: 48, child: stars),
-  if (button != null) Positioned(left: tab - 72, top: 20, child: button),
+  // In the middle of the pill's round end, whatever its size (a phone's is
+  // bigger).
+  if (button != null)
+    Positioned(
+      left: tab - _pill,
+      top: 0,
+      width: _pill,
+      height: _pill,
+      child: Center(child: button),
+    ),
 ];
 
 /// The button on a pill's end. On the TV it only shows what Select does:

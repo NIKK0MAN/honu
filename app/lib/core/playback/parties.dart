@@ -272,8 +272,10 @@ class Parties extends ChangeNotifier {
     final id = q.items[q.index.clamp(0, q.items.length - 1)].itemId;
     try {
       if (playing == null || !sameId(playing!.id, id)) {
+        // A new item: from the queue's start (before the wait: the group can
+        // play on meanwhile).
+        _last = null;
         playing = await jf.item(id);
-        _last = null; // a new item: from the queue's start
       }
       notifyListeners();
       if (_openOnQueue && watching == null) {

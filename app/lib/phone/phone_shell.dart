@@ -30,7 +30,6 @@ import '../ui/layout.dart' show phoneAway, phoneWindow;
 import '../ui/motion.dart';
 import '../ui/plastic.dart' show PlasticFace, PlasticScope;
 import '../ui/blurhash.dart';
-import '../ui/pod.dart' show PodPill;
 import '../ui/theme.dart';
 import '../ui/tokens.dart';
 import '../features/social/social.dart';
@@ -607,7 +606,7 @@ class _PhoneShellState extends State<PhoneShell>
   /// The mini player over the tab bar; scrolled down, the bar folds right
   /// into a circle as tall as itself, the player dropping to it and growing
   /// a circle round it out of its pill (as iOS's Music, mirrored). A watch
-  /// party's pod, which has no such circle, sits beside it instead.
+  /// party's pod does the same.
   Widget _bottom(BuildContext context, double floor) {
     final full = phonePodWidth(context);
     final h = phonePodPill(full);
@@ -618,19 +617,11 @@ class _PhoneShellState extends State<PhoneShell>
     final t = _opening ? _folded(0.4, 0.9) : _folded(0, 0.6);
     // Folded: a circle as tall as the bar, the pod centred on it.
     final pod = phonePodHeight(context);
-    // The mini player grows a circle round the folded bar; a watch party's
-    // pod doesn't, so the bar keeps plastic of its own beside it.
-    final inPod =
-        parties.current == null ||
-        parties.playing == null ||
-        parties.watching != null;
     // Folding, the icon goes ahead of the pod, to not cross its buttons.
-    final glide = !inPod
-        ? t
-        : _opening
-        ? _folded(0.3, 0.7)
-        : (t * 2.5).clamp(0.0, 1.0);
-    final shrink = inPod && _opening ? _folded(0, 0.45) : 0.0;
+    final glide = _opening ? _folded(0.3, 0.7) : (t * 2.5).clamp(0.0, 1.0);
+    final shrink = _opening ? _folded(0, 0.45) : 0.0;
+    final podFold = _opening ? _folded(0.4, 0.85) : _folded(0.15, 0.75);
+    final spread = _folded(_opening ? 0.75 : 0.65, 1, Curves.easeOutCubic);
     return Stack(
       children: [
         if (HonuServices.maybeOf(context)?.music case final music?)
@@ -651,10 +642,11 @@ class _PhoneShellState extends State<PhoneShell>
                     case (final party?, final item?)
                     when parties.watching == null) {
                   _miniShown(true);
-                  return Padding(
-                    // As far from the folded bar as from the screen's edge.
-                    padding: EdgeInsets.only(right: (h + 24) * t),
-                    child: PhonePartyPod(party: party, item: item),
+                  return PhonePartyPod(
+                    party: party,
+                    item: item,
+                    fold: podFold,
+                    spread: spread,
                   );
                 }
                 final shown = _shown(music);
@@ -667,12 +659,8 @@ class _PhoneShellState extends State<PhoneShell>
                 }
                 return PhoneMiniPlayer(
                   music: shown,
-                  fold: _opening ? _folded(0.4, 0.85) : _folded(0.15, 0.75),
-                  spread: _folded(
-                    _opening ? 0.75 : 0.65,
-                    1,
-                    Curves.easeOutCubic,
-                  ),
+                  fold: podFold,
+                  spread: spread,
                 );
               },
             ),
@@ -696,7 +684,6 @@ class _PhoneShellState extends State<PhoneShell>
                     fold: t,
                     glide: glide,
                     shrink: shrink,
-                    inPod: inPod,
                     onUnfold: _fold.reverse,
                     onChoose: (i) => i == _musicView.value
                         ? _toTop(_musicTab)
@@ -708,7 +695,6 @@ class _PhoneShellState extends State<PhoneShell>
                     fold: t,
                     glide: glide,
                     shrink: shrink,
-                    inPod: inPod,
                     onUnfold: _fold.reverse,
                     onChoose: (i) => i == _tab ? _toTop(i) : _choose(i),
                   ),

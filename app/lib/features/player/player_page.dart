@@ -440,7 +440,13 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   StreamSubscription<SyncCommand>? _syncCommands;
   StreamSubscription<SyncQueue>? _syncQueues;
-  bool _buffering = false, _askedNext = false;
+  bool _wasBuffering = false, _buffering = false, _askedNext = false;
+
+  /// The server's pause for someone joining, until it proves to be one.
+  Timer? _held;
+
+  /// Buffering that lasts, and easing back into step.
+  Timer? _stuck, _easing;
 
   /// Just carried out a group command: the player's own buffering then
   /// isn't news to the group.
@@ -463,10 +469,24 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
 
   /// A group command, carried out at its moment.
   void _syncCommand(SyncCommand c) {
+    _held?.cancel();
+    if (c.forJoin) {
+      // Someone's joining: play on, "play" follows in a moment. If not, they
+      // use another app, which has everyone wait until it's loaded.
+      _held = Timer(const Duration(milliseconds: 1500), () => _carryOut(c));
+    } else {
+      _carryOut(c);
+    }
+  }
+
+  void _carryOut(SyncCommand c) {
     final wait = c.at.difference(DateTime.now());
     Timer(wait.isNegative ? Duration.zero : wait, () async {
       final video = _video;
-      if (!mounted || video == null) return;
+      if (!mounted || video == null || !video.value.isInitialized) return;
+      _easing?.cancel();
+      // Someone joined and this played on: nothing to show.
+      final on = c.kind == 'Unpause' && video.value.isPlaying;
       _quietUntil = DateTime.now().add(const Duration(seconds: 2));
       Duration off(Duration to) => (video.value.position - to).abs();
       switch (c.kind) {
@@ -474,10 +494,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
           // Late (a slow line): on from where the others are by now.
           final late = DateTime.now().difference(c.at);
           final to = c.position + (late.isNegative ? Duration.zero : late);
-          if (off(to) > const Duration(milliseconds: 500)) {
-            await video.seekTo(to);
-          }
+          if (off(to) > _tooFar) await video.seekTo(to);
           await video.play();
+          _easing = Timer(const Duration(seconds: 3), _keepStep);
         case 'Pause':
           await video.pause();
           if (off(c.position) > const Duration(milliseconds: 300)) {
@@ -490,8 +509,57 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
         case 'Stop':
           await video.pause();
       }
-      _showControls();
+      if (!on) _showControls();
     });
+  }
+
+  /// Out of step by more than this is a jump; less is made up unnoticed.
+  static const _tooFar = Duration(seconds: 2);
+
+  /// Back in step with the group: a touch faster or slower for a while, as a
+  /// jump, however small, is seen and buffers again.
+  Future<void> _keepStep() async {
+    final video = _video;
+    final here = await video?.position;
+    if (here == null || !mounted || video != _video || !_inParty) return;
+    if (!parties.groupPlaying || !video!.value.isPlaying) return;
+    final ahead = here - parties.at;
+    _easing?.cancel();
+    if (ahead.abs() > _tooFar) {
+      _quietUntil = DateTime.now().add(const Duration(seconds: 5));
+      return video.seekTo(parties.at);
+    }
+    if (ahead.abs() < const Duration(milliseconds: 150)) return;
+    await video.setPlaybackSpeed(ahead.isNegative ? 1.05 : 0.95);
+    _easing = Timer(ahead.abs() * 20, () {
+      if (mounted) _video?.setPlaybackSpeed(1);
+    });
+  }
+
+  /// A moment's buffering is this device's own business: it catches up. The
+  /// host's holds the party up once it lasts; a guest's never does.
+  void _buffers(bool on) {
+    _stuck?.cancel();
+    if (on) {
+      if (parties.hosting == null) return;
+      _stuck = Timer(const Duration(seconds: 3), () => _tellBuffering(true));
+    } else if (_buffering) {
+      _tellBuffering(false);
+    } else if (DateTime.now().isAfter(_quietUntil)) {
+      _keepStep();
+    }
+  }
+
+  void _tellBuffering(bool on) {
+    final video = _video, pid = _pid;
+    if (!mounted || video == null || pid == null) return;
+    _buffering = on;
+    parties.sync?.state(
+      pid,
+      video.value.position,
+      playing: video.value.isPlaying,
+      buffering: on,
+    );
   }
 
   /// The group's queue: another item (the next episode) opens in its own
@@ -611,7 +679,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       if (over()) return;
       await video.setVolume(appVolume.value);
       _applyTracks();
-      if (at > Duration.zero) await video.seekTo(at);
+      // (The party has played on while this opened.)
+      final from = _inParty && parties.groupPlaying ? parties.at : at;
+      if (from > Duration.zero) await video.seekTo(from);
       if (over()) return;
       // In a party the group says when to play.
       if (_inParty) {
@@ -851,18 +921,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
       _sendReport(PlaybackPhase.progress); // paused / resumed
       _showControls();
     }
-    if (_inParty &&
-        v.isBuffering != _buffering &&
-        DateTime.now().isAfter(_quietUntil)) {
-      _buffering = v.isBuffering;
-      if (_pid case final pid?) {
-        parties.sync?.state(
-          pid,
-          v.position,
-          playing: v.isPlaying,
-          buffering: v.isBuffering,
-        );
-      }
+    if (_inParty && v.isBuffering != _wasBuffering) {
+      _wasBuffering = v.isBuffering;
+      _buffers(v.isBuffering);
     }
     if (v.isCompleted && mounted && _inParty) {
       // The group moves on together (the next episode, Figma 09c).
@@ -1337,6 +1398,9 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     }
     if (filmCommands == _remote) filmCommands = null;
     _syncCommands?.cancel();
+    _held?.cancel();
+    _stuck?.cancel();
+    _easing?.cancel();
     _syncQueues?.cancel();
     parties.removeListener(_partyChanged);
     if (parties.watcher == this) parties.watching = null;
