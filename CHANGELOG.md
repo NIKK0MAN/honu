@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-27
+
 ### Added
 - Report or block someone, from their page or their review (needs the new Honu Social). Reports show in the Jellyfin dashboard's Alerts. Unblock in Settings, under Profile.
 - "Try again" when a film can't play.
@@ -42,7 +44,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
-
+- The Away and Do not disturb badge on a profile picture sits on top of the highlight ring, in a small plastic circle of its own, and is smaller on big pictures.
 - Mac: with Downloads in the top bar, a full row of friends no longer runs into the search field in a window about 1000 wide.
 - Phone and narrow windows: the pencil on your review is in the middle of its end of the pill.
 - Desktop: highlights under the mouse no longer stop after a menu opens mid-press.
