@@ -142,16 +142,17 @@ void main() {
         MediaItem({'Id': 'e4', 'Type': 'Episode'}),
         queue: ['e4', 'e5', 'e6'],
         index: 0,
-        at: const Duration(minutes: 21),
+        at: () => const Duration(minutes: 21),
         invites: ['mika'],
       );
       expect(ok, isNull, reason: 'no problem');
       final queue = posted['/SyncPlay/SetNewQueue']! as Map;
       expect(queue['PlayingQueue'], ['e4', 'e5', 'e6']);
-      expect(
-        queue['StartPositionTicks'],
-        const Duration(minutes: 21).inMicroseconds * 10,
-      );
+      // Where the film here will be when the group plays: a moment on.
+      final ahead =
+          (queue['StartPositionTicks'] as int) ~/ 10 -
+          const Duration(minutes: 21).inMicroseconds;
+      expect(ahead, inInclusiveRange(500000, 2000000));
       expect(posted['/HonuSocial/Party'], {'GroupId': 'g1', 'ItemId': 'e4'});
       expect(posted.containsKey('/HonuSocial/Party/p1/Invite/mika'), isTrue);
     },
@@ -222,7 +223,7 @@ void main() {
         MediaItem({'Id': 'e4', 'Type': 'Episode'}),
         queue: ['e4'],
         index: 0,
-        at: Duration.zero,
+        at: () => Duration.zero,
       ),
       contains('allowed'),
     );

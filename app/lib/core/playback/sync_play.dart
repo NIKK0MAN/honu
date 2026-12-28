@@ -58,6 +58,10 @@ class SyncPlay {
   Duration _offset = Duration.zero;
   Duration _rtt = Duration.zero;
 
+  /// From asking for a queue to its "play": there, back, "ready", and the
+  /// half second the server leaves for it to reach everyone.
+  Duration get startsIn => const Duration(milliseconds: 500) + _rtt * 1.5;
+
   /// This device's moment for a time on the server's clock.
   DateTime localOf(DateTime server) => server.subtract(_offset);
   DateTime get serverNow => DateTime.now().toUtc().add(_offset);
@@ -116,6 +120,9 @@ class SyncPlay {
       rethrow;
     }
     _ping?.cancel();
+    // At once: until it knows our line, the server takes it for a slow one
+    // and has everyone wait longer.
+    await _pingNow();
     _ping = Timer.periodic(const Duration(seconds: 10), (_) => _pingNow());
     return id;
   }
@@ -187,7 +194,7 @@ class SyncPlay {
     }
   }
 
-  void _pingNow() => _ask('Ping', {'Ping': _rtt.inMilliseconds});
+  Future<void> _pingNow() => _ask('Ping', {'Ping': _rtt.inMilliseconds});
 
   void _message(RemoteCommand m) {
     try {

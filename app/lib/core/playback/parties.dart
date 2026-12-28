@@ -65,6 +65,9 @@ class Parties extends ChangeNotifier {
   bool get groupPlaying =>
       _last == null ? sync?.queue?.playing ?? false : _last!.kind == 'Unpause';
 
+  /// Starting one here: the film plays on, until the group does.
+  bool starting = false;
+
   /// Just joined: the player opens with the group's queue.
   bool _openOnQueue = false;
 
@@ -89,6 +92,7 @@ class Parties extends ChangeNotifier {
     _commands = s.commands.listen((c) {
       if (c.kind == 'Unpause' || c.kind == 'Pause' || c.kind == 'Seek') {
         _last = c;
+        starting = false;
         notifyListeners();
       }
     });
@@ -110,6 +114,7 @@ class Parties extends ChangeNotifier {
     _queues?.cancel();
     _commands?.cancel();
     _last = null;
+    starting = false;
     playing = null;
     sync?.close();
     sync = null;
@@ -167,27 +172,30 @@ class Parties extends ChangeNotifier {
             'turn on SyncPlay for it in the server’s user settings.'
       : 'Couldn’t $doing it. Try again in a moment.';
 
-  /// Starts a party (Figma 16c) with [item] playing here at [at]; the group
+  /// Starts a party (Figma 16c) with [item] playing here, [at] by now; the group
   /// plays [queue] (the rest of the season) from [index]. Invites [invites].
   /// Returns why it couldn't, or null.
   Future<String?> start(
     MediaItem item, {
     required List<String> queue,
     required int index,
-    required Duration at,
+    required Duration Function() at,
     List<String> invites = const [],
   }) async {
     final jf = _jf, s = sync;
     if (jf == null || s == null) return 'Not signed in.';
     try {
       final group = await s.create('${jf.userName ?? 'Honu'}’s watch party');
-      await s.setQueue(queue, index, at);
+      starting = true;
+      // Where the film here will be when the group starts.
+      await s.setQueue(queue, index, at() + s.startsIn);
       final party = await jf.startParty(group, item.id);
       for (final id in invites) {
         await jf.inviteToParty(party.id, id);
       }
     } on Object catch (e) {
       log('[party] start: $e');
+      starting = false;
       await s.leave();
       await s.cleanUp();
       return _problem(e, 'start');

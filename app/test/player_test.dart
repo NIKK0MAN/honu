@@ -320,6 +320,10 @@ void main() {
     const at = Duration(minutes: 5);
     say('Unpause', at);
     await settle();
+    // It loads a little ahead of the group, and plays as the group gets there.
+    expect(video.playing, isFalse);
+    expect(video.position, greaterThan(at + const Duration(seconds: 1)));
+    await t.pump(const Duration(milliseconds: 1300));
     expect(video.playing, isTrue);
 
     // Someone joins: the server pauses, then plays on a little behind.
@@ -333,9 +337,7 @@ void main() {
     expect(video.playing, isTrue);
     expect(video.position, at + const Duration(seconds: 1), reason: 'no jump');
     // Back in step by going a touch slower.
-    await t.pump(const Duration(seconds: 3));
-    await t.pump();
-    expect(video.speed, isNot(1));
+    expect(video.speed, lessThan(1));
 
     // A moment's buffering is nobody else's business.
     _played.clear();
@@ -355,6 +357,7 @@ void main() {
     // An app that has everyone wait: the pause comes after all.
     say('Unpause', at);
     await settle();
+    await t.pump(const Duration(milliseconds: 1300));
     tell('UserJoined', 'Mika');
     say('Pause', at);
     await settle();
@@ -362,6 +365,22 @@ void main() {
     await t.pump(const Duration(seconds: 2));
     await settle();
     expect(video.playing, isFalse);
+
+    // Starting a party here: the film plays on while the group is made.
+    say('Unpause', at);
+    await settle();
+    await t.pump(const Duration(milliseconds: 1300));
+    parties.starting = true;
+    tell('PlayQueue', {
+      'Playlist': [
+        {'ItemId': 'm1', 'PlaylistItemId': 'pl2'},
+      ],
+      'PlayingItemIndex': 0,
+      'StartPositionTicks': at.inMicroseconds * 10,
+    });
+    await settle();
+    expect(video.playing, isTrue, reason: 'no pause for the host');
+    expect(_played, contains('/SyncPlay/Ready'));
 
     await t.pumpWidget(const SizedBox());
     parties.detach();
