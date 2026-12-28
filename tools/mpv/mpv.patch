@@ -101,3 +101,19 @@ diff -ru a/meson.build b/meson.build
      macos_sdk_info = run_command(macos_sdk_version_py, check: true).stdout().split(',')
      macos_sdk_path = macos_sdk_info[0]
      macos_sdk_version = macos_sdk_info[1]
+diff -ru a/video/out/gpu/video.c b/video/out/gpu/video.c
+--- a/video/out/gpu/video.c
++++ b/video/out/gpu/video.c
+@@ -2368,7 +2368,11 @@
+     // If any textures are still in integer format by this point, we need
+     // to introduce an explicit conversion pass to avoid breaking hooks/scaling
+     for (int n = 0; n < 4; n++) {
+-        if (img[n].tex && img[n].tex->params.format->ctype == RA_CTYPE_UINT) {
++        // The same goes for luminance-alpha (how iOS shares NV12): scalers would
++        // take red and green, which are both U, and lose V. Films turn green.
++        if (img[n].tex && (img[n].tex->params.format->ctype == RA_CTYPE_UINT ||
++                           img[n].tex->params.format->luminance_alpha))
++        {
+             GLSLF("// use_integer fix for plane %d\n", n);
+             copy_image(p, &(int){0}, img[n]);
+             pass_describe(p, "use_integer fix");

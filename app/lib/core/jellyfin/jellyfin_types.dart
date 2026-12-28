@@ -853,7 +853,11 @@ class Party {
       },
       members = Jam._people(j['Members']),
       invited = Jam._people(j['Invited']),
-      role = j['Role'] as String? ?? 'none';
+      role = j['Role'] as String? ?? 'none',
+      said = jsonEncode(j);
+
+  /// All the server said of it: the same, nothing changed.
+  final String said;
 
   final String id, hostId, hostName, groupId;
 
@@ -882,7 +886,7 @@ typedef JamCommand = ({
 /// A music jam: the host's device plays; guests add songs and,
 /// when allowed, control it.
 class Jam {
-  Jam.fromJson(Map j)
+  Jam.fromJson(Map j, [List<Jam> known = const []])
     : id = j['Id'] as String,
       hostId = (j['Host'] as Map)['Id'] as String,
       hostName = (j['Host'] as Map)['Name'] as String? ?? '',
@@ -890,10 +894,25 @@ class Jam {
       guestsControl = j['GuestsControl'] == true,
       members = _people(j['Members']),
       invited = _people(j['Invited']),
-      items = [
-        for (final i in (j['Items'] as List? ?? const []).cast<Map>())
-          (id: i['ItemId'] as String, addedBy: i['AddedBy'] as String?),
-      ],
+      items = switch (j['Items']) {
+        final List all => [
+          for (final i in all.cast<Map>())
+            (id: i['ItemId'] as String, addedBy: i['AddedBy'] as String?),
+        ],
+        _ =>
+          known
+                  .where((k) => k.itemsRev != null)
+                  .where((k) => k.itemsRev == j['ItemsRev'])
+                  .firstOrNull
+                  ?.items ??
+              const [],
+      },
+      itemsRev = switch (j['ItemsRev']) {
+        // (It goes into an address.)
+        final String rev when RegExp(r'^[0-9a-fA-F-]{32,36}$').hasMatch(rev) =>
+          rev,
+        _ => null,
+      },
       index = j['Index'] as int? ?? 0,
       position = Duration(
         milliseconds:
@@ -921,6 +940,9 @@ class Jam {
   final double? volume;
   final List<({String id, String name})> members, invited;
   final List<({String id, String? addedBy})> items;
+
+  /// Changes when [items] do; null from an older plugin.
+  final String? itemsRev;
   final int index;
 
   /// Where the song was when [heard].

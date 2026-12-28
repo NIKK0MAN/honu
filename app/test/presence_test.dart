@@ -204,6 +204,15 @@ void main() {
     await t.tap(find.text('+5'));
     await t.pump();
     expect(row().sublist(1, 6), ['F0', 'F1', 'F2', 'F3', 'F4']);
+    // Six: the last takes the place "+1" would.
+    social
+      ..friends = social.friends.take(6).toList()
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      ..notifyListeners();
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('+'), findsNothing);
+    expect(row(), ['F0', 'F1', 'F2', 'F3', 'F4', 'F5', 'Your status']);
   });
 
   testWidgets('long scrolling text shows inside a column', (t) async {

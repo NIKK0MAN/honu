@@ -80,7 +80,6 @@ void main() {
                     chosen: chosen,
                     glide: glide,
                     shrink: shrink,
-                    inPod: true,
                     onChoose: (_) {},
                   ),
                 ),

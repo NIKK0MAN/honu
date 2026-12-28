@@ -573,6 +573,45 @@ void main() {
     await t.runAsync(() => server.close(force: true));
   });
 
+  test('songs sent to play now close a film; to play next wait', () async {
+    VideoPlayerPlatform.instance = _FakeAudio();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((r) {
+      r.response
+        ..write('{"Items":[{"Id":"a","Type":"Audio","Name":"Song"}]}')
+        ..close();
+    });
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      userId: 'u',
+    );
+    final music = MusicPlayer(), film = <Object?>[];
+    void open() => filmCommands = (c) {
+      film.add(c.data['Command']);
+      filmCommands = null; // (it closes)
+    };
+    addTearDown(() => filmCommands = null);
+    open();
+    Future<void> send(String how) => applyRemote(music, jf, (
+      type: 'Play',
+      data: {
+        'PlayCommand': how,
+        'ItemIds': ['a'],
+      },
+    ));
+    await send('PlayNext');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(film, isEmpty);
+    expect(music.current?.name, 'Song');
+    expect(music.playing, isFalse, reason: 'not over the film');
+    await send('PlayNow');
+    expect(film, ['Stop']);
+    expect(music.playing, isTrue);
+    await music.stop();
+  });
+
   test('a film playing here takes the commands, not the music', () async {
     final jf = Jellyfin('http://127.0.0.1:1', deviceId: 'd', userId: 'u');
     final music = MusicPlayer();

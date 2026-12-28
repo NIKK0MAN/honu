@@ -19,13 +19,18 @@ typedef SyncQueue = ({
 });
 
 /// A command to carry out at [at] (this device's clock): Unpause, Pause,
-/// Seek or Stop, at [position] of [playlistItemId].
+/// Seek or Stop, at [position] of [playlistItemId]. [forJoin]: the server's
+/// own pause as someone joins, which nobody asked for.
 typedef SyncCommand = ({
+  bool forJoin,
   String kind,
   DateTime at,
   Duration position,
   String playlistItemId,
 });
+
+/// The time a party goes by (a test's own clock there).
+DateTime Function() partyNow = DateTime.now;
 
 class SyncPlay {
   SyncPlay(this.jf, Stream<RemoteCommand> messages) {
@@ -47,24 +52,32 @@ class SyncPlay {
   Stream<SyncCommand> get commands => _commands.stream;
 
   Completer<String>? _joining;
+
+  /// When someone else last joined, until the server's pause for it.
+  DateTime? _joined;
   Timer? _ping;
 
   /// The server's clock minus this one's, and the round trip (for Ping).
   Duration _offset = Duration.zero;
   Duration _rtt = Duration.zero;
+  Duration get roundTrip => _rtt;
+
+  /// From asking for a queue to its "play": there, back, "ready", and the
+  /// half second the server leaves for it to reach everyone.
+  Duration get startsIn => const Duration(milliseconds: 500) + _rtt * 1.5;
 
   /// This device's moment for a time on the server's clock.
   DateTime localOf(DateTime server) => server.subtract(_offset);
-  DateTime get serverNow => DateTime.now().toUtc().add(_offset);
+  DateTime get serverNow => partyNow().toUtc().add(_offset);
 
   /// Measures the clocks' difference: the best of a few round trips.
   Future<void> syncClock() async {
     Duration? best;
     for (var i = 0; i < 4; i++) {
       try {
-        final t0 = DateTime.now().toUtc();
+        final t0 = partyNow().toUtc();
         final t = await jf.serverTime();
-        final t3 = DateTime.now().toUtc();
+        final t3 = partyNow().toUtc();
         final rtt = t3.difference(t0) - t.sent.difference(t.received);
         if (best == null || rtt < best) {
           best = rtt;
@@ -85,13 +98,28 @@ class SyncPlay {
   /// Starts a group and waits for the server to put us in it.
   Future<String> create(String name) async {
     await syncClock();
+    _ignored = false;
     return _await(() => jf.syncPlay('New', {'GroupName': name}));
   }
 
-  /// Joins [id] and waits until we're in.
+  /// Joins [id] and waits until we're in. The server has paused everyone to
+  /// wait for us: they play on at once, and we catch up by ourselves.
   Future<String> join(String id) async {
     await syncClock();
-    return _await(() => jf.syncPlay('Join', {'GroupId': id}));
+    final group = await _await(() => jf.syncPlay('Join', {'GroupId': id}));
+    _ignored = true;
+    await _ask('SetIgnoreWait', {'IgnoreWait': true});
+    return group;
+  }
+
+  /// The group doesn't wait for this device (it joined).
+  bool _ignored = false;
+
+  /// A host who had to join again: waited for from here on, as before.
+  Future<void> waitForMe() async {
+    if (!_ignored) return;
+    _ignored = false;
+    await _ask('SetIgnoreWait', {'IgnoreWait': false});
   }
 
   Future<String> _await(Future<void> Function() ask) async {
@@ -108,6 +136,9 @@ class SyncPlay {
       rethrow;
     }
     _ping?.cancel();
+    // At once: until it knows our line, the server takes it for a slow one
+    // and has everyone wait longer.
+    await _pingNow();
     _ping = Timer.periodic(const Duration(seconds: 10), (_) => _pingNow());
     return id;
   }
@@ -179,7 +210,7 @@ class SyncPlay {
     }
   }
 
-  void _pingNow() => _ask('Ping', {'Ping': _rtt.inMilliseconds});
+  Future<void> _pingNow() => _ask('Ping', {'Ping': _rtt.inMilliseconds});
 
   void _message(RemoteCommand m) {
     try {
@@ -193,8 +224,14 @@ class SyncPlay {
     final d = m.data;
     if (m.type == 'SyncPlayCommand') {
       if (d['GroupId'] != groupId) return;
+      final kind = d['Command'] as String? ?? '', joined = _joined;
+      _joined = null;
       _commands.add((
-        kind: d['Command'] as String? ?? '',
+        forJoin:
+            kind == 'Pause' &&
+            joined != null &&
+            partyNow().difference(joined) < const Duration(seconds: 3),
+        kind: kind,
         at: localOf(DateTime.parse(d['When'] as String)),
         position: fromTicks(d['PositionTicks']),
         playlistItemId: d['PlaylistItemId'] as String? ?? '',
@@ -208,6 +245,8 @@ class SyncPlay {
         groupId = data['GroupId'] as String? ?? d['GroupId'] as String?;
         if (groupId != null) _joining?.complete(groupId!);
         _joining = null;
+      case 'UserJoined':
+        _joined = partyNow();
       case 'GroupLeft' || 'NotInGroup' || 'GroupDoesNotExist':
         _joining?.completeError(StateError('${d['Type']}'));
         _joining = null;
@@ -232,6 +271,20 @@ class SyncPlay {
         _queues.add(q);
     }
   }
+
+  /// The playing item's id, if any.
+  String? get itemId {
+    final q = queue;
+    if (q == null || q.items.isEmpty) return null;
+    return q.items[q.index.clamp(0, q.items.length - 1)].itemId;
+  }
+
+  /// Something follows the playing item (past the last, the server does
+  /// nothing when asked for the next).
+  bool get hasNext => switch (queue) {
+    final q? => q.index + 1 < q.items.length,
+    _ => false,
+  };
 
   /// The playing item's playlist id, if any.
   String? get playlistItemId {

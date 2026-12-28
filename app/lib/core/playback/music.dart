@@ -319,11 +319,14 @@ class MusicPlayer extends ChangeNotifier {
 
   /// Opens song [i] and plays it ([paused]: ready, but not started), from
   /// [at], trying [tries] times more while the server doesn't answer.
+  /// [passed]: moving on through the queue, past this many songs that won't
+  /// play (null: this song or none).
   Future<void> _load(
     int i, {
     bool paused = false,
     Duration? at,
     int tries = 0,
+    int? passed,
   }) async {
     final jf = _jf;
     if (jf == null || i < 0 || i >= _queue.length) return;
@@ -361,14 +364,29 @@ class MusicPlayer extends ChangeNotifier {
     } on Object catch (e) {
       log('[music] ${track.name}: $e');
       if (_player != player) return;
+      // Failed twice with the server there (or saved here): it's the song.
+      final broken =
+          passed != null &&
+          tries < _tries &&
+          (uri.isScheme('file') ||
+              await jf.publicInfo().then((_) => true, onError: (_) => false));
+      if (_player != player) return;
       // Paused while it opened: no more tries.
       final wanted = _starting;
       _opening = _starting = false;
       notifyListeners();
+      if (broken) {
+        final next = _following;
+        if (!wanted || _repeat == MusicRepeat.one) return;
+        if (next == null) return _end();
+        if (passed < 3) unawaited(_moveTo(next, passed: passed + 1));
+        return;
+      }
       if (tries > 0 && wanted) {
         _retry = Timer(const Duration(seconds: 5), () {
           // The queue may have moved round it meanwhile.
-          if (_player == player) _load(_index, at: at, tries: tries - 1);
+          if (_player != player) return;
+          _load(_index, at: at, tries: tries - 1, passed: passed);
         });
       }
       return;
@@ -385,6 +403,14 @@ class MusicPlayer extends ChangeNotifier {
     });
     notifyListeners();
   }
+
+  /// Tries a song gets, 5 s apart: a minute without the server.
+  static const _tries = 12;
+
+  /// On through the queue, to song [i]: tried again while the server's away,
+  /// and passed over if it won't play.
+  Future<void> _moveTo(int i, {int passed = 0}) =>
+      _load(i, tries: _tries, passed: passed);
 
   /// A film's open in the player here (it paused this music).
   bool get underVideo => _underVideo;
@@ -413,7 +439,7 @@ class MusicPlayer extends ChangeNotifier {
       // The connection went: on from there, for as long
       // as a minute without the server.
       _cutAt = v.position;
-      _load(_index, at: _cutAt, tries: 12);
+      _load(_index, at: _cutAt, tries: _tries);
       return;
     }
     if (v.isCompleted) {
@@ -422,11 +448,11 @@ class MusicPlayer extends ChangeNotifier {
       // clears it (the mini player goes, Now Playing closes), or starts
       // over when repeating everything.
       if (_repeat == MusicRepeat.one) {
-        _load(_index);
+        _moveTo(_index);
       } else if (_index + 1 < _queue.length) {
-        _load(_index + 1);
+        _moveTo(_index + 1);
       } else if (_repeat == MusicRepeat.all) {
-        _load(0);
+        _moveTo(0);
       } else {
         _end();
         return;
@@ -484,7 +510,7 @@ class MusicPlayer extends ChangeNotifier {
       notifyListeners();
     } else if (_player?.value.isInitialized == false) {
       // It didn't open: try again, from the same place.
-      _load(_index, at: _openAt, tries: _retry?.isActive ?? false ? 12 : 0);
+      _load(_index, at: _openAt, tries: _retry?.isActive ?? false ? _tries : 0);
     } else {
       playing ? _player?.pause() : _player?.play();
     }
@@ -505,9 +531,9 @@ class MusicPlayer extends ChangeNotifier {
   /// else the end of the queue (as a song ending). Previous restarts the
   /// song unless it's just begun.
   void next() => _index + 1 < _queue.length
-      ? _load(_index + 1)
+      ? _moveTo(_index + 1)
       : _repeat == MusicRepeat.all
-      ? _load(0)
+      ? _moveTo(0)
       : _end();
 
   /// The end of the queue keeps it while this is true (hosting a jam: the

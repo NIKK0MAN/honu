@@ -17,7 +17,12 @@ class HonuMarquee extends StatefulWidget {
     this.align = TextAlign.end,
     this.pace = 40,
     this.hold = 1.5,
+    this.times,
   });
+
+  /// How often it comes round before it stays still (null: always), for one
+  /// that's on screen for long.
+  final int? times;
 
   /// Pixels a second while it moves.
   final double pace;
@@ -94,12 +99,12 @@ class _HonuMarqueeState extends State<HonuMarquee> with PacedTickerProvider {
       final total = seconds + hold;
       if ((run - _timedFor).abs() > 1) {
         _timedFor = run;
-        _run.stop();
+        _run.reset();
       }
-      if (!_run.isAnimating) {
+      if (!_run.isAnimating && !_run.isCompleted) {
         _run
           ..duration = Duration(milliseconds: (total * 1000).round())
-          ..repeat();
+          ..repeat(count: widget.times);
       }
       double along(double v) {
         final at = v * total;

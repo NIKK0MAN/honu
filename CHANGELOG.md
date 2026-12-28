@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-27
+
 ### Added
 - Report or block someone, from their page or their review (needs the new Honu Social). Reports show in the Jellyfin dashboard's Alerts. Unblock in Settings, under Profile.
 - "Try again" when a film can't play.
@@ -30,12 +32,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Episodes to download are picked on the show's own page at every size, as on the phone.
 - Desktop: the download button is at the right end of the pod, before Settings, and an album's songs each show their own download.
 - Edit profile is at the top right, opposite Back.
+- Watch parties: someone joining no longer pauses everyone. The one joining sees Honu's loading mark, in the film's colour, until they're in step, then the film, with no stops or jumps after. Everyone stays in step from then on, and only buffering of the host's that lasts holds the party up. Starting a party no longer pauses the film either. A pause by anyone still pauses everyone.
+- Watch parties: when someone joins or leaves, the controls come up and their picture pops in or out at the top right, as friends do on Home, beside a line that says who. The pictures are as tall as the back button and level with it.
+- Rows of people stop growing before they crowd what's beside them, then say "+N": five on desktop and iPad, three friends on a phone's Home, four places on a jam's or party's pod. On a pod or in the player, "+N" opens everyone's names.
+- Phone: a watch party's pod takes in the folded tab bar as the music's does, with just Rejoin and Leave (or End) on it.
+- Desktop: the search field grows first, then lights up.
+- Desktop and TV: while Home loads, the top bar is an empty shape, not a few tabs that others then push along.
 - Phone: a jam's people rest on the pod in Now Playing and on the mini player, as on desktop.
 - Downloads are each profile's own: someone else on the same device doesn't see or play yours. Two people saving the same thing share one file. Those from before stay visible to everyone, unless the device has only one profile. Removing a profile deletes its downloads, and asks first.
 - iPhone: films and shows play with mpv, so the app holds only open-source video parts there. Styled (ASS) subtitles now show with their own fonts, colours and places. Every other system plays as before.
 - iPhone and iPad: the player is built from source by `tools/mpv.sh`, with current FFmpeg (9.0.3), mpv (0.42.0) and Mbed TLS (3.6.8), which close known security holes. Films play from servers that allow only TLS 1.3, too.
 
 ### Fixed
+- The Away and Do not disturb badge on a profile picture sits on top of the highlight ring, in a small plastic circle of its own, and is smaller on big pictures.
+- Mac: with Downloads in the top bar, a full row of friends no longer runs into the search field in a window about 1000 wide.
+- Phone and narrow windows: the pencil on your review is in the middle of its end of the pill.
 - Desktop: highlights under the mouse no longer stop after a menu opens mid-press.
 - Desktop: opened with no network, "Try again" and the countdown kept asking the server's first address only, so Honu stayed offline after the network came back. Every page now finds the address that answers.
 - A saved song's mark was a plain dot while its row was highlighted; its arrow shows now.
@@ -66,7 +77,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Artist pages line up with their title, and a book's caption sits under the book you point at.
 - iPhone SE: a film's story no longer runs under its buttons.
 - Music pages scroll smoothly while a song plays, and downloading an album fetches its cover once.
-- Music carries on by itself after the connection drops.
+- Music carries on by itself after the connection drops, between songs too, and passes over a song that won't play.
+- Skip credits, or a jump to the very end, closes the film instead of opening it again.
+- Stop from another device closes the player the first time.
+- Watch parties: skipping while the film loads no longer sends everyone back to the start.
+- Watch parties: after a dropped connection you're back in step by yourself; the end of the film, or of a season, closes the player; a server that's slow to answer no longer leaves someone behind at the next episode; and one started on a paused film stays paused.
+- Playing music on a device from another one closes the film open there, instead of playing over it.
+- iPhone: a song skipped before it opened no longer stops other devices from playing music on it until Honu restarts.
+- A picture cut off while it was being saved is fetched again, instead of staying blank.
+- iPhone: a download too big for the phone says "Not enough space" instead of starting.
+- A jam or watch party you can't join says why.
+- Jams send their queue only when it changes (needs the new Honu Social on the server).
+- Books: a long one no longer holds the screen up as it opens or its text size changes, and the screen stays on while you read (ten minutes from the last page turned).
 - iPhone: a download left from the last time Honu was open can be cancelled.
 - A server that sends an endless answer, message, picture or song can't fill Honu's memory, a download that never ends or is cut off leaves nothing behind, and odd answers and messages from one are ignored.
 - A book or description made to stall Honu or fill its memory can't, and a book with a % in a file's name opens.

@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/core/playback/music.dart';
@@ -25,6 +26,10 @@ class _FakeAudio extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   /// Songs wait here to open, while set (a slow server).
   Completer<void>? slow;
   final played = <int>[];
+
+  /// Songs (by their address) that don't open.
+  bool Function(String uri)? fails;
+  final _uris = <int, String>{};
   var at = Duration.zero; // how far songs have played
   var _id = 0;
   final _events = <int, StreamController<VideoEvent>>{};
@@ -39,6 +44,7 @@ class _FakeAudio extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
     opened++;
     final id = ++_id;
     _events[id] = StreamController<VideoEvent>();
+    _uris[id] = d.uri ?? '';
     return id;
   }
 
@@ -47,6 +53,9 @@ class _FakeAudio extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
       create(o.dataSource);
   @override
   Stream<VideoEvent> videoEventsFor(int id) {
+    if (fails?.call(_uris[id]!) ?? false) {
+      return Stream.error(PlatformException(code: 'open', message: 'no'));
+    }
     (slow?.future ?? Future<void>.value()).then(
       (_) => _events[id]!.add(
         VideoEvent(
@@ -252,6 +261,80 @@ void main() {
     await music.stop();
     jf.close();
   });
+
+  for (final there in [false, true]) {
+    testWidgets('the next song won\'t open, the server '
+        '${there ? 'there: passed over' : 'away: tried again'}', (t) async {
+      final audio = _FakeAudio();
+      VideoPlayerPlatform.instance = audio;
+      final server = (await t.runAsync(
+        () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+      ))!;
+      server.listen((r) {
+        if (there) {
+          r.response.write('{"Id":"s","ServerName":"S","Version":"12"}');
+        } else {
+          r.response.statusCode = 503;
+        }
+        r.response.close();
+      });
+      final jf = Jellyfin(
+        'http://127.0.0.1:${server.port}',
+        deviceId: 'd',
+        token: 't',
+        userId: 'u',
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 5; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await t.pump(const Duration(milliseconds: 20));
+        }
+      }
+
+      final music = MusicPlayer();
+      final three = [
+        ..._songs,
+        MediaItem({'Id': 't2', 'Type': 'Audio', 'Name': 'Reeds'}),
+      ];
+      unawaited(music.play(jf, three, here: true));
+      await settle();
+      expect(music.playing, isTrue);
+      audio.fails = (uri) => uri.contains('t1');
+      audio.end();
+      await settle();
+      expect(music.current?.name, 'Lily Pads');
+      expect(music.playing, isFalse);
+      for (var i = 0; i < 3; i++) {
+        await t.pump(const Duration(seconds: 5));
+        await settle();
+      }
+      if (!there) {
+        expect(music.current?.name, 'Lily Pads', reason: 'keeps its place');
+        audio.fails = null; // back
+        await t.pump(const Duration(seconds: 5));
+        await settle();
+      }
+      expect(music.current?.name, there ? 'Reeds' : 'Lily Pads');
+      expect(music.playing, isTrue);
+      // The last one won't play: the queue ends, as after any last song.
+      if (there) {
+        unawaited(music.play(jf, _songs, here: true));
+        await settle();
+        audio.end();
+        for (var i = 0; i < 3; i++) {
+          await settle();
+          await t.pump(const Duration(seconds: 5));
+        }
+        expect(music.active, isFalse);
+      }
+      await music.stop();
+      await settle();
+      jf.close();
+      await t.runAsync(() => server.close(force: true));
+    });
+  }
 
   testWidgets('phone Now Playing closes, leaving a page opened over it', (
     t,

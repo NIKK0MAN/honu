@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
 import 'package:honu/features/social/reviews.dart';
+import 'package:honu/ui/nav.dart';
 import 'package:honu/ui/focusable.dart';
 import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/pod.dart';
@@ -221,6 +222,35 @@ void main() {
     expect(posted.last, {'Stars': 4, 'Text': 'Gentle and strange.'});
     await t.pumpAndSettle();
     expect(find.text('What did you think?'), findsNothing, reason: 'closed');
+    await _close(t, server, jf);
+  });
+
+  testWidgets('the pencil sits in the middle of the pill\'s end', (t) async {
+    final (server, jf, _) = await _serve(t);
+    addTearDown(() => phoneLayout = desktopLayout = false);
+    for (final phone in [true, false]) {
+      phoneLayout = phone;
+      desktopLayout = true;
+      await t.pumpWidget(
+        _app(
+          Align(
+            alignment: Alignment.topLeft,
+            child: ReviewCards(
+              key: ValueKey(phone),
+              jellyfin: jf,
+              item: MediaItem({'Id': 'm1', 'Type': 'Movie'}),
+              reviews: (average: null, reviews: []),
+              onChanged: () {},
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+      final pencil = t.getCenter(find.byType(PodButton).first);
+      final you = t.getCenter(find.byType(HonuAvatar).first);
+      // As far from its end as the avatar from the other.
+      expect(pencil - you, const Offset(348 - 92, 0));
+    }
     await _close(t, server, jf);
   });
 }

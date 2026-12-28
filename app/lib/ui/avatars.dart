@@ -35,12 +35,16 @@ class HonuAvatar extends StatelessWidget {
     required this.name,
     this.status,
     this.diameter = 52,
+    this.focused = false,
   });
 
   final Widget image;
   final String name;
   final HonuStatus? status;
   final double diameter;
+
+  /// The cream focus ring, round the picture and under the badge.
+  final bool focused;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +57,10 @@ class HonuAvatar extends StatelessWidget {
     };
     final badge =
         status == HonuStatus.away || status == HonuStatus.doNotDisturb;
+    // On a big picture the badge grows slower than the picture.
+    final bead = diameter < 56 ? diameter * 0.38 : 21 + (diameter - 56) * 0.16;
+    // Its middle on the picture's rim, at 45 degrees.
+    final corner = diameter * 0.146 - bead / 2;
     return Semantics(
       label: withStatus(name, status),
       child: SizedBox(
@@ -72,19 +80,32 @@ class HonuAvatar extends StatelessWidget {
                 child: ClipOval(child: image),
               ),
             ),
-            if (badge)
-              Positioned(
-                right: -2,
-                bottom: -2,
-                width: diameter * 0.38,
-                height: diameter * 0.38,
-                child: Container(
-                  padding: const EdgeInsets.all(2),
+            if (focused)
+              Positioned.fill(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: c.ground,
+                    border: Border.all(
+                      color: c.focusFill,
+                      width: HonuEffects.ringWidth,
+                      strokeAlign: BorderSide.strokeAlignOutside,
+                    ),
                   ),
-                  child: CustomPaint(painter: _StatusGlyph(status!, ring!)),
+                ),
+              ),
+            // In a bead of the pod's plastic, as avatars nested on a pod.
+            if (badge)
+              Positioned(
+                right: corner,
+                bottom: corner,
+                width: bead,
+                height: bead,
+                child: CustomPaint(
+                  painter: _BadgeBead(c.surfaceFloat.withValues(alpha: 1)),
+                  child: Padding(
+                    padding: EdgeInsets.all(bead * 0.22),
+                    child: CustomPaint(painter: _StatusGlyph(status!, ring!)),
+                  ),
                 ),
               ),
           ],
@@ -92,6 +113,22 @@ class HonuAvatar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _BadgeBead extends CustomPainter {
+  _BadgeBead(this.base);
+  final Color base;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centre = size.center(Offset.zero), r = size.width / 2;
+    // Solid beneath: the plastic alone lets the rings show through.
+    canvas.drawCircle(centre, r, Paint()..color = base);
+    paintBeads(canvas, [(centre, r)], base);
+  }
+
+  @override
+  bool shouldRepaint(_BadgeBead old) => old.base != base;
 }
 
 /// Warm placeholder portrait picked from the name, until profile pictures
@@ -141,6 +178,32 @@ class _ToneStripes extends CustomPainter {
 
   @override
   bool shouldRepaint(_ToneStripes old) => old.colors != colors;
+}
+
+/// "+N" in a face's place: how many more there are.
+class MoreFace extends StatelessWidget {
+  const MoreFace(this.n, {super.key});
+  final int n;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: context.colors.surfaceFloat,
+    child: Center(
+      // As big in any face, a phone's small ones too.
+      child: FractionallySizedBox(
+        widthFactor: 0.66,
+        heightFactor: 0.6,
+        child: FittedBox(
+          child: Text(
+            '+$n',
+            style: HonuText.tileTitle.copyWith(
+              color: context.colors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Overlapping avatars (presence bar, avatars nested on a pod). The first

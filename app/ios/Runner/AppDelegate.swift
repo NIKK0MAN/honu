@@ -122,6 +122,8 @@ class Songs {
   private var players: [Int: AVPlayer] = [:]
   private var watching: [Int: [NSObjectProtocol]] = [:]
   private var status: [Int: NSKeyValueObservation] = [:]
+  /// Songs still opening: how to answer Honu, which waits for it.
+  private var opening: [Int: FlutterResult] = [:]
   /// Songs Honu wants playing, and those a call stopped.
   private var playing: Set<Int> = [], stopped: Set<Int> = []
 
@@ -211,18 +213,18 @@ class Songs {
     guard let link = args["url"] as? String, let given = URL(string: link),
       let url = Songs.playable(given)
     else {
-      return result(FlutterError(code: "url", message: "Can't play \(link)", details: nil))
+      return result(FlutterError(code: "url", message: "Can't play this address", details: nil))
     }
     let headers = args["headers"] as? [String: String] ?? [:]
     let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
     let item = AVPlayerItem(asset: asset)
     let player = AVPlayer(playerItem: item)
     players[id] = player
-    var answered = false
-    status[id] = item.observe(\.status, options: [.initial, .new]) { item, _ in
+    opening[id] = result
+    status[id] = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
       DispatchQueue.main.async {
-        guard !answered, item.status != .unknown else { return }
-        answered = true
+        guard item.status != .unknown, let result = self?.opening.removeValue(forKey: id)
+        else { return }
         if item.status == .failed {
           result(FlutterError(
             code: "open", message: item.error?.localizedDescription ?? "Can't open", details: nil))
@@ -279,6 +281,8 @@ class Songs {
     players.removeValue(forKey: id)?.pause()
     status.removeValue(forKey: id)?.invalidate()
     watching.removeValue(forKey: id)?.forEach(NotificationCenter.default.removeObserver)
+    opening.removeValue(forKey: id)?(
+      FlutterError(code: "closed", message: "Closed before it opened", details: nil))
   }
 }
 
@@ -369,9 +373,14 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
       let cellular = args["cellular"] as? Bool ?? true
       paths[id] = to.hasPrefix(Fetches.home) ? "~" + to.dropFirst(Fetches.home.count) : to
       names[id] = args["name"] as? String ?? "Download"
+      let size = (args["size"] as? NSNumber)?.int64Value ?? 0
       tasks { all in
         // Already on its way (from before Honu restarted): leave it.
         if all.contains(where: { $0.taskDescription == id }) { return result(nil) }
+        if let room = self.room, size > room {
+          self.paths[id] = nil
+          return result("noRoom")
+        }
         var request = URLRequest(url: url)
         for (k, v) in args["headers"] as? [String: String] ?? [:] {
           request.setValue(v, forHTTPHeaderField: k)
@@ -379,7 +388,7 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
         let task = (cellular ? self.anyNetwork : self.wifiOnly).downloadTask(with: request)
         task.taskDescription = id
         task.resume()
-        self.coming[id] = (0, 0)
+        self.coming[id] = (0, size)
         self.island()
         result(nil)
       }
@@ -394,6 +403,17 @@ class Fetches: NSObject, URLSessionDownloadDelegate {
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  /// Bytes a new download may take: what's free, less what's still coming and
+  /// a gigabyte the phone needs for itself.
+  private var room: Int64? {
+    let home = URL(fileURLWithPath: Fetches.home)
+    guard
+      let free = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        .volumeAvailableCapacityForImportantUsage
+    else { return nil }
+    return free - (1 << 30) - coming.values.reduce(0) { $0 + max(0, $1.total - $1.bytes) }
   }
 
   private func tasks(_ then: @escaping ([URLSessionTask]) -> Void) {

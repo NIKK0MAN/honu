@@ -6,11 +6,17 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honu/core/jellyfin/jellyfin_client.dart';
+import 'package:honu/core/jellyfin/live.dart';
+import 'package:honu/core/playback/parties.dart';
 import 'package:honu/core/playback/remote.dart';
+import 'package:honu/core/playback/sync_play.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
 import 'package:honu/features/onboarding/services.dart';
+import 'package:honu/features/player/party_corner.dart';
 import 'package:honu/features/player/player_page.dart';
+import 'package:honu/phone/phone_ui.dart' show PhoneLoading;
+import 'package:honu/ui/controls.dart';
 import 'package:honu/ui/focusable.dart';
 import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/plastic.dart';
@@ -82,7 +88,9 @@ class _FakeVideo extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   @override
   Future<void> setVolume(int playerId, double volume) async {}
   @override
-  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  Future<void> setPlaybackSpeed(int playerId, double speed) async =>
+      this.speed = speed;
+  double speed = 1;
   @override
   Future<void> dispose(int playerId) async => open.remove(playerId);
   @override
@@ -91,9 +99,81 @@ class _FakeVideo extends VideoPlayerPlatform with MockPlatformInterfaceMixin {
   Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox();
 }
 
+/// Plays by a clock: a jump takes [load] to land, sound and picture start a
+/// little late, and it says where it is a picture at a time.
+class _MovingVideo extends _FakeVideo {
+  _MovingVideo(this.now, this.load, {required this.saysAtOnce});
+  final DateTime Function() now;
+  final Duration load;
+
+  /// As the iPhone's player: a jump is "done" before it has landed.
+  final bool saysAtOnce;
+  int jumps = 0, pauses = 0;
+  double volume = 1;
+  Duration _from = Duration.zero;
+  DateTime? _since;
+
+  @override
+  Duration get position {
+    final since = _since;
+    if (since == null || !playing || now().isBefore(since)) return _from;
+    final ms = _from + now().difference(since) * speed;
+    return ms - Duration(milliseconds: ms.inMilliseconds % 41);
+  }
+
+  @override
+  set position(Duration to) => _from = to;
+
+  void _again([Duration after = Duration.zero]) {
+    final at = position, since = _since;
+    _from = at;
+    final next = now().add(after);
+    _since = since != null && since.isAfter(next) ? since : next;
+  }
+
+  @override
+  Future<void> play(int playerId) async {
+    if (playing) return;
+    _again(const Duration(milliseconds: 150));
+    playing = true;
+  }
+
+  @override
+  Future<void> pause(int playerId) async {
+    if (playing) pauses++;
+    _again();
+    playing = false;
+  }
+
+  @override
+  Future<void> seekTo(int playerId, Duration to) async {
+    jumps++;
+    _from = to;
+    _since = now().add(load);
+    if (!saysAtOnce) await Future<void>.delayed(load);
+  }
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {
+    _again();
+    this.speed = speed;
+  }
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async =>
+      this.volume = volume;
+}
+
 final _reports = <String, Map>{};
 Map? _askedHow;
 final _played = <String>[];
+var _parties = const <Map>[];
+
+/// What was asked of the watch party's group.
+final _group = <(String, String)>[];
+
+/// PlaybackInfo waits for it (a slow server).
+Completer<void>? _slow;
 Map<String, String>? _askedQuery;
 
 /// Where the server says credits start (null: it doesn't know).
@@ -103,6 +183,10 @@ Future<HttpServer> _fakeServer() async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((req) async {
     final body = await utf8.decoder.bind(req).join();
+    if (req.uri.path.startsWith('/SyncPlay/')) {
+      _group.add((req.uri.path, body));
+    }
+    if (req.uri.path.endsWith('/PlaybackInfo')) await _slow?.future;
     if (req.uri.path.startsWith('/Sessions/Playing')) {
       _reports[req.uri.path] = jsonDecode(body) as Map;
     }
@@ -120,6 +204,9 @@ Future<HttpServer> _fakeServer() async {
       req.response.write(
         'WEBVTT\n\n00:20:59.000 --> 00:21:30.000\n<i>Hello from the reef</i>\n',
       );
+    }
+    if (req.uri.path == '/HonuSocial/Parties') {
+      req.response.write(jsonEncode(_parties));
     }
     if (req.uri.path == '/Items/c9') {
       req.response.write(
@@ -201,6 +288,17 @@ Future<HttpServer> _fakeServer() async {
 }
 
 void main() {
+  setUpAll(() async {
+    for (final (family, file) in const [
+      ('DM Sans', 'DMSans-Variable'),
+      ('DM Mono', 'DMMono-Regular'),
+    ]) {
+      final font = await File('assets/fonts/$file.ttf').readAsBytes();
+      await (FontLoader(
+        family,
+      )..addFont(Future.value(ByteData.sublistView(font)))).load();
+    }
+  });
   setUpAll(() => HttpOverrides.global = null);
 
   testWidgets('Next episode keeps the phone sideways', (t) async {
@@ -258,6 +356,253 @@ void main() {
     await t.runAsync(server.close);
   });
 
+  testWidgets('a party plays on while someone joins; a real pause pauses', (
+    t,
+  ) async {
+    final video = _FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final server = (await t.runAsync(_fakeServer))!;
+    final jf = Jellyfin(
+      'http://127.0.0.1:${server.port}',
+      deviceId: 'd',
+      token: 't',
+      userId: 'u',
+    );
+    final live = StreamController<RemoteCommand>.broadcast(sync: true);
+    parties.attach(jf, live.stream);
+    void tell(String type, Object data) => live.add((
+      type: 'SyncPlayGroupUpdate',
+      data: {'GroupId': 'g1', 'Type': type, 'Data': data},
+    ));
+    void say(String command, Duration at) => live.add((
+      type: 'SyncPlayCommand',
+      data: {
+        'GroupId': 'g1',
+        'Command': command,
+        'When': DateTime.now().toUtc().toIso8601String(),
+        'PositionTicks': at.inMicroseconds * 10,
+        'PlaylistItemId': 'pl1',
+      },
+    ));
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    tell('GroupJoined', {'GroupId': 'g1'});
+    tell('PlayQueue', {
+      'Playlist': [
+        {'ItemId': 'm1', 'PlaylistItemId': 'pl1'},
+      ],
+      'PlayingItemIndex': 0,
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        theme: honuTheme(),
+        home: PlayerPage(
+          jellyfin: jf,
+          item: MediaItem({'Id': 'm1', 'Type': 'Movie'}),
+        ),
+      ),
+    );
+    await settle();
+    expect(video.playing, isFalse, reason: 'the group says when');
+    const at = Duration(minutes: 5);
+    say('Unpause', at);
+    await settle();
+    expect(video.playing, isTrue);
+
+    // Someone joins: the server pauses, then plays on a little behind.
+    video.position = at + const Duration(seconds: 1);
+    tell('UserJoined', 'Mika');
+    say('Pause', at);
+    await settle();
+    expect(video.playing, isTrue, reason: 'no pause seen');
+    say('Unpause', at);
+    await settle();
+    expect(video.playing, isTrue);
+    expect(video.position, at + const Duration(seconds: 1), reason: 'no jump');
+
+    // A moment's buffering is nobody else's business.
+    _played.clear();
+    for (final type in [
+      VideoEventType.bufferingStart,
+      VideoEventType.bufferingEnd,
+    ]) {
+      video._events.add(VideoEvent(eventType: type));
+      await settle();
+    }
+    expect(_played, isNot(contains('/SyncPlay/Buffering')));
+
+    say('Pause', at);
+    await settle();
+    expect(video.playing, isFalse, reason: 'someone paused');
+
+    // An app that has everyone wait: the pause comes after all.
+    say('Unpause', at);
+    await settle();
+    await t.pump(const Duration(milliseconds: 1300));
+    tell('UserJoined', 'Mika');
+    say('Pause', at);
+    await settle();
+    expect(video.playing, isTrue);
+    await t.pump(const Duration(seconds: 2));
+    await settle();
+    expect(video.playing, isFalse);
+
+    // Starting a party here: the film plays on while the group is made.
+    say('Unpause', at);
+    await settle();
+    await t.pump(const Duration(milliseconds: 1300));
+    parties.starting = true;
+    tell('PlayQueue', {
+      'Playlist': [
+        {'ItemId': 'm1', 'PlaylistItemId': 'pl2'},
+      ],
+      'PlayingItemIndex': 0,
+      'StartPositionTicks': at.inMicroseconds * 10,
+    });
+    await settle();
+    expect(video.playing, isTrue, reason: 'no pause for the host');
+    expect(_played, contains('/SyncPlay/Ready'));
+
+    await t.pumpWidget(const SizedBox());
+    parties.detach();
+    await t.pump(const Duration(seconds: 15));
+    await t.runAsync(live.close);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  // Both kinds of player, quick and slow: one says a jump is done when it is,
+  // the iPhone's at once, and says it's there while it still loads.
+  for (final (name, says, load) in [
+    ('waits', false, const Duration(milliseconds: 300)),
+    ('waits', false, const Duration(seconds: 3)),
+    ('says so at once', true, const Duration(milliseconds: 300)),
+    ('says so at once', true, const Duration(seconds: 3)),
+  ]) {
+    testWidgets('joining shows the loading mark until in step, then plays on '
+        '(a jump $name, ${load.inMilliseconds} ms)', (t) async {
+      final clock = t.binding.clock;
+      partyNow = clock.now;
+      addTearDown(() => partyNow = DateTime.now);
+      final video = _MovingVideo(clock.now, load, saysAtOnce: says);
+      VideoPlayerPlatform.instance = video;
+      final server = (await t.runAsync(_fakeServer))!;
+      final jf = Jellyfin(
+        'http://127.0.0.1:${server.port}',
+        deviceId: 'd',
+        token: 't',
+        userId: 'u',
+      );
+      final live = StreamController<RemoteCommand>.broadcast(sync: true);
+      parties.attach(jf, live.stream);
+      void tell(String type, Object data) => live.add((
+        type: 'SyncPlayGroupUpdate',
+        data: {'GroupId': 'g1', 'Type': type, 'Data': data},
+      ));
+      void say(String command, Duration at, DateTime when) => live.add((
+        type: 'SyncPlayCommand',
+        data: {
+          'GroupId': 'g1',
+          'Command': command,
+          'When': when.toUtc().toIso8601String(),
+          'PositionTicks': at.inMicroseconds * 10,
+          'PlaylistItemId': 'pl1',
+        },
+      ));
+      // A second in short steps: what's seen in each.
+      final seen = <({bool covered, Duration off})>[];
+      Future<void> go(int ms) async {
+        for (var i = 0; i < ms ~/ 50; i++) {
+          await t.pump(const Duration(milliseconds: 50));
+          final loading = find.byType(PhoneLoading).evaluate();
+          seen.add((
+            covered:
+                loading.isNotEmpty &&
+                (loading.single.widget as PhoneLoading).moving,
+            off: video.position - parties.at,
+          ));
+        }
+      }
+
+      const at = Duration(minutes: 5);
+      tell('GroupJoined', {'GroupId': 'g1'});
+      tell('PlayQueue', {
+        'Playlist': [
+          {'ItemId': 'm1', 'PlaylistItemId': 'pl1'},
+        ],
+        'PlayingItemIndex': 0,
+        'StartPositionTicks': at.inMicroseconds * 10,
+      });
+      say('Unpause', at, clock.now());
+      await t.pumpWidget(
+        MaterialApp(
+          theme: honuTheme(),
+          home: PlayerPage(
+            jellyfin: jf,
+            item: MediaItem({'Id': 'm1', 'Type': 'Movie'}),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await go(50);
+      }
+      expect(seen.last.covered, isTrue);
+      expect(video.volume, 0, reason: 'not heard either');
+      await go(14000);
+      final shown = seen.indexWhere((s) => !s.covered);
+      expect(shown, isNot(-1), reason: 'in step within 15 s');
+      final jumps = video.jumps;
+      expect(video.volume, greaterThan(0));
+
+      // Someone else joins: the server's clock stops for 800 ms.
+      final stopped = parties.at;
+      tell('UserJoined', 'Mika');
+      say('Pause', stopped, clock.now());
+      await go(300);
+      say(
+        'Unpause',
+        stopped,
+        clock.now().add(const Duration(milliseconds: 500)),
+      );
+      await go(40000);
+      // Never again a loading mark, a stop or a jump, and always in step.
+      for (final s in seen.skip(shown)) {
+        expect(s.covered, isFalse);
+        expect(s.off.abs(), lessThan(const Duration(milliseconds: 100)));
+      }
+      expect(video.jumps, jumps);
+      expect(video.pauses, 0);
+      expect(parties.gliding, Duration.zero, reason: 'the server\u2019s clock');
+
+      // Someone jumps ahead, then pauses while it still loads: paused there,
+      // and seen.
+      say('Unpause', at * 3, clock.now());
+      await go(200);
+      expect(seen.last.covered, isTrue);
+      say('Pause', at * 3, clock.now());
+      await go(6000);
+      expect(seen.last.covered, isFalse);
+      expect(video.playing, isFalse);
+      expect(video._from, at * 3);
+      expect(video.volume, greaterThan(0));
+
+      await t.pumpWidget(const SizedBox());
+      parties.detach();
+      jf.close();
+      await t.runAsync(server.close);
+    });
+  }
+
   testWidgets('the end of a film closes its page only, controls up or not', (
     t,
   ) async {
@@ -299,6 +644,173 @@ void main() {
     jf.close();
     await t.runAsync(server.close);
   });
+
+  testWidgets(
+    'who joins and leaves the party shows at the top right, any window',
+    (t) async {
+      desktopLayout = true;
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1440, 900);
+      addTearDown(() {
+        desktopLayout = phoneLayout = false;
+        _parties = const [];
+        t.view.reset();
+      });
+      VideoPlayerPlatform.instance = _FakeVideo();
+      final server = (await t.runAsync(_fakeServer))!;
+      final jf = Jellyfin(
+        'http://127.0.0.1:${server.port}',
+        deviceId: 'd',
+        token: 't',
+        userId: 'u',
+      );
+      final live = StreamController<RemoteCommand>.broadcast(sync: true);
+      void members(List<String> names) => _parties = [
+        {
+          'Id': 'p1',
+          'Host': {'Id': 'h', 'Name': 'Alex'},
+          'GroupId': 'g1',
+          'Role': 'host',
+          'Members': [
+            for (final n in names) {'Id': n, 'Name': n},
+          ],
+        },
+      ];
+      members(['Mika', 'Theodora', 'Kai', 'Noor', 'Sam']);
+      parties.attach(jf, live.stream);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: honuTheme(),
+          home: PlayerPage(
+            jellyfin: jf,
+            item: MediaItem({
+              'Id': 'm1',
+              'Type': 'Movie',
+              'Name': 'The Long Way Round the Lighthouse',
+              'ProductionYear': 2024,
+            }),
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 10; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await t.pump(const Duration(milliseconds: 20));
+        }
+      }
+
+      // From here, not from [runAsync]: the timers it starts go by the
+      // test's clock.
+      Future<void> look() {
+        unawaited(parties.lookNow());
+        return settle();
+      }
+
+      await settle();
+      await look();
+      for (final (size, phone) in const [
+        (Size(1440, 900), false),
+        (Size(844, 390), true),
+        (Size(420, 860), true),
+      ]) {
+        phoneLayout = phone;
+        t.view.physicalSize = size;
+        members(['Mika', 'Kai']);
+        await look();
+        await t.pump(const Duration(seconds: 5)); // the controls are gone
+        await t.pump(const Duration(seconds: 1));
+
+        members(['Mika', 'Kai', 'Theodora']);
+        await look();
+        await t.pump(const Duration(milliseconds: 300));
+        await t.pump(const Duration(milliseconds: 200));
+        await settle();
+        await t.pump(const Duration(milliseconds: 400));
+        expect(find.text('THEODORA JOINED THE PARTY'), findsOneWidget);
+        expect(find.bySemanticsLabel('Theodora'), findsOneWidget);
+
+        members(['Mika', 'Kai']);
+        await look();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 600));
+        final line = find.text('THEODORA LEFT THE PARTY');
+        expect(line, findsOneWidget);
+        expect(
+          t
+              .widget<AnimatedOpacity>(
+                find
+                    .ancestor(of: line, matching: find.byType(AnimatedOpacity))
+                    .first,
+              )
+              .opacity,
+          1,
+        );
+        // Opposite the back button: as tall, level with it, as far in.
+        final back = t.getRect(find.byType(HonuIconButton));
+        final host = t.getRect(find.bySemanticsLabel('Alex').first);
+        expect(host.center.dy, moreOrLessEquals(back.center.dy, epsilon: 0.5));
+        expect(
+          size.width - host.center.dx,
+          moreOrLessEquals(back.center.dx, epsilon: 0.5),
+        );
+        await t.pump(const Duration(milliseconds: 250));
+        await t.pump(const Duration(milliseconds: 300));
+        await t.pump(const Duration(milliseconds: 300));
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pump();
+        expect(find.bySemanticsLabel('Theodora'), findsNothing);
+        await t.pump(const Duration(seconds: 3));
+        await settle(); // one line goes, then the next comes
+        await settle();
+        expect(line, findsNothing);
+        expect(find.text('3 WATCHING'), findsOneWidget);
+
+        // More than fit: "+N" ends the row; never "+1", which takes a face's
+        // place.
+        members(['Mika', 'Kai', for (var i = 0; i < 9; i++) 'Guest $i']);
+        await look();
+        await t.pump(const Duration(milliseconds: 500));
+        await settle();
+        await t.pump(const Duration(milliseconds: 600));
+        final faces = switch (size.width) {
+          1440 => 5,
+          _ => 2,
+        };
+        expect(find.text('+${12 - faces}'), findsOneWidget);
+        expect(t.getRect(find.byType(PartyCorner)).left, greaterThan(100));
+        members(
+          ['Mika', 'Kai', 'Guest 0', 'Guest 1', 'Guest 2'].take(faces).toList(),
+        );
+        await look();
+        await t.pump(const Duration(milliseconds: 1300));
+        await settle();
+        await t.pump(const Duration(seconds: 4));
+        await settle();
+        expect(find.textContaining('+'), findsNothing);
+      }
+      await t.pump(const Duration(seconds: 5));
+      _parties = const [];
+      await look();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.text('THE PARTY ENDED'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 700));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(seconds: 4));
+      await settle();
+      await settle();
+      expect(find.text('THE PARTY ENDED'), findsNothing);
+
+      await t.pumpWidget(const SizedBox());
+      parties.detach();
+      await t.pump(const Duration(seconds: 15));
+      await t.runAsync(live.close);
+      jf.close();
+      await t.runAsync(server.close);
+    },
+  );
 
   testWidgets('a phone: taps hide and show the pod; buttons light only while '
       'pressed', (t) async {
@@ -718,6 +1230,181 @@ void main() {
     jf.close();
     await t.runAsync(server.close);
   });
+
+  testWidgets('Skip credits to the very end closes the film', (t) async {
+    _credits = const Duration(minutes: 55);
+    addTearDown(() => _credits = null);
+    final video = _FakeVideo();
+    final (jf, server) = await openLeft(t, video);
+    await settle(t);
+    video.position = const Duration(minutes: 55, seconds: 5);
+    await t.pump(const Duration(milliseconds: 600));
+    await settle(t);
+    await t.tap(find.text('Skip credits'));
+    await settle(t);
+    await t.pump(const Duration(seconds: 1));
+    expect(video._made, 1, reason: 'not opened again');
+    expect(find.byType(PlayerPage), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('Stop from another device closes the player at once', (t) async {
+    final video = _FakeVideo();
+    final (jf, server) = await openLeft(t, video);
+    await settle(t);
+    filmCommands!((type: 'Playstate', data: {'Command': 'Stop'}));
+    await settle(t);
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(PlayerPage), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  testWidgets('skipping while a party\'s film loads moves nobody', (t) async {
+    _slow = Completer();
+    addTearDown(() => _slow = null);
+    final live = StreamController<RemoteCommand>.broadcast(sync: true);
+    final video = _FakeVideo();
+    final (jf, server) = await openLeft(t, video);
+    parties.attach(jf, live.stream);
+    live.add((
+      type: 'SyncPlayGroupUpdate',
+      data: {
+        'GroupId': 'g1',
+        'Type': 'GroupJoined',
+        'Data': {'GroupId': 'g1'},
+      },
+    ));
+    live.add((
+      type: 'SyncPlayGroupUpdate',
+      data: {
+        'GroupId': 'g1',
+        'Type': 'PlayQueue',
+        'Data': {
+          'Playlist': [
+            {'ItemId': 'm1', 'PlaylistItemId': 'pl1'},
+          ],
+          'PlayingItemIndex': 0,
+        },
+      },
+    ));
+    await settle(t);
+    expect(parties.inParty, isTrue);
+    bool seeked() => _group.any((g) => g.$1 == '/SyncPlay/Seek');
+    void seek() => filmCommands!((
+      type: 'Playstate',
+      data: {'Command': 'Seek', 'SeekPositionTicks': 6000000000},
+    ));
+    _group.clear();
+    seek();
+    await settle(t);
+    expect(seeked(), isFalse);
+    _slow!.complete();
+    await settle(t);
+    seek();
+    await settle(t);
+    expect(seeked(), isTrue, reason: 'loaded: everyone moves');
+    await t.pumpWidget(const SizedBox());
+    parties.detach();
+    await settle(t);
+    await t.pump(const Duration(seconds: 15));
+    await t.runAsync(live.close);
+    jf.close();
+    await t.runAsync(server.close);
+  });
+
+  for (final last in [true, false]) {
+    testWidgets('a party\'s episode ends, ${last ? 'the last' : 'one more'} '
+        'in its queue', (t) async {
+      _group.clear();
+      t.view.physicalSize = const Size(1920, 1080);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final video = _FakeVideo();
+      VideoPlayerPlatform.instance = video;
+      final server = (await t.runAsync(_fakeServer))!;
+      final jf = Jellyfin(
+        'http://127.0.0.1:${server.port}',
+        deviceId: 'd',
+        token: 't',
+        userId: 'u',
+      );
+      final live = StreamController<RemoteCommand>.broadcast(sync: true);
+      parties.attach(jf, live.stream);
+      live.add((
+        type: 'SyncPlayGroupUpdate',
+        data: {
+          'GroupId': 'g1',
+          'Type': 'GroupJoined',
+          'Data': {'GroupId': 'g1'},
+        },
+      ));
+      live.add((
+        type: 'SyncPlayGroupUpdate',
+        data: {
+          'GroupId': 'g1',
+          'Type': 'PlayQueue',
+          'Data': {
+            'Playlist': [
+              {'ItemId': 'e24', 'PlaylistItemId': 'pl1'},
+              if (!last) {'ItemId': 'e25', 'PlaylistItemId': 'pl2'},
+            ],
+            'PlayingItemIndex': 0,
+          },
+        },
+      ));
+      await t.pumpWidget(
+        MaterialApp(
+          theme: honuTheme(),
+          home: PlayerPage(
+            jellyfin: jf,
+            // (e25 follows it in the library either way.)
+            item: MediaItem({'Id': 'e24', 'Type': 'Episode', 'SeriesId': 's1'}),
+          ),
+        ),
+      );
+      await settle(t);
+      live.add((
+        type: 'SyncPlayCommand',
+        data: {
+          'GroupId': 'g1',
+          'Command': 'Unpause',
+          'When': DateTime.now().toUtc().toIso8601String(),
+          'PositionTicks': 35750000000, // 59:35
+          'PlaylistItemId': 'pl1',
+        },
+      ));
+      await settle(t);
+      video.position = const Duration(minutes: 59, seconds: 35);
+      await t.pump(const Duration(milliseconds: 600));
+      await settle(t);
+      expect(find.text('NEXT UP'), last ? findsNothing : findsOneWidget);
+      video.position = const Duration(minutes: 59, seconds: 59);
+      await t.pump(const Duration(milliseconds: 600));
+      video._events.add(VideoEvent(eventType: VideoEventType.completed));
+      await settle(t);
+      await t.pump(const Duration(seconds: 1));
+      final next = _group.where((g) => g.$1 == '/SyncPlay/NextItem').length;
+      expect(next, last ? 0 : 1);
+      expect(
+        find.byType(PlayerPage),
+        last ? findsNothing : findsOneWidget,
+        reason: last ? 'closed, as when alone' : 'the next one comes',
+      );
+      await t.pumpWidget(const SizedBox());
+      parties.detach();
+      await settle(t);
+      await t.pump(const Duration(seconds: 15));
+      await t.runAsync(live.close);
+      jf.close();
+      await t.runAsync(server.close);
+    });
+  }
 
   testWidgets('changing tracks twice quickly: one player, same place', (
     t,

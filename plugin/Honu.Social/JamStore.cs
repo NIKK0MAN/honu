@@ -18,7 +18,7 @@ public sealed class JamStore
     /// <summary>Commands kept for a host that isn't picking them up.</summary>
     public const int WaitingMax = 200;
 
-    private static readonly string[] Kinds = ["Add", "PlayPause", "Next", "Previous", "Move", "Volume"];
+    private static readonly string[] Kinds = ["Add", "PlayPause", "Next", "Previous", "Volume"];
 
     private readonly object _lock = new();
     private readonly Func<DateTime> _now;
@@ -93,6 +93,16 @@ public sealed class JamStore
             if (!_jams.TryGetValue(id, out var jam) || jam.Host != host)
             {
                 return null;
+            }
+
+            // Not said again: the queue is as it was.
+            if (state.Items is null)
+            {
+                state.Items = jam.State.Items;
+            }
+            else if (!state.Items.Select(i => (i.ItemId, i.AddedBy)).SequenceEqual(jam.State.Items!.Select(i => (i.ItemId, i.AddedBy))))
+            {
+                jam.ItemsRev = Guid.NewGuid();
             }
 
             jam.State = state;
@@ -183,8 +193,8 @@ public sealed class JamStore
 
     /// <summary>
     /// A command for the host's device: Add (songs, by anyone in the jam);
-    /// PlayPause, Next, Previous, Move, Volume (only when the host lets
-    /// guests control).
+    /// PlayPause, Next, Previous, Volume (only when the host lets guests
+    /// control).
     /// </summary>
     /// <returns>Whether it was taken.</returns>
     public bool Command(Guid id, Guid user, JamCommand command)
@@ -205,7 +215,7 @@ public sealed class JamStore
             if (!Kinds.Contains(command.Kind)
                 || (command.Kind == "Add" && !(command.ItemIds?.Length > 0))
                 // With what's queued and waiting: the host gets it every few seconds.
-                || (command.Kind == "Add" ? jam.State.Items.Length : 0) + jam.Commands.Sum(c => c.ItemIds?.Length ?? 0) + (command.ItemIds?.Length ?? 0) > QueueStore.SongsMax
+                || (command.Kind == "Add" ? jam.State.Items!.Length : 0) + jam.Commands.Sum(c => c.ItemIds?.Length ?? 0) + (command.ItemIds?.Length ?? 0) > QueueStore.SongsMax
                 // The host's Honu asks the server for these by id: nothing else goes in.
                 || command.ItemIds?.All(QueueStore.IsId) == false
                 || jam.Commands.Count >= WaitingMax)
@@ -279,6 +289,9 @@ public sealed class Jam
     /// <summary>Gets or sets the host's queue and place.</summary>
     public JamState State { get; set; } = new();
 
+    /// <summary>Gets or sets the queue's mark: a new one each time its songs change.</summary>
+    public Guid ItemsRev { get; set; } = Guid.NewGuid();
+
     /// <summary>Gets or sets when the host was last heard from.</summary>
     public DateTime HostSeen { get; set; }
 
@@ -299,6 +312,7 @@ public sealed class Jam
         Members = new(Members),
         Invited = new(Invited),
         State = State,
+        ItemsRev = ItemsRev,
         HostSeen = HostSeen,
     };
 }
@@ -306,16 +320,17 @@ public sealed class Jam
 /// <summary>The host's queue, place and play state.</summary>
 public sealed class JamState
 {
-    /// <summary>Gets or sets the queued songs, in order.</summary>
+    /// <summary>Gets or sets the queued songs, in order (null in a host's check-in: as before).</summary>
     // shortcut: past the limit left out, not refused, so a long queue can
     // still be a jam; guests don't see the rest.
-    public JamSong[] Items
+    // (Said to be nullable, or the server refuses a check-in without it.)
+    public JamSong[]? Items
     {
         get => _items;
-        set => _items = value?.Length > QueueStore.SongsMax ? value[..QueueStore.SongsMax] : value!;
+        set => _items = value?.Length > QueueStore.SongsMax ? value[..QueueStore.SongsMax] : value;
     }
 
-    private JamSong[] _items = Array.Empty<JamSong>();
+    private JamSong[]? _items = Array.Empty<JamSong>();
 
     /// <summary>Gets a value indicating whether every song is there with a real id: guests' Honus ask for them.</summary>
     internal bool Valid => Items?.All(s => QueueStore.IsId(s?.ItemId)) == true;
@@ -352,17 +367,11 @@ public sealed class JamCommand
     /// <summary>Gets or sets who asked (set by the server).</summary>
     public Guid By { get; set; }
 
-    /// <summary>Gets or sets Add, PlayPause, Next, Previous, Move or Volume.</summary>
+    /// <summary>Gets or sets Add, PlayPause, Next, Previous or Volume.</summary>
     public string Kind { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the songs to add (Add).</summary>
     public string[] ItemIds { get; set; } = Array.Empty<string>();
-
-    /// <summary>Gets or sets the queue place to move from (Move).</summary>
-    public int From { get; set; }
-
-    /// <summary>Gets or sets the queue place to move to (Move).</summary>
-    public int To { get; set; }
 
     /// <summary>Gets or sets the volume to set, 0 to 100 (Volume).</summary>
     public int Volume { get; set; }

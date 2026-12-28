@@ -17,6 +17,7 @@ import '../../core/image_store.dart' show serverImage;
 import '../../core/jellyfin/jellyfin_client.dart';
 import '../../core/playback/jams.dart';
 import '../../core/playback/parties.dart';
+import '../../phone/phone_ui.dart' show phoneWide;
 import '../../ui/controls.dart';
 import '../../ui/focusable.dart';
 import '../../ui/icons.dart';
@@ -78,8 +79,8 @@ double get _nestTop => _podTop + (13.667 - podPerchSize / 2) * podScale;
 
 // As the mini player's disc and pill.
 const _fade = Duration(milliseconds: 150);
-const _move = Duration(milliseconds: 300);
-const _curve = Curves.easeInOutCubic;
+const presenceMove = Duration(milliseconds: 300);
+const presenceCurve = Curves.easeInOutCubic;
 
 /// Your own avatar's id among the people shown.
 const _meId = '';
@@ -151,6 +152,40 @@ class PresenceState extends State<Presence> {
   /// A jam to join, shown as its host's pod (while no other pod is open).
   _Invite? get _offer => _open == null ? _invite() : null;
 
+  /// Joins, and says why if it couldn't.
+  Future<void> _tryJoin(String what, Future<String?> joining) async {
+    final problem = await joining;
+    if (problem == null || !mounted) return;
+    // A phone: up from the bottom in its plastic, as its sheets.
+    if (phoneLayout) {
+      showPhoneSheet<void>(
+        context,
+        (_) => PhoneSheet(
+          eyebrow: what,
+          title: 'Couldn’t join',
+          children: [
+            Text(
+              problem,
+              style: HonuPhoneText.body.copyWith(
+                color: context.colors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    showHonuSheet<void>(
+      context,
+      HonuMessage(
+        icon: HonuIcons.users,
+        compact: true,
+        title: 'Couldn’t join',
+        body: problem,
+      ),
+    );
+  }
+
   /// A watch party invite first (Figma 16b), else a jam (11l). None in
   /// Do not disturb; a live one shows again when you're back.
   _Invite? _invite() {
@@ -160,38 +195,7 @@ class PresenceState extends State<Presence> {
         hostId: p.hostId,
         hostName: p.hostName,
         line: p.title.isEmpty ? 'Watch party' : 'Watch party · ${p.title}',
-        join: () async {
-          final problem = await parties.join(p);
-          if (problem == null || !mounted) return;
-          // A phone: up from the bottom in its plastic, as its sheets.
-          if (phoneLayout) {
-            showPhoneSheet<void>(
-              context,
-              (_) => PhoneSheet(
-                eyebrow: 'Watch party',
-                title: 'Couldn’t join',
-                children: [
-                  Text(
-                    problem,
-                    style: HonuPhoneText.body.copyWith(
-                      color: context.colors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            );
-            return;
-          }
-          showHonuSheet<void>(
-            context,
-            HonuMessage(
-              icon: HonuIcons.users,
-              compact: true,
-              title: 'Couldn’t join',
-              body: problem,
-            ),
-          );
-        },
+        join: () => _tryJoin('Watch party', parties.join(p)),
         decline: () => parties.decline(p),
       );
     }
@@ -200,7 +204,7 @@ class PresenceState extends State<Presence> {
         hostId: o.jam.hostId,
         hostName: o.jam.hostName,
         line: o.invited ? 'Started a jam' : 'Jam nearby',
-        join: () => jams.join(o.jam),
+        join: () => _tryJoin('Jam', jams.join(o.jam)),
         decline: () => jams.dismiss(o.jam),
       );
     }
@@ -223,13 +227,14 @@ class PresenceState extends State<Presence> {
   final _leaving = <String>{};
 
   /// At most this many friends in the row; a "+N" bead past them shows
-  /// the next ones (and, after the last, the first again).
+  /// the next ones (and, after the last, the first again). With it and
+  /// yours, a full row is a third of a wide window and half of a phone.
   int get _max {
-    if (phoneLayout) return 3;
+    if (phoneLayout) return phoneWide(context) ? 5 : 3;
     if (!narrowDesktop(context)) return 5;
     // What's left right of the nav, open to type in and with Downloads (912
-    // in all), but for your bead and the "+N".
-    final room = MediaQuery.sizeOf(context).width - 96 - _meBead - 912;
+    // in all) and a gap, but for your bead and the "+N".
+    final room = MediaQuery.sizeOf(context).width - 96 - _meBead - 912 - 36;
     return (room ~/ _beadStep - 1).clamp(1, 5);
   }
 
@@ -244,12 +249,13 @@ class PresenceState extends State<Presence> {
   /// The friends in the row now (this page of [_present]).
   List<String> get _visible {
     final all = _present;
-    if (all.length <= _max) return all;
+    if (!_overflow) return all;
     final start = _page * _max < all.length ? _page * _max : 0;
     return all.sublist(start, (start + _max).clamp(0, all.length));
   }
 
-  bool get _overflow => _present.length > _max;
+  /// (One more than fits takes the "+N"'s own place.)
+  bool get _overflow => _present.length > _max + 1;
 
   void _nextPage() => setState(
     () => _page = (_page + 1) * _max < _present.length ? _page + 1 : 0,
@@ -299,7 +305,7 @@ class PresenceState extends State<Presence> {
   void _comeForward(String id, [VoidCallback? then]) {
     _step?.cancel();
     setState(() => _pill = false);
-    void pill() => _step = Timer(_move, () {
+    void pill() => _step = Timer(presenceMove, () {
       if (!mounted) return;
       setState(() => _pill = true);
       then?.call();
@@ -320,7 +326,7 @@ class PresenceState extends State<Presence> {
     _step = Timer(PodFade.time, () {
       if (!mounted) return;
       setState(() => _placed = null);
-      _step = Timer(_move, () {
+      _step = Timer(presenceMove, () {
         if (!mounted) return;
         setState(done);
         // An invite waiting behind the pod that just closed.
@@ -414,7 +420,7 @@ class PresenceState extends State<Presence> {
       if (_showing && (_friendNodes[f.id]?.hasFocus ?? false)) {
         _me.requestFocus();
       }
-      Timer(_move, () {
+      Timer(presenceMove, () {
         if (!mounted || !_leaving.remove(f.id)) return;
         setState(() => _shown.removeWhere((s) => s.id == f.id));
         WidgetsBinding.instance.addPostFrameCallback(
@@ -641,10 +647,19 @@ class PresenceState extends State<Presence> {
                   tween: Tween(
                     end: (_visible.length + (_overflow ? 1 : 0)).toDouble(),
                   ),
-                  duration: _move,
-                  curve: _curve,
+                  duration: presenceMove,
+                  curve: presenceCurve,
                   builder: (context, n, _) => CustomPaint(
-                    painter: _Beads(n, context.colors.surfaceFloat),
+                    painter: PresenceBeads(
+                      n,
+                      context.colors.surfaceFloat,
+                      radius: _bead / 2,
+                      at: (k) => Offset(_beadCentre(k), 95),
+                      yours: (
+                        Offset(_meBeadLeft + _meBead / 2, 95),
+                        _meBead / 2,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -654,7 +669,7 @@ class PresenceState extends State<Presence> {
             _place(
               f.id,
               places[f.id]!,
-              _Person(
+              PresenceFace(
                 key: ValueKey(f.id),
                 name: f.name,
                 status: f.status,
@@ -675,23 +690,11 @@ class PresenceState extends State<Presence> {
             _place(
               '+',
               _moreRect,
-              _Person(
+              PresenceFace(
                 key: const ValueKey('+'),
                 name: '',
                 status: null,
-                face: (_) => ColoredBox(
-                  color: context.colors.surfaceFloat,
-                  child: Center(
-                    child: Text(
-                      '+${_present.length - _visible.length}',
-                      style:
-                          (phoneLayout
-                                  ? HonuPhoneText.body
-                                  : HonuText.tileTitle)
-                              .copyWith(color: context.colors.textPrimary),
-                    ),
-                  ),
-                ),
+                face: (_) => MoreFace(_present.length - _visible.length),
                 focusNode: _more,
                 leaving: center != null,
                 grows: true,
@@ -703,7 +706,7 @@ class PresenceState extends State<Presence> {
           _place(
             _meId,
             places[_meId]!,
-            _Person(
+            PresenceFace(
               key: const ValueKey(_meId),
               name: myName,
               status: _social.available ? _social.mine : null,
@@ -742,8 +745,8 @@ class PresenceState extends State<Presence> {
       AnimatedPositioned.fromRect(
         key: ValueKey('at $id'),
         rect: rect,
-        duration: _move,
-        curve: _curve,
+        duration: presenceMove,
+        curve: presenceCurve,
         // A jam to join: only its buttons take focus.
         child: TouchArea(
           // Up and down only: friends sit side by side.
@@ -774,11 +777,11 @@ class PresenceState extends State<Presence> {
   }
 }
 
-/// One avatar: fills its place (which animates its size), keeps its status
+/// One avatar (here, and in the player's watch party): fills its place (which animates its size), keeps its status
 /// ring, pops in when it arrives and fades as it leaves. Focus: a cream
 /// ring outside a dark gap, and a slight grow in the row.
-class _Person extends StatefulWidget {
-  const _Person({
+class PresenceFace extends StatefulWidget {
+  const PresenceFace({
     super.key,
     required this.name,
     required this.status,
@@ -804,10 +807,10 @@ class _Person extends StatefulWidget {
   final bool nested;
 
   @override
-  State<_Person> createState() => _PersonState();
+  State<PresenceFace> createState() => _PresenceFaceState();
 }
 
-class _PersonState extends State<_Person> {
+class _PresenceFaceState extends State<PresenceFace> {
   bool _arrived = false;
 
   @override
@@ -824,10 +827,10 @@ class _PersonState extends State<_Person> {
     final here = _arrived && !widget.leaving;
     return AnimatedOpacity(
       opacity: here ? 1 : 0,
-      duration: _move,
+      duration: presenceMove,
       child: AnimatedScale(
         scale: here ? 1 : 0.4,
-        duration: _move,
+        duration: presenceMove,
         // A small bounce arriving; leaving just shrinks away.
         curve: widget.leaving ? Curves.easeIn : Curves.easeOutBack,
         child: ExcludeFocus(
@@ -843,16 +846,6 @@ class _PersonState extends State<_Person> {
                 scale: focused && widget.grows ? 1.12 : 1,
                 duration: const Duration(milliseconds: 150),
                 child: Container(
-                  foregroundDecoration: focused
-                      ? BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: c.focusFill,
-                            width: HonuEffects.ringWidth,
-                            strokeAlign: BorderSide.strokeAlignOutside,
-                          ),
-                        )
-                      : null,
                   decoration: focused && !widget.grows
                       ? BoxDecoration(
                           shape: BoxShape.circle,
@@ -867,6 +860,7 @@ class _PersonState extends State<_Person> {
                     name: widget.name,
                     diameter: box.maxWidth,
                     status: widget.status,
+                    focused: focused,
                     image: widget.face(box.maxWidth.round().clamp(44, 130)),
                   ),
                 ),
@@ -879,29 +873,35 @@ class _PersonState extends State<_Person> {
   }
 }
 
-/// The row's beads (Figma "Soft · Avatar beads", B cluster): yours, as
-/// tall as the nav bar, and [n] friends' beads to its left, one soft
-/// layer joined by curved necks; an open one is the pod. [n] animates: the outermost
-/// bead grows in or shrinks away.
-class _Beads extends CustomPainter {
-  _Beads(this.n, this.base);
+/// The row's beads (Figma "Soft · Avatar beads", B cluster): [yours], as
+/// tall as the nav bar, and [n] friends' beads to its left ([at] their
+/// centres), one soft layer joined by curved necks; an open one is the pod.
+/// [n] animates: the outermost bead grows in or shrinks away. The player's
+/// watch party has the same, without [yours].
+class PresenceBeads extends CustomPainter {
+  PresenceBeads(
+    this.n,
+    this.base, {
+    required this.radius,
+    required this.at,
+    this.yours,
+  });
   final double n;
   final Color base;
+  final double radius;
+  final Offset Function(int k) at;
+  final (Offset, double)? yours;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    const y = 95.0;
-    final me = Offset(_meBeadLeft + _meBead / 2, y);
-    final beads = <(Offset, double)>[(me, _meBead / 2)];
-    for (var k = 0; k < n.ceil(); k++) {
-      final grow = (n - k).clamp(0.0, 1.0);
-      beads.add((Offset(_beadCentre(k), y), _bead / 2 * grow));
-    }
-    paintBeads(canvas, beads, base);
-  }
+  void paint(Canvas canvas, Size size) => paintBeads(canvas, [
+    ?yours,
+    for (var k = 0; k < n.ceil(); k++)
+      (at(k), radius * (n - k).clamp(0.0, 1.0)),
+  ], base);
 
   @override
-  bool shouldRepaint(_Beads old) => old.n != n || old.base != base;
+  bool shouldRepaint(PresenceBeads old) =>
+      old.n != n || old.base != base || old.radius != radius;
 }
 
 /// Figma 15, the pill. Playing something: its picture (the show's

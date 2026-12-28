@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../core/jellyfin/jellyfin_client.dart';
+import '../../core/playback/keep_awake.dart';
 import '../../core/session/settings.dart';
 import '../../ui/blurhash.dart';
 import '../../ui/controls.dart';
@@ -82,12 +83,19 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// The EPUB laid out into pages, for the text settings in [_laidFor].
   List<_Laid> _laid = const [];
-  Object? _laidFor;
+  _Look? _laidFor;
 
   /// The window is being dragged: laid out once it's still (every page of a
   /// long book, each pixel, would hold the window up).
   Timer? _still;
   bool _isStill = false, _laidOnPhone = false;
+
+  /// The text settings a long book is being laid out for, a little each
+  /// frame; the pages before it show until it's done.
+  _Look? _layingFor;
+
+  /// Letters that take longer to lay out than a frame or two.
+  static const _long = 150000;
 
   /// The page turning: from the spread at [_turnFrom] to the one at [_left].
   late final _turn = AnimationController(
@@ -133,6 +141,8 @@ class _ReaderPageState extends State<ReaderPage>
     scheduleMicrotask(_savePlace);
     _hide?.cancel();
     _still?.cancel();
+    _reading?.cancel();
+    keepAwake(this, false);
     _turn.dispose();
     _pageNode.dispose();
     _textNode.dispose();
@@ -257,6 +267,7 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// The spread holding [page].
   void _show(int page, {bool animate = true}) {
+    if (_pageCount == 0) return; // still being laid out: the place stays
     final to = (page.clamp(0, math.max(0, _pageCount - 1)) ~/ _step) * _step;
     if (to == _left) return;
     _at = null;
@@ -273,8 +284,15 @@ class _ReaderPageState extends State<ReaderPage>
     _savePlace();
   }
 
+  /// The screen stays on while you read: ten minutes from the last press
+  /// (fallen asleep, it locks).
+  Timer? _reading;
+
   /// The pod shows for a few seconds after any press, then fades away.
   void _wake() {
+    keepAwake(this, true);
+    _reading?.cancel();
+    _reading = Timer(const Duration(minutes: 10), () => keepAwake(this, false));
     _hide?.cancel();
     if (!_podShown) setState(() => _podShown = true);
     _hide = Timer(const Duration(seconds: 4), () {
@@ -509,13 +527,16 @@ class _ReaderPageState extends State<ReaderPage>
       return;
     }
     final key = (
-      styles.body.fontSize,
-      styles.body.height,
-      scaler,
-      textHeight,
-      width,
+      size: styles.body.fontSize!,
+      spacing: styles.body.height!,
+      scaler: scaler,
+      textHeight: textHeight,
+      width: width,
     );
-    if (key == _laidFor) return;
+    if (key == _laidFor) {
+      _layingFor = null; // (back to these before the others were done)
+      return;
+    }
     if (phoneWindow && _laidOnPhone && !_isStill && _goTo == null) {
       _still?.cancel();
       _still = Timer(const Duration(milliseconds: 200), () {
@@ -526,10 +547,52 @@ class _ReaderPageState extends State<ReaderPage>
     }
     _still?.cancel();
     _isStill = false;
+    if (key == _layingFor) return;
+    final pages = <_Laid>[];
+    final work = _paginate(
+      pages,
+      chapters,
+      styles,
+      scaler,
+      textHeight,
+      width,
+    ).iterator;
+    var letters = 0;
+    for (final c in chapters) {
+      for (final b in c.blocks) {
+        letters += b.text.length;
+      }
+    }
+    if (letters < _long) {
+      while (work.moveNext()) {}
+      _layingFor = null;
+      _laidOut(pages, key);
+      return;
+    }
+    _layingFor = key;
+    void some() {
+      if (!mounted || _layingFor != key) return;
+      final time = Stopwatch()..start();
+      while (work.moveNext()) {
+        if (time.elapsedMilliseconds < 8) continue;
+        Timer(const Duration(milliseconds: 4), some); // let a frame through
+        return;
+      }
+      setState(() {
+        _layingFor = null;
+        _laidOut(pages, key);
+      });
+    }
+
+    Timer.run(some);
+  }
+
+  /// The book's new [pages], laid out for [key]: open where you were.
+  void _laidOut(List<_Laid> pages, _Look key) {
     _laidOnPhone = phoneLayout;
     final keep = _goTo ?? _at ?? (_laid.isEmpty ? null : _place);
     _at = keep;
-    _laid = _paginate(chapters, styles, scaler, textHeight, width);
+    _laid = pages;
     _laidFor = key;
     _goTo = null;
     if (keep != null) {
@@ -616,12 +679,13 @@ class _ReaderPageState extends State<ReaderPage>
                 left: left ? _outer : _inner,
                 top: _textTop,
                 width: _textWidth,
-                height: textHeight,
+                height: _laidFor!.textHeight,
                 child: _PageText(
                   chapter: chapter,
                   number: laid.chapter + 1,
                   slices: laid.slices,
                   styles: styles,
+                  look: _laidFor!,
                 ),
               ),
               Positioned(
@@ -677,7 +741,7 @@ class _ReaderPageState extends State<ReaderPage>
                       body: problem,
                       actions: [_leave(context)],
                     )
-                  else if (chapters == null)
+                  else if (chapters == null || _pageCount == 0)
                     const Center(child: PhoneLoading())
                   else
                     Actions(
@@ -980,14 +1044,14 @@ class _ReaderPageState extends State<ReaderPage>
               Positioned(
                 left: side,
                 top: textTop,
-                width: width,
-                height: textHeight,
+                width: _laidFor!.width,
+                height: _laidFor!.textHeight,
                 child: _PageText(
                   chapter: chapters[laid.chapter],
                   number: laid.chapter + 1,
                   slices: laid.slices,
                   styles: styles,
-                  width: width,
+                  look: _laidFor!,
                 ),
               ),
             ],
@@ -1038,7 +1102,7 @@ class _ReaderPageState extends State<ReaderPage>
                 actions: [_leave(context)],
               ),
             )
-          else if (chapters == null)
+          else if (chapters == null || _pageCount == 0)
             const Center(child: PhoneLoading())
           else
             Focus(
@@ -1158,17 +1222,27 @@ class _ReaderPageState extends State<ReaderPage>
   }
 }
 
+/// What pages were laid out for: until they are again, they're drawn so.
+typedef _Look = ({
+  double size,
+  double spacing,
+  TextScaler scaler,
+  double textHeight,
+  double width,
+});
+
 /// The EPUB's chapters laid out into pages [_textWidth] × [textHeight]:
 /// each chapter starts a page with its heading; a paragraph that doesn't fit
-/// carries on at the top of the next page, split between lines.
-List<_Laid> _paginate(
+/// carries on at the top of the next page, split between lines. They go into
+/// [out], a paragraph a step, so a long book needn't hold the screen up.
+Iterable<void> _paginate(
+  List<_Laid> out,
   List<Chapter> chapters,
   ({TextStyle body, TextStyle heading, TextStyle label}) styles,
   TextScaler scaler,
   double textHeight,
   double width,
-) {
-  final out = <_Laid>[];
+) sync* {
   for (final (ci, chapter) in chapters.indexed) {
     var slices = <_Slice>[];
     var y = 0.0;
@@ -1212,10 +1286,10 @@ List<_Laid> _paginate(
       slices.add((block: bi, from: from, to: top, gap: gap));
       y += gap + (top - from);
       after = body.fontSize! * 0.8;
+      yield null;
     }
     if (slices.isNotEmpty) newPage();
   }
-  return out;
 }
 
 /// A chapter's text, without a first heading that repeats its title (the
@@ -1270,10 +1344,11 @@ class _PageText extends StatelessWidget {
     required this.number,
     required this.slices,
     required this.styles,
-    this.width = _textWidth,
+    required this.look,
   });
 
-  final double width;
+  /// What the slices were cut for.
+  final _Look look;
   final Chapter chapter;
   final int number;
   final List<_Slice> slices;
@@ -1281,7 +1356,11 @@ class _PageText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blocks = _blocks(chapter);
+    final blocks = _blocks(chapter), width = look.width;
+    final body = styles.body.copyWith(
+      fontSize: look.size,
+      height: look.spacing,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1297,10 +1376,15 @@ class _PageText extends StatelessWidget {
                       children: [
                         Text(
                           HonuText.label('Chapter $number'),
+                          textScaler: look.scaler,
                           style: styles.label,
                         ),
                         const SizedBox(height: 16),
-                        Text(chapter.title, style: styles.heading),
+                        Text(
+                          chapter.title,
+                          textScaler: look.scaler,
+                          style: styles.heading,
+                        ),
                       ],
                     )
                   : ClipRect(
@@ -1312,12 +1396,13 @@ class _PageText extends StatelessWidget {
                           offset: Offset(0, -s.from),
                           child: Text(
                             blocks[s.block].text,
+                            textScaler: look.scaler,
                             // Justified on the TV's wide pages; ragged on a
                             // phone's narrow one (justified, it gapes).
                             textAlign: phoneLayout
                                 ? TextAlign.start
                                 : TextAlign.justify,
-                            style: _blockStyle(blocks[s.block], styles.body),
+                            style: _blockStyle(blocks[s.block], body),
                           ),
                         ),
                       ),

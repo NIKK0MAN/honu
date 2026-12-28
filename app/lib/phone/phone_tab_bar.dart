@@ -14,19 +14,15 @@ class PhoneTabBar extends StatefulWidget {
     this.fold = 0,
     this.glide = 0,
     this.shrink = 0,
-    this.inPod = false,
     this.onUnfold,
     this.icons = _NavTrayState._icons,
   });
 
-  /// Folding into the mini player's circle: the pod's plastic holds it, the
-  /// tab you're on in a face the size of the pod's buttons.
-  final bool inPod;
-
   /// One per tab (the sections', or Music mode's views).
   final List<HonuIcons> icons;
 
-  /// Folded into a circle at its right end (1), the tab you're on in it.
+  /// Folded into the pod's circle at its right end (1): the pod's plastic
+  /// holds it, the tab you're on in a face the size of the pod's buttons.
   final double fold;
 
   /// The icons gone from their places to the folded circle's (1).
@@ -83,14 +79,12 @@ class _PhoneTabBarState extends State<PhoneTabBar> {
           circle,
           widget.glide,
         )!;
-        // The plastic shrinks to the right end; into the pod, it fades
-        // where it is, or grows back out from round the tab you're on.
-        final left = widget.inPod
-            ? lerpDouble(0, at(widget.chosen) - h / 2, shrink)!
-            : lerpDouble(0, w - h, t)!;
-        final body = widget.inPod ? lerpDouble(w, h, shrink)! : w - left;
+        // The plastic fades where it is, into the pod, or grows back out
+        // from round the tab you're on.
+        final left = lerpDouble(0, at(widget.chosen) - h / 2, shrink)!;
+        final body = lerpDouble(w, h, shrink)!;
         // In the pod: a face the size of its buttons (pod units, scaled).
-        final folds = widget.inPod ? 62 * w / 660 : face;
+        final folds = 62 * w / 660;
         final faceW = lerpDouble(64, folds, small)!;
         final faceH = lerpDouble(face, folds, small)!;
         final bar = Stack(
@@ -99,26 +93,10 @@ class _PhoneTabBarState extends State<PhoneTabBar> {
             Positioned(
               left: left,
               top: 0,
-              // Folding, the tab bar's plastic turns into the pod's (its
-              // ridge, shadow and the art's colour), to sit with it.
-              child: t == 0
-                  ? PhonePlastic(size: Size(body, h), pod: true)
-                  : Stack(
-                      children: [
-                        if (t < 1)
-                          Opacity(
-                            opacity: widget.inPod
-                                ? (1 - t * 2).clamp(0.0, 1.0)
-                                : 1 - t,
-                            child: PhonePlastic(size: Size(body, h), pod: true),
-                          ),
-                        if (!widget.inPod)
-                          Opacity(
-                            opacity: t,
-                            child: _FoldedPlastic(size: Size(body, h)),
-                          ),
-                      ],
-                    ),
+              child: Opacity(
+                opacity: (1 - t * 2).clamp(0.0, 1.0),
+                child: PhonePlastic(size: Size(body, h), pod: true),
+              ),
             ),
             // The face: under the finger while sliding, else it glides to
             // the tab you're on.
@@ -194,23 +172,4 @@ class _PhoneTabBarState extends State<PhoneTabBar> {
       },
     );
   }
-}
-
-/// The folded tab bar's plastic: the mini player's pod's, in the colour of
-/// the art it plays.
-class _FoldedPlastic extends StatelessWidget {
-  const _FoldedPlastic({required this.size});
-  final Size size;
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: phoneMiniMusic,
-    builder: (context, music, _) => ListenableBuilder(
-      listenable: music ?? const AlwaysStoppedAnimation(0),
-      builder: (context, _) => PodPill(
-        size: size,
-        tint: blurHashColour(music?.current?.artBlurHash),
-      ),
-    ),
-  );
 }
