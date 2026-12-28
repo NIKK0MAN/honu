@@ -196,8 +196,8 @@ void main() {
     expect(opened, [('e4', const Duration(minutes: 21, seconds: 12))]);
 
     // Someone else leaves: heard at once.
-    final left = <PartyLeft>[];
-    final heard = parties.left.listen(left.add);
+    final left = <PartyNews>[];
+    final heard = parties.news.listen(left.add);
     addTearDown(heard.cancel);
     final alone = listed.single;
     listed = [
@@ -208,13 +208,15 @@ void main() {
         ],
       },
     ];
-    await parties.lookNow();
-    expect(left, isEmpty);
+    groupUpdate('UserJoined', 'Mika');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(left.single.change, PartyChange.joined);
+    left.clear();
     listed = [alone];
     groupUpdate('UserLeft', 'Mika');
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(left.single.people.single.name, 'Mika');
-    expect(left.single.ended, isFalse);
+    expect(left.single.change, PartyChange.left);
 
     // The host ended it: out of the group, on your own again.
     posted.remove('/SyncPlay/Leave'); // (the clean-up at the start)
@@ -222,7 +224,7 @@ void main() {
     await parties.lookNow();
     expect(parties.inParty, isFalse);
     expect(posted.containsKey('/SyncPlay/Leave'), isTrue);
-    expect(left.last.ended, isTrue);
+    expect(left.last.change, PartyChange.ended);
 
     // Leaving yourself is no news.
     left.clear();

@@ -31,7 +31,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Desktop: the download button is at the right end of the pod, before Settings, and an album's songs each show their own download.
 - Edit profile is at the top right, opposite Back.
 - Watch parties: someone joining no longer pauses everyone. They load a little ahead and start as the party gets there, stay in step from then on, and only buffering of the host's that lasts holds the party up. Starting a party no longer pauses the film either. A pause by anyone still pauses everyone.
-- Watch parties: when someone leaves, the controls come up and their picture slips out at the top right, beside a line that says so.
+- Watch parties: when someone joins or leaves, the controls come up and their picture pops in or out at the top right, as friends do on Home, beside a line that says who. The pictures are as tall as the back button and level with it.
 - Phone: a watch party's pod takes in the folded tab bar as the music's does, with just Rejoin and Leave (or End) on it.
 - Desktop: the search field grows first, then lights up.
 - Desktop and TV: while Home loads, the top bar is an empty shape, not a few tabs that others then push along.

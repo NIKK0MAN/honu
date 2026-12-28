@@ -1396,6 +1396,46 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
     );
   }
 
+  /// The film's name and its year or episode, at the top.
+  Widget _title(MediaItem item) {
+    final ink = context.colors.textPrimary;
+    return LayoutBuilder(
+      // Beside a party in a narrow window there's no room for even a word.
+      builder: (context, box) => box.maxWidth < 80
+          ? const SizedBox()
+          : ConstrainedBox(
+              constraints: BoxConstraints(minHeight: controlHeight),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: HonuText.button.copyWith(
+                      color: ink,
+                      shadows: legibleShadows,
+                    ),
+                  ),
+                  if (item.episodeLine ?? item.years case final sub?)
+                    Text(
+                      HonuText.label(sub),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: HonuText.labelStyle.copyWith(
+                        color: ink,
+                        shadows: legibleShadows,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+    );
+  }
+
   // Closer to the screen's edges on a phone, which has less room, but clear
   // of the Dynamic Island: it hid the scrub bar's dot.
   double get _side {
@@ -1594,53 +1634,25 @@ class _PlayerState extends State<_Player> with SingleTickerProviderStateMixin {
                                 ),
                               ),
                             ),
+                          // The title beside the back button, the party
+                          // opposite: both as tall as the button, and
+                          // centred on it.
                           Positioned(
-                            left: desktopLayout ? _side + 64 + 24 : 96,
+                            left: desktopLayout
+                                ? _side + controlHeight + playerTopGap
+                                : _side,
                             right: _side,
                             top: _top,
                             child: LayoutBuilder(
                               builder: (context, box) => Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      spacing: 6,
-                                      children: [
-                                        Text(
-                                          item.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: HonuText.button.copyWith(
-                                            color: c.textPrimary,
-                                            shadows: legibleShadows,
-                                          ),
-                                        ),
-                                        if (item.episodeLine ?? item.years
-                                            case final sub?)
-                                          Text(
-                                            HonuText.label(sub),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: HonuText.labelStyle.copyWith(
-                                              color: c.textPrimary,
-                                              shadows: legibleShadows,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      left: 24,
-                                      top: 8,
-                                    ),
-                                    child: PartyCorner(
-                                      jellyfin: _jf,
-                                      width: box.maxWidth * 0.62,
-                                      onLeft: _showControls,
-                                    ),
+                                  Expanded(child: _title(item)),
+                                  const SizedBox(width: playerTopGap),
+                                  PartyCorner(
+                                    jellyfin: _jf,
+                                    width: box.maxWidth - playerTopGap,
+                                    onNews: _showControls,
                                   ),
                                 ],
                               ),

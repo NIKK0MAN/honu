@@ -13,8 +13,13 @@ import '../log.dart';
 import '../layout_mode.dart';
 import 'sync_play.dart';
 
-/// Who left a party, or its host as it [ended].
-typedef PartyLeft = ({List<({String id, String name})> people, bool ended});
+/// Someone (or several) joined or left a party, or it ended (its host).
+enum PartyChange { joined, left, ended }
+
+typedef PartyNews = ({
+  PartyChange change,
+  List<({String id, String name})> people,
+});
 
 class Parties extends ChangeNotifier {
   Jellyfin? _jf;
@@ -22,7 +27,7 @@ class Parties extends ChangeNotifier {
   Timer? _poll;
   StreamSubscription<SyncQueue>? _queues;
   StreamSubscription<SyncCommand>? _commands;
-  StreamSubscription<RemoteCommand>? _leavers;
+  StreamSubscription<RemoteCommand>? _others;
   List<Party> _all = const [];
 
   /// The server's Honu Social has watch parties.
@@ -78,10 +83,10 @@ class Parties extends ChangeNotifier {
   /// Opens the player for a party's [item] at [at] (set by Home).
   void Function(MediaItem item, Duration at)? openPlayer;
 
-  final _left = StreamController<PartyLeft>.broadcast();
+  final _news = StreamController<PartyNews>.broadcast();
 
-  /// Someone else left the party here, or it ended (not by you).
-  Stream<PartyLeft> get left => _left.stream;
+  /// Someone else joined or left the party here, or it ended (not by you).
+  Stream<PartyNews> get news => _news.stream;
 
   /// The party you're leaving or ending yourself: no news.
   String? _quitting;
@@ -108,9 +113,12 @@ class Parties extends ChangeNotifier {
         notifyListeners();
       }
     });
-    // Someone's gone from the group: seen at once, not at the next look.
-    _leavers = messages.listen((m) {
-      if (m case (type: 'SyncPlayGroupUpdate', data: {'Type': 'UserLeft'})) {
+    // Someone came or went: seen at once, not at the next look.
+    _others = messages.listen((m) {
+      if (m case (
+        type: 'SyncPlayGroupUpdate',
+        data: {'Type': 'UserLeft' || 'UserJoined'},
+      )) {
         _refresh();
       }
     });
@@ -131,7 +139,7 @@ class Parties extends ChangeNotifier {
     _poll?.cancel();
     _queues?.cancel();
     _commands?.cancel();
-    _leavers?.cancel();
+    _others?.cancel();
     _last = null;
     starting = false;
     playing = null;
@@ -178,16 +186,21 @@ class Parties extends ChangeNotifier {
     final now = current;
     if (wasIn != null && wasIn.id != _quitting) {
       if (now == null) {
-        _left.add((
+        _news.add((
+          change: PartyChange.ended,
           people: [(id: wasIn.hostId, name: wasIn.hostName)],
-          ended: true,
         ));
       } else if (now.id == wasIn.id) {
-        final gone = [
-          for (final m in wasIn.members)
-            if (!now.members.any((n) => n.id == m.id)) m,
-        ];
-        if (gone.isNotEmpty) _left.add((people: gone, ended: false));
+        for (final (change, there, before) in [
+          (PartyChange.left, wasIn.members, now.members),
+          (PartyChange.joined, now.members, wasIn.members),
+        ]) {
+          final people = [
+            for (final m in there)
+              if (!before.any((b) => b.id == m.id)) m,
+          ];
+          if (people.isNotEmpty) _news.add((change: change, people: people));
+        }
       }
     }
     // Removed, or the host ended it: on your own again.

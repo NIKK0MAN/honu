@@ -12,8 +12,8 @@ import 'package:honu/core/playback/remote.dart';
 import 'package:honu/core/session/profiles.dart';
 import 'package:honu/core/session/settings.dart';
 import 'package:honu/features/onboarding/services.dart';
-import 'package:honu/features/player/party_corner.dart';
 import 'package:honu/features/player/player_page.dart';
+import 'package:honu/ui/controls.dart';
 import 'package:honu/ui/focusable.dart';
 import 'package:honu/ui/layout.dart';
 import 'package:honu/ui/plastic.dart';
@@ -448,115 +448,149 @@ void main() {
     await t.runAsync(server.close);
   });
 
-  testWidgets('someone leaves the party: said at the top right, any window', (
-    t,
-  ) async {
-    desktopLayout = true;
-    t.view.devicePixelRatio = 1;
-    t.view.physicalSize = const Size(1440, 900);
-    addTearDown(() {
-      desktopLayout = phoneLayout = false;
-      _parties = const [];
-      t.view.reset();
-    });
-    VideoPlayerPlatform.instance = _FakeVideo();
-    final server = (await t.runAsync(_fakeServer))!;
-    final jf = Jellyfin(
-      'http://127.0.0.1:${server.port}',
-      deviceId: 'd',
-      token: 't',
-      userId: 'u',
-    );
-    final live = StreamController<RemoteCommand>.broadcast(sync: true);
-    void members(List<String> names) => _parties = [
-      {
-        'Id': 'p1',
-        'Host': {'Id': 'h', 'Name': 'Alex'},
-        'GroupId': 'g1',
-        'Role': 'host',
-        'Members': [
-          for (final n in names) {'Id': n, 'Name': n},
-        ],
-      },
-    ];
-    members(['Mika', 'Theodora', 'Kai', 'Noor', 'Sam']);
-    parties.attach(jf, live.stream);
-    await t.pumpWidget(
-      MaterialApp(
-        theme: honuTheme(),
-        home: PlayerPage(
-          jellyfin: jf,
-          item: MediaItem({
-            'Id': 'm1',
-            'Type': 'Movie',
-            'Name': 'The Long Way Round the Lighthouse',
-            'ProductionYear': 2024,
-          }),
-        ),
-      ),
-    );
-    Future<void> settle() async {
-      for (var i = 0; i < 10; i++) {
-        await t.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await t.pump(const Duration(milliseconds: 20));
-      }
-    }
-
-    await settle();
-    await t.runAsync(parties.lookNow);
-    for (final (size, phone) in const [
-      (Size(1440, 900), false),
-      (Size(844, 390), true),
-      (Size(420, 860), true),
-    ]) {
-      phoneLayout = phone;
-      t.view.physicalSize = size;
-      members(['Mika', 'Theodora', 'Kai', 'Noor', 'Sam']);
-      await t.runAsync(parties.lookNow);
-      await t.pump(const Duration(seconds: 5)); // the controls are gone
-      await t.pump(const Duration(seconds: 1));
-      members(['Mika', 'Kai', 'Noor', 'Sam']);
-      await t.runAsync(parties.lookNow);
-      await settle();
-      await t.pump(const Duration(milliseconds: 300));
-      final line = find.text('THEODORA LEFT THE PARTY');
-      expect(line, findsOneWidget);
-      expect(
-        t
-            .widget<AnimatedOpacity>(
-              find
-                  .ancestor(of: line, matching: find.byType(AnimatedOpacity))
-                  .first,
-            )
-            .opacity,
-        1,
+  testWidgets(
+    'who joins and leaves the party shows at the top right, any window',
+    (t) async {
+      desktopLayout = true;
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1440, 900);
+      addTearDown(() {
+        desktopLayout = phoneLayout = false;
+        _parties = const [];
+        t.view.reset();
+      });
+      VideoPlayerPlatform.instance = _FakeVideo();
+      final server = (await t.runAsync(_fakeServer))!;
+      final jf = Jellyfin(
+        'http://127.0.0.1:${server.port}',
+        deviceId: 'd',
+        token: 't',
+        userId: 'u',
       );
-      final corner = t.getRect(find.byType(PartyCorner));
-      expect(corner.right, lessThanOrEqualTo(size.width));
-      expect(corner.left, greaterThan(size.width * 0.3));
-      await t.pump(const Duration(seconds: 4));
-      await t.pump(const Duration(milliseconds: 300));
-      expect(line, findsNothing);
-      expect(find.text('5 WATCHING'), findsOneWidget);
-    }
-    members([]);
-    await t.runAsync(parties.lookNow);
-    await settle();
-    await t.pump(const Duration(seconds: 5));
-    _parties = const [];
-    await t.runAsync(parties.lookNow);
-    await settle();
-    expect(find.text('THE PARTY ENDED'), findsOneWidget);
+      final live = StreamController<RemoteCommand>.broadcast(sync: true);
+      void members(List<String> names) => _parties = [
+        {
+          'Id': 'p1',
+          'Host': {'Id': 'h', 'Name': 'Alex'},
+          'GroupId': 'g1',
+          'Role': 'host',
+          'Members': [
+            for (final n in names) {'Id': n, 'Name': n},
+          ],
+        },
+      ];
+      members(['Mika', 'Theodora', 'Kai', 'Noor', 'Sam']);
+      parties.attach(jf, live.stream);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: honuTheme(),
+          home: PlayerPage(
+            jellyfin: jf,
+            item: MediaItem({
+              'Id': 'm1',
+              'Type': 'Movie',
+              'Name': 'The Long Way Round the Lighthouse',
+              'ProductionYear': 2024,
+            }),
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 10; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await t.pump(const Duration(milliseconds: 20));
+        }
+      }
 
-    await t.pumpWidget(const SizedBox());
-    parties.detach();
-    await t.pump(const Duration(seconds: 15));
-    await t.runAsync(live.close);
-    jf.close();
-    await t.runAsync(server.close);
-  });
+      // From here, not from [runAsync]: the timers it starts go by the
+      // test's clock.
+      Future<void> look() {
+        unawaited(parties.lookNow());
+        return settle();
+      }
+
+      await settle();
+      await look();
+      for (final (size, phone) in const [
+        (Size(1440, 900), false),
+        (Size(844, 390), true),
+        (Size(420, 860), true),
+      ]) {
+        phoneLayout = phone;
+        t.view.physicalSize = size;
+        members(['Mika', 'Kai']);
+        await look();
+        await t.pump(const Duration(seconds: 5)); // the controls are gone
+        await t.pump(const Duration(seconds: 1));
+
+        members(['Mika', 'Kai', 'Theodora']);
+        await look();
+        await t.pump(const Duration(milliseconds: 300));
+        await t.pump(const Duration(milliseconds: 200));
+        await settle();
+        await t.pump(const Duration(milliseconds: 400));
+        expect(find.text('THEODORA JOINED THE PARTY'), findsOneWidget);
+        expect(find.bySemanticsLabel('Theodora'), findsOneWidget);
+
+        members(['Mika', 'Kai']);
+        await look();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 600));
+        final line = find.text('THEODORA LEFT THE PARTY');
+        expect(line, findsOneWidget);
+        expect(
+          t
+              .widget<AnimatedOpacity>(
+                find
+                    .ancestor(of: line, matching: find.byType(AnimatedOpacity))
+                    .first,
+              )
+              .opacity,
+          1,
+        );
+        // Opposite the back button: as tall, level with it, as far in.
+        final back = t.getRect(find.byType(HonuIconButton));
+        final host = t.getRect(find.bySemanticsLabel('Alex').first);
+        expect(host.center.dy, moreOrLessEquals(back.center.dy, epsilon: 0.5));
+        expect(
+          size.width - host.center.dx,
+          moreOrLessEquals(back.center.dx, epsilon: 0.5),
+        );
+        await t.pump(const Duration(milliseconds: 250));
+        await t.pump(const Duration(milliseconds: 300));
+        await t.pump(const Duration(milliseconds: 300));
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pump();
+        expect(find.bySemanticsLabel('Theodora'), findsNothing);
+        await t.pump(const Duration(seconds: 3));
+        await settle(); // one line goes, then the next comes
+        await settle();
+        expect(line, findsNothing);
+        expect(find.text('3 WATCHING'), findsOneWidget);
+      }
+      await t.pump(const Duration(seconds: 5));
+      _parties = const [];
+      await look();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.text('THE PARTY ENDED'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 700));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(seconds: 4));
+      await settle();
+      await settle();
+      expect(find.text('THE PARTY ENDED'), findsNothing);
+
+      await t.pumpWidget(const SizedBox());
+      parties.detach();
+      await t.pump(const Duration(seconds: 15));
+      await t.runAsync(live.close);
+      jf.close();
+      await t.runAsync(server.close);
+    },
+  );
 
   testWidgets('a phone: taps hide and show the pod; buttons light only while '
       'pressed', (t) async {
